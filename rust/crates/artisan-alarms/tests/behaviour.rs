@@ -531,3 +531,28 @@ fn empty_series_aborts_a_source_read() {
     assert!(outcome.fired.is_empty());
     assert_eq!(outcome.error.map(|e| e.list), Some("temp2"));
 }
+
+#[test]
+fn trigger_index_uses_the_recorded_length_not_the_sample_window() {
+    // Outside recording Python passes the last curvefilter samples as sample_timex, but the
+    // trigger index is len(self.timex) - 1, the full recording length.
+    let timex = [20.0, 30.0];
+    let tick = artisan_alarms::Tick {
+        now: 5.0,
+        flag_start: false,
+        timeindex: [-1, 0, 0, 0, 0, 0, 0, 0],
+        tp_index: None,
+        timex: &timex,
+        record_len: 5,
+        et: &[],
+        bt: &[],
+        delta_et: &[],
+        delta_bt: &[],
+        extra1: &[],
+        extra2: &[],
+    };
+    let mut e = engine(vec![timed(TimeRef::On, 5)]);
+    let outcome = e.evaluate(&tick);
+    assert_eq!(outcome.fired.len(), 1);
+    assert_eq!(e.states(), &[4]);
+}

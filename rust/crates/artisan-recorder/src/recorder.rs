@@ -41,7 +41,11 @@ pub enum Phase {
 #[derive(Debug, Clone, PartialEq)]
 pub enum RecorderEvent {
     /// A roast event was set, by the user or automatically (`auto`).
-    Set { event: RoastEvent, index: usize, auto: bool },
+    Set {
+        event: RoastEvent,
+        index: usize,
+        auto: bool,
+    },
     /// A roast event was undone.
     Undone { event: RoastEvent },
     /// The turning point was recognized at `index`.
@@ -218,7 +222,11 @@ fn ingest(
         ch.curve.push(Some(v));
     } else {
         let len = ch.raw.len();
-        if len > INTERPOLATE_MAX + 1 && ch.raw[len - (INTERPOLATE_MAX + 1)..].iter().all(|&x| x == DROPOUT) {
+        if len > INTERPOLATE_MAX + 1
+            && ch.raw[len - (INTERPOLATE_MAX + 1)..]
+                .iter()
+                .all(|&x| x == DROPOUT)
+        {
             ch.curve_t.push(tx);
             ch.curve.push(None);
         }
@@ -445,7 +453,13 @@ impl Recorder {
     /// monotonic timeline, and `et`/`bt` are in the unit of [`RecorderSettings::mode`]
     /// (`None` is a dropout). `extra` holds one [`ChannelPair`] per extra device. The
     /// readings are in device order, and `swap_et_bt` is applied here.
-    pub fn push_sample(&mut self, t: f64, et: Option<f64>, bt: Option<f64>, extra: &[ChannelPair]) -> TickOutput {
+    pub fn push_sample(
+        &mut self,
+        t: f64,
+        et: Option<f64>,
+        bt: Option<f64>,
+        extra: &[ChannelPair],
+    ) -> TickOutput {
         let mut et_r = et.unwrap_or(DROPOUT);
         let mut bt_r = bt.unwrap_or(DROPOUT);
         if self.settings.swap_et_bt {
@@ -465,7 +479,11 @@ impl Recorder {
         if !recording {
             self.mon.trim(curve_filter);
         }
-        let s = if recording { &mut self.rec } else { &mut self.mon };
+        let s = if recording {
+            &mut self.rec
+        } else {
+            &mut self.mon
+        };
         if s.timex.is_empty() {
             // a fresh series fixes the number of extra devices
             s.extra = (0..extra.len()).map(|_| Extra::default()).collect();
@@ -476,8 +494,24 @@ impl Recorder {
         let mut extra_out = Vec::with_capacity(s.extra.len());
         for (j, e) in s.extra.iter_mut().enumerate() {
             let pair = extra.get(j).copied().unwrap_or_default();
-            let a = ingest(&mut e.ch1, &e.timex, t, pair.first.unwrap_or(DROPOUT), &cfg, false, charge);
-            let b = ingest(&mut e.ch2, &e.timex, t, pair.second.unwrap_or(DROPOUT), &cfg, false, charge);
+            let a = ingest(
+                &mut e.ch1,
+                &e.timex,
+                t,
+                pair.first.unwrap_or(DROPOUT),
+                &cfg,
+                false,
+                charge,
+            );
+            let b = ingest(
+                &mut e.ch2,
+                &e.timex,
+                t,
+                pair.second.unwrap_or(DROPOUT),
+                &cfg,
+                false,
+                charge,
+            );
             e.timex.push(t);
             extra_out.push((opt(a), opt(b)));
         }
@@ -633,7 +667,11 @@ impl Recorder {
         let tp = if self.flagon {
             self.tp_alarm
         } else if n > 0 {
-            Some(find_tp_index(&self.timeindex, &self.rec.timex, &self.rec.bt.raw))
+            Some(find_tp_index(
+                &self.timeindex,
+                &self.rec.timex,
+                &self.rec.bt.raw,
+            ))
         } else {
             None
         };
@@ -664,8 +702,14 @@ impl Recorder {
         p.set("timex", floats(&self.rec.timex));
         p.set("temp1", floats(&self.rec.et.raw));
         p.set("temp2", floats(&self.rec.bt.raw));
-        p.set("timeindex", Value::List(self.timeindex.iter().map(|&x| Value::Int(x)).collect()));
-        p.set("phases", Value::List(self.phases.iter().map(|&x| Value::Int(x)).collect()));
+        p.set(
+            "timeindex",
+            Value::List(self.timeindex.iter().map(|&x| Value::Int(x)).collect()),
+        );
+        p.set(
+            "phases",
+            Value::List(self.phases.iter().map(|&x| Value::Int(x)).collect()),
+        );
         p.set("samplinginterval", Value::Float(self.settings.interval));
         if !self.rec.extra.is_empty() {
             p.set(
@@ -745,15 +789,13 @@ impl Recorder {
             }
         } else if self.tp_alarm.is_none()
             && ti[0] > -1
-            && (self.rec.timex[l - 1] - self.rec.timex[ti[0] as usize]) > self.settings.tp_max_roast_time
+            && (self.rec.timex[l - 1] - self.rec.timex[ti[0] as usize])
+                > self.settings.tp_max_roast_time
         {
             self.tp_alarm = Some(l - 1);
-        } else if self.tp_alarm.is_none()
-            && ti[0] > -1
-            && ti[1] == 0
-            && (ti[0] as usize + 8) < l
-        {
-            self.after_tp = check_tp_alarm_time(&self.rec.timex, &self.rec.bt.raw, ti[0], self.after_tp);
+        } else if self.tp_alarm.is_none() && ti[0] > -1 && ti[1] == 0 && (ti[0] as usize + 8) < l {
+            self.after_tp =
+                check_tp_alarm_time(&self.rec.timex, &self.rec.bt.raw, ti[0], self.after_tp);
             if self.after_tp {
                 let tp = find_tp_index(&ti, &self.rec.timex, &self.rec.bt.raw);
                 let v = self.rec.bt.raw[tp];
@@ -835,7 +877,11 @@ impl Recorder {
             return None;
         }
         let k = event as usize;
-        let is_set = if k == 0 { self.timeindex[0] > -1 } else { self.timeindex[k] > 0 };
+        let is_set = if k == 0 {
+            self.timeindex[0] > -1
+        } else {
+            self.timeindex[k] > 0
+        };
         if is_set {
             match event {
                 RoastEvent::Charge => {
@@ -892,11 +938,17 @@ impl Recorder {
         if self.settings.phases_button && is_proper_temp(Some(self.rec.bt.raw[idx])) {
             match event {
                 RoastEvent::DryEnd => self.phases[1] = round_half_even(self.rec.bt.raw[idx]) as i64,
-                RoastEvent::FcStart => self.phases[2] = round_half_even(self.rec.bt.raw[idx]) as i64,
+                RoastEvent::FcStart => {
+                    self.phases[2] = round_half_even(self.rec.bt.raw[idx]) as i64
+                }
                 _ => {}
             }
         }
-        Some(RecorderEvent::Set { event, index: idx, auto })
+        Some(RecorderEvent::Set {
+            event,
+            index: idx,
+            auto,
+        })
     }
 }
 
@@ -928,7 +980,9 @@ mod tests {
 
     fn rec_with_clock() -> (Recorder, ManualClock) {
         let clock = ManualClock::new();
-        let dev = Scripted { samples: Vec::new().into_iter() };
+        let dev = Scripted {
+            samples: Vec::new().into_iter(),
+        };
         let r = Recorder::new(Box::new(dev), Box::new(clock.clone()), settings());
         (r, clock)
     }
@@ -941,7 +995,9 @@ mod tests {
         let mut last = None;
         for i in 0..30 {
             let t = i as f64;
-            last = r.push_sample(t, Some(100.0), Some(120.0 + 0.5 * t), &[]).delta_bt;
+            last = r
+                .push_sample(t, Some(100.0), Some(120.0 + 0.5 * t), &[])
+                .delta_bt;
         }
         assert_eq!(r.timex().len(), 30);
         let d = last.expect("delta inside default limits");
@@ -976,7 +1032,13 @@ mod tests {
         let mut s = settings();
         s.swap_et_bt = true;
         let clock = ManualClock::new();
-        let mut r = Recorder::new(Box::new(Scripted { samples: Vec::new().into_iter() }), Box::new(clock), s);
+        let mut r = Recorder::new(
+            Box::new(Scripted {
+                samples: Vec::new().into_iter(),
+            }),
+            Box::new(clock),
+            s,
+        );
         r.start_recording().unwrap();
         let out = r.push_sample(0.0, Some(100.0), Some(200.0), &[]);
         assert_eq!(out.et, Some(200.0));
@@ -987,7 +1049,10 @@ mod tests {
     fn extra_channels_are_stored_per_device() {
         let (mut r, _) = rec_with_clock();
         r.start_recording().unwrap();
-        let pair = ChannelPair { first: Some(50.0), second: None };
+        let pair = ChannelPair {
+            first: Some(50.0),
+            second: None,
+        };
         let out = r.push_sample(0.0, Some(100.0), Some(120.0), &[pair]);
         assert_eq!(out.extra, vec![(Some(50.0), None)]);
     }
@@ -1001,10 +1066,19 @@ mod tests {
         }
         assert_eq!(
             r.mark_charge(),
-            Some(RecorderEvent::Set { event: RoastEvent::Charge, index: 3, auto: false })
+            Some(RecorderEvent::Set {
+                event: RoastEvent::Charge,
+                index: 3,
+                auto: false
+            })
         );
         assert_eq!(r.timeindex()[0], 3);
-        assert_eq!(r.mark_charge(), Some(RecorderEvent::Undone { event: RoastEvent::Charge }));
+        assert_eq!(
+            r.mark_charge(),
+            Some(RecorderEvent::Undone {
+                event: RoastEvent::Charge
+            })
+        );
         assert_eq!(r.timeindex()[0], -1);
     }
 
@@ -1036,7 +1110,12 @@ mod tests {
             r.push_sample(i as f64, Some(100.0), Some(200.0), &[]);
         }
         r.mark_drop();
-        assert_eq!(r.mark_drop(), Some(RecorderEvent::Undone { event: RoastEvent::Drop }));
+        assert_eq!(
+            r.mark_drop(),
+            Some(RecorderEvent::Undone {
+                event: RoastEvent::Drop
+            })
+        );
         assert!(!r.auto_drop_enabled);
     }
 
@@ -1061,7 +1140,14 @@ mod tests {
         r.mark_charge();
         r.push_sample(400.0, Some(100.0), Some(200.0), &[]);
         let ev = r.stop_recording();
-        assert!(matches!(ev, Some(RecorderEvent::Set { event: RoastEvent::Drop, auto: false, .. })));
+        assert!(matches!(
+            ev,
+            Some(RecorderEvent::Set {
+                event: RoastEvent::Drop,
+                auto: false,
+                ..
+            })
+        ));
     }
 
     #[test]
@@ -1071,7 +1157,10 @@ mod tests {
         for i in 0..10 {
             r.push_sample(i as f64, Some(100.0), Some(120.0), &[]);
         }
-        assert!(r.timex().is_empty(), "monitoring does not touch the recording");
+        assert!(
+            r.timex().is_empty(),
+            "monitoring does not touch the recording"
+        );
         assert_eq!(r.readout().time, Some(9.0));
         assert!(!r.readout().recording);
     }

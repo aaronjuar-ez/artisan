@@ -126,3 +126,45 @@ Kaleido (WebSocket text) message codecs.
 - JSON numbers round-trip bit-exactly (serde_json `float_roundtrip`).
 - The `.alog` parser limits nesting to 200 levels and returns an error
   instead of overflowing the stack.
+
+## Recorder (artisan-recorder)
+
+Live sampling, filtering and auto-event engine. Replaying profile1.json, auto
+CHARGE, TP and DROP land on 834, 884 and 1451, the same as the Python logic
+on the same readings. About 3000 BTbreak cases match a numpy reference.
+External readings can be fed with `push_sample` (used by the iOS app).
+
+- **Drop-spikes filter never fires (Python bug, mirrored).** canvas.py:4347
+  tests `(pRoR + limit) < RoR < (pRoR - limit)`, which is never true for a
+  positive limit. The intent was probably `abs(RoR - pRoR) > limit`. A test
+  pins the current behaviour.
+- **Unset CHARGE in phase LCDs (Python quirk, mirrored).** `if timeindex[0]:`
+  treats -1 as set, so an unset CHARGE reads `timex[-1]`.
+- Not ported yet: math expressions on ET/BT, polyfit RoR, PID/alarms
+  integration, background profile, projections, quantifiers.
+- Extra devices share the main sample time (Python keeps one per device).
+
+## Alarms (artisan-alarms)
+
+The evaluation engine is replayed against the real canvas.py alarm loop on
+400 random multi-tick cases. `.alrm` output is byte-identical to Python's.
+
+- The engine returns actions instead of performing them. Clamping, button
+  ranges and silent-alarm checks are the caller's job.
+- Mirrored Python behaviour: an alarm with offset 0 never fires on time; time
+  and temperature criteria are OR'd; an IndexError aborts the rest of the tick.
+- **Source mapping (comment vs code, mirrored).** The comment on
+  `alarmsource` says extra source 4 reads `extratemp2[1]`. The code reads
+  `extratemp1[1]`, and the port follows the code.
+
+## Aillio (artisan-aillio)
+
+R1 and R2 protocol codecs plus drivers over a `UsbLink` trait. A `rusb`
+implementation sits behind the `usb` feature; it type-checks but has not
+been run (no hardware or libusb here).
+
+- No worker thread: the caller drives `poll()`. Python's `time.sleep`
+  pacing is dropped.
+- Before the first valid frame, readings are `None` (Python returned 0).
+- Out-of-range JSON commands and wrong-state actions return errors. Python
+  ignored them or only printed a message.

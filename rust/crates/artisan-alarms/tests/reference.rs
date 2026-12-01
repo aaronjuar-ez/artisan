@@ -120,6 +120,7 @@ fn engine_matches_python_alarm_loop() {
                 timeindex,
                 tp_index,
                 timex: &timex,
+                record_len: usize::try_from(i64_of(&tick_json["record_len"])).expect("record_len"),
                 et: &et,
                 bt: &bt,
                 delta_et: &delta_et,

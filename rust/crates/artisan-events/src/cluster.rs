@@ -100,7 +100,9 @@ mod tests {
     use crate::event::SpecialEvent;
 
     fn values(ev: &EventList) -> Vec<(i64, i64, f64, String)> {
-        ev.iter().map(|e| (e.index_into_timex, e.etype, e.value, e.description.clone())).collect()
+        ev.iter()
+            .map(|e| (e.index_into_timex, e.etype, e.value, e.description.clone()))
+            .collect()
     }
 
     #[test]
@@ -129,7 +131,14 @@ mod tests {
             SpecialEvent::new(41, 2, 9.0, "drop2"),
         ]);
         cluster_events_type(&mut ev, 2, 1000);
-        assert_eq!(values(&ev), vec![(0, 2, 1.0, "x".into()), (20, 2, 2.0, "keep".into()), (40, 2, 9.0, "drop1".into())]);
+        assert_eq!(
+            values(&ev),
+            vec![
+                (0, 2, 1.0, "x".into()),
+                (20, 2, 2.0, "keep".into()),
+                (40, 2, 9.0, "drop1".into())
+            ]
+        );
     }
 
     #[test]
@@ -138,7 +147,10 @@ mod tests {
         cluster_events_type(&mut empty, 0, 1000);
         assert!(empty.is_empty());
 
-        let mut only_other = EventList::from_events(vec![SpecialEvent::new(1, 1, 2.0, "a"), SpecialEvent::new(2, 1, 2.0, "b")]);
+        let mut only_other = EventList::from_events(vec![
+            SpecialEvent::new(1, 1, 2.0, "a"),
+            SpecialEvent::new(2, 1, 2.0, "b"),
+        ]);
         cluster_events_type(&mut only_other, 0, 1000);
         assert_eq!(only_other.len(), 2);
     }

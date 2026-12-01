@@ -48,7 +48,15 @@ pub struct QuantifierConfig {
 
 impl Default for QuantifierConfig {
     fn default() -> Self {
-        Self { active: false, source: 0, sv_mode: false, min: 0, max: 100, coarse: 0, action: false }
+        Self {
+            active: false,
+            source: 0,
+            sv_mode: false,
+            min: 0,
+            max: 100,
+            coarse: 0,
+            action: false,
+        }
     }
 }
 
@@ -68,7 +76,48 @@ pub struct QuantifierThresholds {
 
 impl Default for QuantifierThresholds {
     fn default() -> Self {
-        Self { fine: 0.5, medium: 0.5, coarse: 0.5 }
+        Self {
+            fine: 0.5,
+            medium: 0.5,
+            coarse: 0.5,
+        }
+    }
+}
+
+/// A quantifier's settings together with its bin grid and thresholds, ready for sampling.
+///
+/// The grid is computed once from `config` and `range` by [`QuantifierSetup::new`],
+/// and is rebuilt whenever the settings change.
+#[derive(Debug, Clone, PartialEq)]
+pub struct QuantifierSetup {
+    /// The quantifier settings.
+    pub config: QuantifierConfig,
+    /// The slider range the bins are clamped to.
+    pub range: SliderRange,
+    /// The threshold fractions.
+    pub thresholds: QuantifierThresholds,
+    grid: Vec<f64>,
+}
+
+impl QuantifierSetup {
+    /// Validates the settings and computes the bin grid ([`quantifier_grid`]).
+    pub fn new(
+        config: QuantifierConfig,
+        range: SliderRange,
+        thresholds: QuantifierThresholds,
+    ) -> Result<Self, QuantifierError> {
+        let grid = quantifier_grid(&range, &config)?;
+        Ok(Self {
+            config,
+            range,
+            thresholds,
+            grid,
+        })
+    }
+
+    /// The bin grid, from the quantifier `min` to `max`.
+    pub fn grid(&self) -> &[f64] {
+        &self.grid
     }
 }
 
@@ -103,7 +152,10 @@ pub fn quantifier_source(source: i64) -> QuantifierSource {
         1 => QuantifierSource::Bt,
         s if s >= 2 => {
             let x = s - 2;
-            QuantifierSource::Extra { device: (x / 2) as usize, odd: x % 2 == 1 }
+            QuantifierSource::Extra {
+                device: (x / 2) as usize,
+                odd: x % 2 == 1,
+            }
         }
         _ => QuantifierSource::Unknown,
     }
@@ -178,7 +230,10 @@ pub fn digitize_index(x: f64, bins: &[f64]) -> usize {
 /// coarse setting: `round((max - min) / 10) + 1` for steps of 10 (ties to
 /// even), `round((max - min) / 5) + 1` for steps of 5, and `max - min + 1`
 /// otherwise. The points run from the quantifier `min` to `max`.
-pub fn quantifier_grid(range: &SliderRange, cfg: &QuantifierConfig) -> Result<Vec<f64>, QuantifierError> {
+pub fn quantifier_grid(
+    range: &SliderRange,
+    cfg: &QuantifierConfig,
+) -> Result<Vec<f64>, QuantifierError> {
     let span = range.max - range.min;
     let num = match cfg.coarse {
         1 => (((span as f64) / 10.0).round_ties_even() as i64) + 1,
@@ -217,6 +272,24 @@ pub fn recorded_event_value(v: f64) -> f64 {
     float2float((v + 10.0) / 10.0, 1)
 }
 
+/// Seconds a PV quantifier stays blocked after a slider or button move (`sampling_seconds_to_block_quantifiction`).
+pub const BLOCK_SECONDS: f64 = 45.0;
+
+/// Sampling ticks a PV quantifier stays blocked after a move (`blockTicks`).
+///
+/// `max(1, round(45 / (delay_ms / 1000)) + 1)`, with ties rounded to even.
+///
+/// ```
+/// use artisan_events::quantifier::block_ticks;
+/// assert_eq!(block_ticks(1000), 46);
+/// assert_eq!(block_ticks(2000), 23);
+/// ```
+pub fn block_ticks(delay_ms: i64) -> i64 {
+    let seconds_per_tick = delay_ms as f64 / 1000.0;
+    let ticks = (BLOCK_SECONDS / seconds_per_tick).round_ties_even() as i64;
+    1.max(ticks + 1)
+}
+
 /// Mutable per-channel quantifier state.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct QuantifierState {
@@ -252,7 +325,6 @@ impl QuantifierState {
     ///
     /// * `curve_last` is the newest value of the source curve, or `None` if the
     ///   curve is missing or empty.
-    /// * `linspace` is the grid from [`quantifier_grid`].
     /// * `events` supplies the last recorded value of the channel's type, so a
     ///   repeat of that value is not recorded again.
     ///
@@ -262,13 +334,14 @@ impl QuantifierState {
     pub fn sample(
         &mut self,
         channel: usize,
-        cfg: &QuantifierConfig,
-        range: &SliderRange,
-        linspace: &[f64],
-        thresholds: &QuantifierThresholds,
+        setup: &QuantifierSetup,
         curve_last: Option<f64>,
         events: &EventList,
     ) -> Result<Option<Quantified>, QuantifierError> {
+        let cfg = &setup.config;
+        let range = &setup.range;
+        let linspace = setup.grid();
+        let thresholds = &setup.thresholds;
         if !cfg.active {
             return Ok(None);
         }
@@ -315,7 +388,11 @@ impl QuantifierState {
         }
         let action_value = v.round_ties_even() as i64;
         self.last_action_value = Some(action_value);
-        Ok(Some(Quantified { event_type: channel, value: v, action_value }))
+        Ok(Some(Quantified {
+            event_type: channel,
+            value: v,
+            action_value,
+        }))
     }
 }
 
@@ -335,14 +412,22 @@ mod tests {
 
     #[test]
     fn grid_size_depends_on_coarse() {
-        let range = SliderRange { min: 0, max: 100, coarse: 0 };
+        let range = SliderRange {
+            min: 0,
+            max: 100,
+            coarse: 0,
+        };
         let mut cfg = QuantifierConfig::default();
         assert_eq!(quantifier_grid(&range, &cfg).unwrap().len(), 101);
         cfg.coarse = 1;
         assert_eq!(quantifier_grid(&range, &cfg).unwrap().len(), 11);
         cfg.coarse = 2;
         assert_eq!(quantifier_grid(&range, &cfg).unwrap().len(), 21);
-        let odd = SliderRange { min: 3, max: 47, coarse: 0 };
+        let odd = SliderRange {
+            min: 3,
+            max: 47,
+            coarse: 0,
+        };
         cfg.coarse = 1;
         // (44 / 10) = 4.4 rounds to 4, plus 1
         assert_eq!(quantifier_grid(&odd, &cfg).unwrap().len(), 5);
@@ -350,9 +435,16 @@ mod tests {
 
     #[test]
     fn grid_rejects_negative_counts() {
-        let range = SliderRange { min: 10, max: 0, coarse: 0 };
+        let range = SliderRange {
+            min: 10,
+            max: 0,
+            coarse: 0,
+        };
         let cfg = QuantifierConfig::default();
-        assert_eq!(quantifier_grid(&range, &cfg), Err(QuantifierError::NegativeSampleCount(-9)));
+        assert_eq!(
+            quantifier_grid(&range, &cfg),
+            Err(QuantifierError::NegativeSampleCount(-9))
+        );
     }
 
     #[test]
@@ -367,7 +459,11 @@ mod tests {
 
     #[test]
     fn quantize_clamps_to_slider_range() {
-        let range = SliderRange { min: 0, max: 100, coarse: 0 };
+        let range = SliderRange {
+            min: 0,
+            max: 100,
+            coarse: 0,
+        };
         let grid = linspace(0.0, 100.0, 101);
         // results are in tenths: bin 38 of a step-1 grid is 37 / 10
         assert_eq!(quantize(37.4, &grid, &range, 0), 3.7);
@@ -378,46 +474,107 @@ mod tests {
     }
 
     #[test]
+    fn block_ticks_follow_the_sampling_rate() {
+        assert_eq!(block_ticks(1000), 46);
+        assert_eq!(block_ticks(2000), 23);
+        assert_eq!(block_ticks(250), 181);
+        assert_eq!(block_ticks(60_000), 2); // round(0.75) = 1, plus 1
+    }
+
+    #[test]
     fn source_mapping() {
-        assert_eq!(quantifier_source(2), QuantifierSource::Extra { device: 0, odd: false });
-        assert_eq!(quantifier_source(3), QuantifierSource::Extra { device: 0, odd: true });
-        assert_eq!(quantifier_source(4), QuantifierSource::Extra { device: 1, odd: false });
+        assert_eq!(
+            quantifier_source(2),
+            QuantifierSource::Extra {
+                device: 0,
+                odd: false
+            }
+        );
+        assert_eq!(
+            quantifier_source(3),
+            QuantifierSource::Extra {
+                device: 0,
+                odd: true
+            }
+        );
+        assert_eq!(
+            quantifier_source(4),
+            QuantifierSource::Extra {
+                device: 1,
+                odd: false
+            }
+        );
         assert_eq!(quantifier_source(-1), QuantifierSource::Unknown);
     }
 
     #[test]
     fn sample_fires_once_per_bin_change() {
-        let range = SliderRange { min: 0, max: 100, coarse: 0 };
-        let cfg = QuantifierConfig { active: true, ..QuantifierConfig::default() };
-        let grid = quantifier_grid(&range, &cfg).unwrap();
-        let th = QuantifierThresholds::default();
+        let range = SliderRange {
+            min: 0,
+            max: 100,
+            coarse: 0,
+        };
+        let cfg = QuantifierConfig {
+            active: true,
+            ..QuantifierConfig::default()
+        };
+        let setup = QuantifierSetup::new(cfg, range, QuantifierThresholds::default()).unwrap();
         let mut st = QuantifierState::default();
         let mut events = EventList::new();
-        let first = st.sample(0, &cfg, &range, &grid, &th, Some(37.2), &events).unwrap().unwrap();
+        let first = st.sample(0, &setup, Some(37.2), &events).unwrap().unwrap();
         assert_eq!(first.event_type, 0);
         assert_eq!(first.value, 37.0);
         assert_eq!(first.action_value, 37);
         events.add_event(0, 0, "Q", recorded_event_value(first.value));
         // same bin again: nothing
-        assert!(st.sample(0, &cfg, &range, &grid, &th, Some(37.3), &events).unwrap().is_none());
+        assert!(st.sample(0, &setup, Some(37.3), &events).unwrap().is_none());
         // -1 is an error value
-        assert!(st.sample(0, &cfg, &range, &grid, &th, Some(-1.0), &events).unwrap().is_none());
+        assert!(st.sample(0, &setup, Some(-1.0), &events).unwrap().is_none());
     }
 
     #[test]
     fn inactive_or_blocked_channels_do_not_fire() {
-        let range = SliderRange { min: 0, max: 100, coarse: 0 };
-        let mut cfg = QuantifierConfig { active: false, ..QuantifierConfig::default() };
-        let grid = quantifier_grid(&range, &cfg).unwrap();
-        let th = QuantifierThresholds::default();
+        let range = SliderRange {
+            min: 0,
+            max: 100,
+            coarse: 0,
+        };
+        let mut cfg = QuantifierConfig {
+            active: false,
+            ..QuantifierConfig::default()
+        };
         let events = EventList::new();
-        let mut st = QuantifierState { block_ticks: 2, ..QuantifierState::default() };
-        assert!(st.sample(0, &cfg, &range, &grid, &th, Some(50.0), &events).unwrap().is_none());
+        let mut st = QuantifierState {
+            block_ticks: 2,
+            ..QuantifierState::default()
+        };
+        let setup =
+            QuantifierSetup::new(cfg.clone(), range, QuantifierThresholds::default()).unwrap();
+        assert!(st.sample(0, &setup, Some(50.0), &events).unwrap().is_none());
         assert_eq!(st.block_ticks, 2);
         cfg.active = true;
-        assert!(st.sample(0, &cfg, &range, &grid, &th, Some(50.0), &events).unwrap().is_none());
+        let setup =
+            QuantifierSetup::new(cfg.clone(), range, QuantifierThresholds::default()).unwrap();
+        // block 2 -> 1: still blocked in PV mode
+        assert!(st.sample(0, &setup, Some(50.0), &events).unwrap().is_none());
         assert_eq!(st.block_ticks, 1);
-        assert!(st.sample(0, &cfg, &range, &grid, &th, Some(50.0), &events).unwrap().is_none());
-        assert!(st.sample(0, &cfg, &range, &grid, &th, Some(50.0), &events).unwrap().is_some());
+        // block 1 -> 0: allowed, fires
+        assert!(st.sample(0, &setup, Some(50.0), &events).unwrap().is_some());
+        assert_eq!(st.block_ticks, 0);
+        // SV mode is never blocked
+        let sv = QuantifierSetup::new(
+            QuantifierConfig {
+                sv_mode: true,
+                ..cfg
+            },
+            range,
+            QuantifierThresholds::default(),
+        )
+        .unwrap();
+        let mut st2 = QuantifierState {
+            block_ticks: 9,
+            ..QuantifierState::default()
+        };
+        assert!(st2.sample(0, &sv, Some(50.0), &events).unwrap().is_some());
     }
 }

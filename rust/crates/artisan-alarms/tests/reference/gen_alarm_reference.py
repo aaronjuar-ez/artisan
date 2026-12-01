@@ -146,11 +146,8 @@ def rand_case(rng):
                 timeindex.append(length + rng.randrange(0, 3))
         tp = None if rng.random() < 0.4 else rng.randrange(0, max(length, 1))
         series_len = length if rng.random() > 0.05 else max(length - 1, 0)
-        ticks.append({
-            'elapsed_ms': now_ms,
-            'flag_start': rng.random() < 0.85,
-            'timeindex': timeindex,
-            'tp': tp,
+        flag_start = rng.random() < 0.85
+        sample = {
             'timex': timex,
             'et': rand_series(rng, series_len),
             'bt': rand_series(rng, series_len),
@@ -158,6 +155,21 @@ def rand_case(rng):
             'delta_bt': [None if rng.random() < 0.2 else reading(rng) for _ in range(series_len)],
             'extra1': [rand_series(rng, series_len) for _ in range(n_extra)],
             'extra2': [rand_series(rng, series_len) for _ in range(n_extra)],
+        }
+        if not flag_start and rng.random() < 0.6:
+            # Outside recording, canvas.py passes the last curvefilter samples (x[-m_len:]).
+            m_len = rng.randint(1, max(length, 1) + 2)
+            sample = {key: (val[-m_len:] if isinstance(val, list) else val)
+                      for key, val in sample.items()}
+            sample['extra1'] = [v[-m_len:] for v in sample['extra1']]
+            sample['extra2'] = [v[-m_len:] for v in sample['extra2']]
+        ticks.append({
+            'elapsed_ms': now_ms,
+            'flag_start': flag_start,
+            'timeindex': timeindex,
+            'tp': tp,
+            'record_len': length,
+            **sample,
         })
     return {'alarms': alarms, 'initial_states': states, 'ticks': ticks}
 
@@ -186,7 +198,7 @@ def run_case(case):
         obj.timeclock.ms = t['elapsed_ms']
         obj.timeindex = list(t['timeindex'])
         obj.TPalarmtimeindex = t['tp']
-        obj.timex = list(t['timex'])
+        obj.timex = [0.0] * t['record_len']  # only len(self.timex) is read by the block
         aborted = False
         try:
             ALARM_BLOCK(obj, t['flag_start'], t['timex'], t['et'], t['bt'], t['delta_et'],

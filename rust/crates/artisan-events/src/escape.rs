@@ -146,7 +146,12 @@ pub fn decode_local_or(s: &str, default: &str) -> String {
 }
 
 /// Parses the hex digits of a `\x`, `\u` or `\U` escape starting at `start` (the backslash).
-fn hex_escape(chars: &[char], start: usize, digits: usize, kind: char) -> Result<(char, usize), EscapeError> {
+fn hex_escape(
+    chars: &[char],
+    start: usize,
+    digits: usize,
+    kind: char,
+) -> Result<(char, usize), EscapeError> {
     let first = start + 2;
     let end = first + digits;
     if end > chars.len() {
@@ -185,7 +190,10 @@ mod tests {
         assert_eq!(decode_local("\\xe4").unwrap(), "ä");
         assert_eq!(decode_local("\\101A").unwrap(), "AA");
         assert_eq!(decode_local("\\\\").unwrap(), "\\");
-        assert_eq!(decode_local("\\a\\b\\f\\v").unwrap(), "\u{07}\u{08}\u{0c}\u{0b}");
+        assert_eq!(
+            decode_local("\\a\\b\\f\\v").unwrap(),
+            "\u{07}\u{08}\u{0c}\u{0b}"
+        );
         assert_eq!(decode_local("\\d").unwrap(), "\\d");
         assert_eq!(decode_local("\\U0001F525").unwrap(), "\u{1F525}");
     }
@@ -196,13 +204,25 @@ mod tests {
         assert_eq!(decode_local("\\xzz"), Err(EscapeError::Truncated('x', 0)));
         assert_eq!(decode_local("abc\\"), Err(EscapeError::TrailingBackslash));
         assert_eq!(decode_local("\\N{DASH}"), Err(EscapeError::NamedEscape));
-        assert_eq!(decode_local("\\UFFFFFFFF"), Err(EscapeError::Invalid('U', 0)));
+        assert_eq!(
+            decode_local("\\UFFFFFFFF"),
+            Err(EscapeError::Invalid('U', 0))
+        );
         assert_eq!(decode_local_or("\\x4", "fallback"), "fallback");
     }
 
     #[test]
     fn round_trips_text() {
-        for s in ["Air", "Ärger", "a\\b", "tab\t", "emoji \u{1F525}", "\u{7f}", "", "\u{10000}"] {
+        for s in [
+            "Air",
+            "Ärger",
+            "a\\b",
+            "tab\t",
+            "emoji \u{1F525}",
+            "\u{7f}",
+            "",
+            "\u{10000}",
+        ] {
             assert_eq!(decode_local(&encode_local(s)).unwrap(), s);
         }
     }

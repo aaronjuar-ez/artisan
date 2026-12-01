@@ -115,7 +115,11 @@ pub(crate) fn bt_break(
             )
         }
     };
-    let top = Top { d, offset, dpre_dpost_diff: diff };
+    let top = Top {
+        d,
+        offset,
+        dpre_dpost_diff: diff,
+    };
     // Python: `if len(timex)>5 and 4 < i < len(timex)`
     if n > 5 && i > 4 && i < n {
         let p = [bt[i - 5], bt[i - 4], bt[i - 3], bt[i - 2], bt[i - 1], bt[i]];
@@ -123,7 +127,14 @@ pub(crate) fn bt_break(
             return PARAMS.tight;
         }
         if n > 10 && i > 10 {
-            let q = [bt[i - 10], bt[i - 8], bt[i - 6], bt[i - 4], bt[i - 2], bt[i]];
+            let q = [
+                bt[i - 10],
+                bt[i - 8],
+                bt[i - 6],
+                bt[i - 4],
+                bt[i - 2],
+                bt[i],
+            ];
             if check_top(&top, q, true, mode) {
                 return PARAMS.loose;
             }
@@ -174,20 +185,51 @@ mod tests {
             if case["kind"] != "btbreak" {
                 continue;
             }
-            let bt: Vec<f64> = case["bt"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
-            let mode = if case["mode"] == "F" { TempMode::F } else { TempMode::C };
-            let sens = |v: &serde_json::Value| if v.as_i64() == Some(1) { Sensitivity::Sensitive } else { Sensitivity::Standard };
+            let bt: Vec<f64> = case["bt"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_f64().unwrap())
+                .collect();
+            let mode = if case["mode"] == "F" {
+                TempMode::F
+            } else {
+                TempMode::C
+            };
+            let sens = |v: &serde_json::Value| {
+                if v.as_i64() == Some(1) {
+                    Sensitivity::Sensitive
+                } else {
+                    Sensitivity::Standard
+                }
+            };
             let charge_mode = sens(&case["charge_mode"]);
             let drop_mode = sens(&case["drop_mode"]);
             let interval = case["delay_ms"].as_f64().unwrap() / 1000.0;
             let name = case["name"].as_str().unwrap();
             for (i, want) in case["charge"].as_array().unwrap().iter().enumerate() {
-                let got = bt_break(&bt[..=i], i, BreakEvent::Charge, mode, charge_mode, drop_mode, interval);
+                let got = bt_break(
+                    &bt[..=i],
+                    i,
+                    BreakEvent::Charge,
+                    mode,
+                    charge_mode,
+                    drop_mode,
+                    interval,
+                );
                 assert_eq!(got as i64, want.as_i64().unwrap(), "{name} CHARGE at {i}");
                 checked += 1;
             }
             for (i, want) in case["drop"].as_array().unwrap().iter().enumerate() {
-                let got = bt_break(&bt[..=i], i, BreakEvent::Drop, mode, charge_mode, drop_mode, interval);
+                let got = bt_break(
+                    &bt[..=i],
+                    i,
+                    BreakEvent::Drop,
+                    mode,
+                    charge_mode,
+                    drop_mode,
+                    interval,
+                );
                 assert_eq!(got as i64, want.as_i64().unwrap(), "{name} DROP at {i}");
                 checked += 1;
             }

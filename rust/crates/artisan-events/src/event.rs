@@ -39,8 +39,18 @@ pub struct SpecialEvent {
 
 impl SpecialEvent {
     /// Creates an event.
-    pub fn new(index_into_timex: i64, etype: i64, value: f64, description: impl Into<String>) -> Self {
-        Self { index_into_timex, etype, value, description: description.into() }
+    pub fn new(
+        index_into_timex: i64,
+        etype: i64,
+        value: f64,
+        description: impl Into<String>,
+    ) -> Self {
+        Self {
+            index_into_timex,
+            etype,
+            value,
+            description: description.into(),
+        }
     }
 
     /// True if the type is one of the four custom types.
@@ -102,8 +112,19 @@ impl EventList {
     }
 
     /// Appends an event (`addEvent`).
-    pub fn add_event(&mut self, index_into_timex: i64, etype: i64, description: impl Into<String>, value: f64) {
-        self.events.push(SpecialEvent::new(index_into_timex, etype, value, description));
+    pub fn add_event(
+        &mut self,
+        index_into_timex: i64,
+        etype: i64,
+        description: impl Into<String>,
+        value: f64,
+    ) {
+        self.events.push(SpecialEvent::new(
+            index_into_timex,
+            etype,
+            value,
+            description,
+        ));
     }
 
     /// Replaces the event at `idx` (`setEvent`). Returns false, changing nothing, if `idx` is out of range.
@@ -155,7 +176,11 @@ impl EventList {
 
     /// Value of the last event of type `etype` in list order (`lastEventValue`).
     pub fn last_value_of_type(&self, etype: i64) -> Option<f64> {
-        self.events.iter().rev().find(|e| e.etype == etype).map(|e| e.value)
+        self.events
+            .iter()
+            .rev()
+            .find(|e| e.etype == etype)
+            .map(|e| e.value)
     }
 }
 
@@ -203,7 +228,8 @@ mod tests {
     #[test]
     fn last_value_of_type_uses_list_order() {
         let ev = sample();
-        assert_eq!(ev.last_value_of_type(0), Some(3.0));
+        // list order, not time order: "b" (4.5) comes after "a" in the list
+        assert_eq!(ev.last_value_of_type(0), Some(4.5));
         assert_eq!(ev.last_value_of_type(3), None);
     }
 }

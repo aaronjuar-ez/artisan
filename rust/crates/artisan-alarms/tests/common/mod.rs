@@ -45,6 +45,7 @@ impl World {
             timeindex: self.timeindex,
             tp_index: self.tp_index,
             timex: &self.timex,
+            record_len: self.timex.len(),
             et: &self.et,
             bt: &self.bt,
             delta_et: &self.delta_et,

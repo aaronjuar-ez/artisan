@@ -29,8 +29,12 @@ pub struct Tick<'a> {
     pub timeindex: [i64; 8],
     /// `TPalarmtimeindex`. As in Python, `0` counts as "not set" for the TP criteria.
     pub tp_index: Option<i64>,
-    /// `sample_timex`. Its length is also the value stored in `alarmstate` on trigger.
+    /// `sample_timex`: the times the alarm checks use. Outside recording (START not pressed)
+    /// Python passes the last `curvefilter` samples here.
     pub timex: &'a [f64],
+    /// `len(self.timex)`: the number of recorded samples. A trigger stores `record_len - 1`
+    /// (or `0`) in `alarmstate`. This is not `timex.len()`, because the sample window can be shorter.
+    pub record_len: usize,
     /// `sample_temp1`: ET readings.
     pub et: &'a [f64],
     /// `sample_temp2`: BT readings.
@@ -159,7 +163,7 @@ impl AlarmEngine {
     /// before its offset has elapsed.
     pub fn evaluate(&mut self, tick: &Tick<'_>) -> TickOutcome {
         let mut fired = Vec::new();
-        let trigger_index = (i64::try_from(tick.timex.len()).unwrap_or(i64::MAX) - 1).max(0);
+        let trigger_index = (len_i64_of(tick.record_len) - 1).max(0);
         for index in 0..self.set.alarms.len() {
             match self.check(index, tick) {
                 Ok(false) => {}
@@ -378,7 +382,11 @@ fn fired_alarm(index: usize, alarm: &Alarm) -> FiredAlarm {
 }
 
 fn len_i64<T>(slice: &[T]) -> i64 {
-    i64::try_from(slice.len()).unwrap_or(i64::MAX)
+    len_i64_of(slice.len())
+}
+
+fn len_i64_of(len: usize) -> i64 {
+    i64::try_from(len).unwrap_or(i64::MAX)
 }
 
 /// `x[idx]` with Python's negative indexing. `None` if out of range.

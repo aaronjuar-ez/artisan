@@ -127,3 +127,33 @@ impl UsbLink for RusbLink {
         Ok(())
     }
 }
+
+/// Opens an Aillio Bullet R1 (original or rev3 PID) over libusb, without a device reset,
+/// as the Python R1 driver does.
+pub fn open_r1() -> Result<crate::r1::R1<RusbLink>, UsbError> {
+    use crate::r1::protocol as r1;
+    let link = RusbLink::open(
+        r1::VID,
+        &[r1::PID, r1::PID_REV3],
+        r1::INTERFACE,
+        r1::CONFIGURATION,
+        false,
+        Duration::from_millis(crate::r2::protocol::TIMEOUT_MS),
+    )?;
+    Ok(crate::r1::R1::new(link))
+}
+
+/// Opens an Aillio Bullet R2 over libusb, resetting the device first, as the Python R2
+/// driver does.
+pub fn open_r2() -> Result<crate::r2::R2<RusbLink>, UsbError> {
+    use crate::r2::protocol as r2;
+    let link = RusbLink::open(
+        r2::VID,
+        &[r2::PID],
+        r2::INTERFACE,
+        r2::CONFIGURATION,
+        true,
+        Duration::from_millis(r2::TIMEOUT_MS),
+    )?;
+    Ok(crate::r2::R2::new(link))
+}
