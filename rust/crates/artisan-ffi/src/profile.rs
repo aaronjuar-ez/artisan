@@ -1,4 +1,5 @@
-//! Loading, exporting and summarizing profiles. STUB: to be implemented.
+//! Loading, exporting and summarizing profiles. A thin mapping from
+//! `artisan-profile` types to the FFI records.
 use crate::{ArtisanError, EventKind, FileFormat, ProfileSummary, TempUnit};
 use artisan_profile::{Profile, RoastEvent};
 
@@ -15,29 +16,167 @@ pub(crate) fn to_core_event(kind: EventKind) -> RoastEvent {
     }
 }
 
-pub(crate) fn detect_format(_file_name: &str, _data: &[u8]) -> Option<FileFormat> {
+pub(crate) fn from_core_event(ev: RoastEvent) -> EventKind {
+    match ev {
+        RoastEvent::Charge => EventKind::Charge,
+        RoastEvent::DryEnd => EventKind::DryEnd,
+        RoastEvent::FcStart => EventKind::FcStart,
+        RoastEvent::FcEnd => EventKind::FcEnd,
+        RoastEvent::ScStart => EventKind::ScStart,
+        RoastEvent::ScEnd => EventKind::ScEnd,
+        RoastEvent::Drop => EventKind::Drop,
+        RoastEvent::Cool => EventKind::Cool,
+    }
+}
+
+/// Artisan writes -1 for "no reading". Such values and non-finite ones are missing (NaN).
+pub(crate) fn clean_reading(v: f64) -> f64 {
+    if v.is_finite() && v > -1.0 {
+        v
+    } else {
+        f64::NAN
+    }
+}
+
+/// Temperature unit of a profile's own readings.
+pub(crate) fn unit_of(p: &Profile) -> TempUnit {
+    if p.mode() == 'F' {
+        TempUnit::Fahrenheit
+    } else {
+        TempUnit::Celsius
+    }
+}
+
+const EXTENSIONS: [(&str, FileFormat); 3] = [
+    ("alog", FileFormat::Alog),
+    ("json", FileFormat::Json),
+    ("csv", FileFormat::Csv),
+];
+
+pub(crate) fn detect_format(file_name: &str, data: &[u8]) -> Option<FileFormat> {
+    let ext = std::path::Path::new(file_name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
+    if let Some(ext) = ext {
+        if let Some((_, format)) = EXTENSIONS.iter().find(|(e, _)| *e == ext) {
+            return Some(*format);
+        }
+    }
+    sniff(data)
+}
+
+/// Content-based detection for files without a known extension.
+fn sniff(data: &[u8]) -> Option<FileFormat> {
+    let text = String::from_utf8_lossy(strip_bom(data));
+    let trimmed = text.trim_start();
+    if trimmed.starts_with('{') {
+        // Artisan's JSON export parses as JSON; the .alog format is a Python dict literal.
+        return Some(if serde_json::from_str::<serde_json::Value>(&text).is_ok() {
+            FileFormat::Json
+        } else {
+            FileFormat::Alog
+        });
+    }
+    let is_csv_header = text.lines().take(3).any(|l| l.split('\t').any(|f| f.trim() == "Time1"));
+    if trimmed.starts_with("Date:") || is_csv_header {
+        return Some(FileFormat::Csv);
+    }
     None
 }
 
-pub(crate) fn from_bytes(_data: &[u8], _format: FileFormat) -> Result<Profile, ArtisanError> {
-    Err(ArtisanError::UnsupportedFormat { message: "not implemented".into() })
+fn strip_bom(data: &[u8]) -> &[u8] {
+    data.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(data)
 }
 
-pub(crate) fn export(_p: &Profile, _format: FileFormat) -> Result<Vec<u8>, ArtisanError> {
-    Err(ArtisanError::UnsupportedFormat { message: "not implemented".into() })
+fn parse_err(e: impl std::fmt::Display) -> ArtisanError {
+    ArtisanError::Parse { message: e.to_string() }
+}
+
+pub(crate) fn from_bytes(data: &[u8], format: FileFormat) -> Result<Profile, ArtisanError> {
+    let text = std::str::from_utf8(strip_bom(data))
+        .map_err(|e| ArtisanError::Parse { message: format!("not UTF-8: {e}") })?;
+    match format {
+        FileFormat::Alog => Profile::from_alog_str(text).map_err(parse_err),
+        FileFormat::Json => Profile::from_json_str(text).map_err(parse_err),
+        FileFormat::Csv => crate::csv::parse(text),
+    }
+}
+
+pub(crate) fn export(p: &Profile, format: FileFormat) -> Result<Vec<u8>, ArtisanError> {
+    match format {
+        FileFormat::Alog => Ok(p.to_alog_string().into_bytes()),
+        FileFormat::Json => Ok(p.to_json_string().into_bytes()),
+        FileFormat::Csv => crate::csv::export(p),
+    }
 }
 
 pub(crate) fn summary(p: &Profile) -> ProfileSummary {
+    let timex = p.timex();
+    let charge = p.event_index(RoastEvent::Charge);
+    let drop = p.event_index(RoastEvent::Drop);
+    let duration_s = match (charge, drop, timex.first(), timex.last()) {
+        (Some(c), Some(d), _, _) => timex[d] - timex[c],
+        (_, _, Some(first), Some(last)) => last - first,
+        _ => f64::NAN,
+    };
+    // `computed()` converts weights to grams and reports 0 for unset values.
+    let computed = p.computed();
+    let positive = |v: Option<f64>| v.filter(|x| *x > 0.0).unwrap_or(f64::NAN);
     ProfileSummary {
         title: p.title().to_string(),
-        roast_date: String::new(),
-        unit: if p.mode() == 'F' { TempUnit::Fahrenheit } else { TempUnit::Celsius },
-        duration_s: f64::NAN,
-        sample_count: p.timex().len() as u32,
-        beans: String::new(),
-        weight_in_g: f64::NAN,
-        weight_out_g: f64::NAN,
-        drop_bt: f64::NAN,
-        roaster: String::new(),
+        roast_date: roast_date(p),
+        unit: unit_of(p),
+        duration_s,
+        sample_count: timex.len() as u32,
+        beans: p.str_field("beans").unwrap_or("").to_string(),
+        weight_in_g: positive(computed.weight_in),
+        weight_out_g: positive(computed.weight_out),
+        drop_bt: drop.map_or(f64::NAN, |d| clean_reading(p.temp2().get(d).copied().unwrap_or(f64::NAN))),
+        roaster: p.str_field("roastertype").unwrap_or("").to_string(),
+    }
+}
+
+/// Local date-time of the roast as ISO 8601 without an offset. Artisan's
+/// `roasttzoffset` is the standard-time offset and does not follow daylight saving,
+/// so it is not used. Returns "" when the date is unknown.
+fn roast_date(p: &Profile) -> String {
+    let nonempty = |k: &str| p.str_field(k).map(str::trim).filter(|s| !s.is_empty());
+    match (nonempty("roastisodate"), nonempty("roasttime")) {
+        (Some(date), Some(time)) => format!("{date}T{time}"),
+        (Some(date), None) => date.to_string(),
+        _ => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_by_extension_and_content() {
+        assert_eq!(detect_format("Roast.ALOG", b""), Some(FileFormat::Alog));
+        assert_eq!(detect_format("x.json", b""), Some(FileFormat::Json));
+        assert_eq!(detect_format("x.csv", b""), Some(FileFormat::Csv));
+        assert_eq!(detect_format("x", b"{\"a\": 1}"), Some(FileFormat::Json));
+        assert_eq!(detect_format("x", b"{'a': 1}"), Some(FileFormat::Alog));
+        assert_eq!(detect_format("x", b"Date:30.05.2025\tUnit:C\n"), Some(FileFormat::Csv));
+        assert_eq!(detect_format("x", b"\xEF\xBB\xBFTime1\tTime2\tET\tBT\n"), Some(FileFormat::Csv));
+        assert_eq!(detect_format("x", b"hello"), None);
+    }
+
+    #[test]
+    fn strips_bom_before_decoding() {
+        let mut data = vec![0xEF, 0xBB, 0xBF];
+        data.extend_from_slice(b"{'title': 'T'}");
+        let p = from_bytes(&data, FileFormat::Alog).unwrap();
+        assert_eq!(p.title(), "T");
+    }
+
+    #[test]
+    fn missing_readings_are_nan() {
+        assert!(clean_reading(-1.0).is_nan());
+        assert!(clean_reading(f64::NAN).is_nan());
+        assert_eq!(clean_reading(200.0), 200.0);
     }
 }

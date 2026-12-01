@@ -1,18 +1,270 @@
-//! Smoothing, RoR, events, phases and statistics. STUB: to be implemented.
-use crate::{AnalysisSettings, RoastAnalysis, RoastSeries, RoastStatistics};
-use artisan_profile::Profile;
+//! Analysis of a profile: smoothed series, RoR, events, phases and statistics.
+//! Smoothing and RoR come from `artisan-signal`, statistics from
+//! `artisan-profile`'s computed information; this module builds the FFI records.
+use crate::profile::{clean_reading, from_core_event, unit_of};
+use crate::{AnalysisSettings, Phase, RoastAnalysis, RoastEventMark, RoastSeries, RoastStatistics, TempUnit};
+use artisan_profile::{AucBegin, ComputedOptions, Profile, RoastEvent};
+use artisan_signal::{compute_deltas, smooth_list, DeltaParams, SmoothParams, Window};
+use artisan_units::{convert_temp, TempUnit as CoreUnit};
+use std::ops::RangeInclusive;
 
-pub(crate) fn analyze(_p: &Profile, settings: &AnalysisSettings) -> RoastAnalysis {
+/// Artisan's AUC base: 100 °C or 212 °F, in the given unit.
+pub(crate) fn auc_base(unit: TempUnit) -> f64 {
+    match unit {
+        TempUnit::Celsius => 100.0,
+        TempUnit::Fahrenheit => 212.0,
+    }
+}
+
+fn core_unit(u: TempUnit) -> CoreUnit {
+    match u {
+        TempUnit::Celsius => CoreUnit::C,
+        TempUnit::Fahrenheit => CoreUnit::F,
+    }
+}
+
+/// Converts raw readings from `src` to `dst`. Missing readings (NaN or Artisan's -1) stay NaN.
+pub(crate) fn unit_values(raw: &[f64], src: TempUnit, dst: TempUnit) -> Vec<f64> {
+    raw.iter()
+        .map(|&v| {
+            let v = clean_reading(v);
+            if v.is_nan() {
+                v
+            } else {
+                convert_temp(v, Some(core_unit(src)), Some(core_unit(dst)))
+            }
+        })
+        .collect()
+}
+
+/// Converts a rate or a temperature difference. Scale only: 1 °C = 1.8 °F as a difference.
+fn delta_convert(v: f64, src: TempUnit, dst: TempUnit) -> f64 {
+    match (src, dst) {
+        (TempUnit::Celsius, TempUnit::Fahrenheit) => v * 1.8,
+        (TempUnit::Fahrenheit, TempUnit::Celsius) => v / 1.8,
+        _ => v,
+    }
+}
+
+/// Number of samples spanning `window_s` seconds, at the profile's mean sampling interval.
+pub(crate) fn window_samples(time_s: &[f64], window_s: f64) -> usize {
+    let (Some(first), Some(last)) = (time_s.first(), time_s.last()) else {
+        return 1;
+    };
+    let span = last - first;
+    if time_s.len() < 2 || !(span > 0.0) || !(window_s > 0.0) {
+        return 1;
+    }
+    let dt = span / (time_s.len() - 1) as f64;
+    ((window_s / dt).round() as usize).max(1)
+}
+
+/// Moving average over `window` samples, skipping gaps. Gaps stay NaN.
+fn smoothed(time_s: &[f64], values: &[f64], window: u32) -> Vec<f64> {
+    let input: Vec<f64> = values.iter().map(|v| if v.is_nan() { -1.0 } else { *v }).collect();
+    let params = SmoothParams {
+        window_len: window as usize,
+        window: Window::Flat,
+        ..Default::default()
+    };
+    smooth_list(time_s, &input, &params, true)
+}
+
+/// BT RoR (°/min) from the raw series, inside `roast`, smoothed by `ror_smoothing`.
+fn ror(time_s: &[f64], values: &[f64], ds: usize, ror_smoothing: u32, roast: RangeInclusive<usize>) -> Vec<f64> {
+    let input: Vec<Option<f64>> = values.iter().map(|v| v.is_finite().then_some(*v)).collect();
+    let params = DeltaParams {
+        ds,
+        optimal_smoothing: true,
+        delta_filter: ror_smoothing as usize,
+        roast,
+        replace_error_values: true,
+        ..Default::default()
+    };
+    compute_deltas(time_s, &input, &params, None)
+        .into_iter()
+        .map(|v| v.unwrap_or(f64::NAN))
+        .collect()
+}
+
+fn empty_statistics() -> RoastStatistics {
     let n = f64::NAN;
+    RoastStatistics {
+        total_time_s: n,
+        charge_bt: n,
+        charge_et: n,
+        turning_point_time_s: n,
+        turning_point_bt: n,
+        dry_end_time_s: n,
+        fc_start_time_s: n,
+        drop_time_s: n,
+        drop_bt: n,
+        drop_et: n,
+        dtr_percent: n,
+        mean_ror_bt: n,
+        auc: n,
+        weight_loss_percent: n,
+    }
+}
+
+/// A phase between two event indices, with BT change and mean BT RoR over it.
+fn phase(name: &str, a: usize, b: usize, time_s: &[f64], bt: &[f64], total_s: f64) -> Option<Phase> {
+    if b <= a {
+        return None;
+    }
+    let duration_s = time_s[b] - time_s[a];
+    let temp_rise = bt[b] - bt[a];
+    Some(Phase {
+        name: name.to_string(),
+        start_s: time_s[a],
+        end_s: time_s[b],
+        duration_s,
+        percent: duration_s / total_s * 100.0,
+        temp_rise,
+        mean_ror: temp_rise / duration_s * 60.0,
+    })
+}
+
+pub(crate) fn analyze(p: &Profile, settings: &AnalysisSettings) -> RoastAnalysis {
+    let dst = settings.unit;
+    let src = unit_of(p);
+    let timex = p.timex();
+    let n = timex.len();
+    let Some(&first) = timex.first() else {
+        return RoastAnalysis {
+            series: RoastSeries { time_s: vec![], et: vec![], bt: vec![], ror_et: vec![], ror_bt: vec![] },
+            events: vec![],
+            phases: vec![],
+            statistics: empty_statistics(),
+            unit: dst,
+        };
+    };
+
+    let charge = p.event_index(RoastEvent::Charge);
+    let dry = p.event_index(RoastEvent::DryEnd);
+    let fcs = p.event_index(RoastEvent::FcStart);
+    let drop = p.event_index(RoastEvent::Drop);
+    let origin = charge.map_or(first, |c| timex[c]);
+    let time_s: Vec<f64> = timex.iter().map(|t| t - origin).collect();
+
+    // Series arrays are always `n` long; missing samples are padded with NaN.
+    let pad = |mut v: Vec<f64>| {
+        v.resize(n, f64::NAN);
+        v
+    };
+    let et_u = unit_values(&pad(p.temp1()), src, dst);
+    let bt_u = unit_values(&pad(p.temp2()), src, dst);
+    let et_s = smoothed(&time_s, &et_u, settings.smoothing_window);
+    let bt_s = smoothed(&time_s, &bt_u, settings.smoothing_window);
+
+    // RoR is defined from CHARGE to DROP (or the ends of the profile when unset).
+    let roast = charge.unwrap_or(0)..=drop.unwrap_or(n - 1);
+    let ds = window_samples(&time_s, settings.ror_window_s);
+    let ror_et = ror(&time_s, &et_u, ds, settings.ror_smoothing_window, roast.clone());
+    let ror_bt = ror(&time_s, &bt_u, ds, settings.ror_smoothing_window, roast);
+
+    let events = RoastEvent::ALL
+        .iter()
+        .filter_map(|&ev| {
+            let i = p.event_index(ev)?;
+            Some(RoastEventMark {
+                kind: from_core_event(ev),
+                label: ev.label().to_string(),
+                time_s: time_s[i],
+                et: et_s[i],
+                bt: bt_s[i],
+                index: i as u32,
+            })
+        })
+        .collect();
+
+    // Statistics that need the whole roast come from the core; the times are ours.
+    let opts = ComputedOptions {
+        auc_begin: AucBegin::Tp,
+        auc_base: Some(auc_base(src)),
+        ..Default::default()
+    };
+    let computed = p.computed_with(&opts);
+    let charge_s = charge.is_some();
+    let tp = computed
+        .tp_idx
+        .and_then(|i| usize::try_from(i).ok())
+        .filter(|&i| i < n && charge_s);
+    let at = |series: &[f64], i: Option<usize>| i.map_or(f64::NAN, |i| series[i]);
+    let cd = match (charge, drop) {
+        (Some(c), Some(d)) if d > c => Some((c, d)),
+        _ => None,
+    };
+    let total_s = cd.map_or(f64::NAN, |(c, d)| time_s[d] - time_s[c]);
+    let time_at = |i: Option<usize>| i.map_or(f64::NAN, |i| time_s[i]);
+
+    let dtr_percent = match (cd, fcs) {
+        (Some((_, d)), Some(f)) if f <= d => (time_s[d] - time_s[f]) / total_s * 100.0,
+        _ => f64::NAN,
+    };
+    let statistics = RoastStatistics {
+        total_time_s: total_s,
+        charge_bt: at(&bt_s, charge),
+        charge_et: at(&et_s, charge),
+        turning_point_time_s: time_at(tp),
+        turning_point_bt: at(&bt_s, tp),
+        dry_end_time_s: time_at(dry),
+        fc_start_time_s: time_at(fcs),
+        drop_time_s: time_at(drop),
+        drop_bt: at(&bt_s, drop),
+        drop_et: at(&et_s, drop),
+        dtr_percent,
+        mean_ror_bt: computed.total_ror.map_or(f64::NAN, |r| delta_convert(r, src, dst)),
+        auc: computed.auc.map_or(f64::NAN, |a| delta_convert(a as f64, src, dst)),
+        weight_loss_percent: computed.weight_loss.unwrap_or(f64::NAN),
+    };
+
+    // Phases need CHARGE and DROP; each one also needs its own boundary events.
+    let mut phases = Vec::new();
+    if let Some((c, d)) = cd {
+        let total = time_s[d] - time_s[c];
+        let drying = dry.filter(|&x| x > c).and_then(|x| phase("Drying", c, x, &time_s, &bt_s, total));
+        let maillard = dry
+            .zip(fcs)
+            .and_then(|(x, f)| phase("Maillard", x, f, &time_s, &bt_s, total));
+        let development = fcs
+            .filter(|&f| f < d)
+            .and_then(|f| phase("Development", f, d, &time_s, &bt_s, total));
+        phases.extend([drying, maillard, development].into_iter().flatten());
+    }
+
     RoastAnalysis {
-        series: RoastSeries { time_s: vec![], et: vec![], bt: vec![], ror_et: vec![], ror_bt: vec![] },
-        events: vec![],
-        phases: vec![],
-        statistics: RoastStatistics {
-            total_time_s: n, charge_bt: n, charge_et: n, turning_point_time_s: n, turning_point_bt: n,
-            dry_end_time_s: n, fc_start_time_s: n, drop_time_s: n, drop_bt: n, drop_et: n,
-            dtr_percent: n, mean_ror_bt: n, auc: n, weight_loss_percent: n,
-        },
-        unit: settings.unit,
+        series: RoastSeries { time_s, et: et_s, bt: bt_s, ror_et, ror_bt },
+        events,
+        phases,
+        statistics,
+        unit: dst,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn window_samples_from_seconds() {
+        let t: Vec<f64> = (0..100).map(f64::from).collect();
+        assert_eq!(window_samples(&t, 15.0), 15);
+        assert_eq!(window_samples(&[0.0], 15.0), 1);
+        assert_eq!(window_samples(&t, 0.0), 1);
+    }
+
+    #[test]
+    fn units_convert_and_missing_stays_nan() {
+        let v = unit_values(&[100.0, -1.0, f64::NAN], TempUnit::Celsius, TempUnit::Fahrenheit);
+        assert!((v[0] - 212.0).abs() < 1e-9);
+        assert!(v[1].is_nan() && v[2].is_nan());
+    }
+
+    #[test]
+    fn empty_profile_gives_empty_analysis() {
+        let a = analyze(&Profile::default(), &crate::default_analysis_settings());
+        assert!(a.series.time_s.is_empty());
+        assert!(a.statistics.total_time_s.is_nan());
     }
 }
