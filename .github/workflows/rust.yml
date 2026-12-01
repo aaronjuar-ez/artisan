@@ -15,6 +15,13 @@ jobs:
     env:
       WIP_EXCLUDES: >-
         --exclude artisan-plus
+        --exclude artisan-gui
+        --exclude artisan-s7
+        --exclude artisan-mqtt
+        --exclude artisan-comparator
+        --exclude artisan-designer
+        --exclude artisan-roast-properties
+        --exclude artisan-background
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
