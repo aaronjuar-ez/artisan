@@ -92,7 +92,11 @@ impl Transport for MockTransport {
             return Err(TransportError::NotOpen);
         }
         if s.incoming.is_empty() {
-            return Err(if s.eof { TransportError::Closed } else { TransportError::Timeout });
+            return Err(if s.eof {
+                TransportError::Closed
+            } else {
+                TransportError::Timeout
+            });
         }
         let n = buf.len().min(s.incoming.len());
         for slot in buf.iter_mut().take(n) {

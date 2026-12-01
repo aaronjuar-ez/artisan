@@ -62,11 +62,15 @@ pub struct Frame {
 
 /// Stream parser for frames. Accepts either header. Resynchronises one byte at a time on bad frames.
 pub fn parse_stream(buf: &[u8], verify_crc: bool) -> Parse<Frame> {
-    let Some(start) =
-        (0..buf.len().saturating_sub(1)).find(|&i| buf[i] == HEADER_WIFI[0] && (buf[i + 1] == HEADER_WIFI[1] || buf[i + 1] == HEADER_BT[1]))
-    else {
+    let Some(start) = (0..buf.len().saturating_sub(1)).find(|&i| {
+        buf[i] == HEADER_WIFI[0] && (buf[i + 1] == HEADER_WIFI[1] || buf[i + 1] == HEADER_BT[1])
+    }) else {
         let keep = usize::from(buf.last() == Some(&HEADER_WIFI[0]));
-        return if buf.len() > keep { Parse::Skip(buf.len() - keep) } else { Parse::Incomplete };
+        return if buf.len() > keep {
+            Parse::Skip(buf.len() - keep)
+        } else {
+            Parse::Incomplete
+        };
     };
     if start > 0 {
         return Parse::Skip(start);
@@ -127,7 +131,11 @@ pub fn parse_ror(data: &[u8]) -> Option<f64> {
         return None;
     }
     let magnitude = i64::from(data[0] & 0x0F) * 256 + i64::from(data[1]);
-    let signed = if data[0] & 0xF0 == 0xB0 { magnitude } else { -magnitude };
+    let signed = if data[0] & 0xF0 == 0xB0 {
+        magnitude
+    } else {
+        -magnitude
+    };
     Some(signed as f64 / 10.0)
 }
 
@@ -252,10 +260,25 @@ impl SantokerDevice {
             target::POWER => s.power = Some(value),
             target::AIR => s.air = Some(value),
             target::DRUM => s.drum = Some(value),
-            target::CHARGE => Self::edge(&mut s.charge, value != 0, RoastEvent::Charge, &mut self.events),
+            target::CHARGE => Self::edge(
+                &mut s.charge,
+                value != 0,
+                RoastEvent::Charge,
+                &mut self.events,
+            ),
             target::DRY => Self::edge(&mut s.dry, value != 0, RoastEvent::Dry, &mut self.events),
-            target::FCS => Self::edge(&mut s.fcs, value != 0, RoastEvent::FcStart, &mut self.events),
-            target::SCS => Self::edge(&mut s.scs, value != 0, RoastEvent::ScStart, &mut self.events),
+            target::FCS => Self::edge(
+                &mut s.fcs,
+                value != 0,
+                RoastEvent::FcStart,
+                &mut self.events,
+            ),
+            target::SCS => Self::edge(
+                &mut s.scs,
+                value != 0,
+                RoastEvent::ScStart,
+                &mut self.events,
+            ),
             target::DROP => Self::edge(&mut s.drop, value != 0, RoastEvent::Drop, &mut self.events),
             _ => {}
         }
@@ -275,7 +298,12 @@ impl SantokerDevice {
     }
 
     fn sample(&self) -> Sample {
-        Sample { time: None, et: self.state.et, bt: self.state.bt, extra: Vec::new() }
+        Sample {
+            time: None,
+            et: self.state.et,
+            bt: self.state.bt,
+            extra: Vec::new(),
+        }
     }
 }
 
@@ -307,9 +335,9 @@ impl Device for SantokerDevice {
     fn send_command(&mut self, command: Command) -> Result<(), DeviceError> {
         match command {
             Command::SantokerSet { target, value } => {
-                let frame = self
-                    .create_msg(target, value)
-                    .ok_or(DeviceError::Config("santoker value does not fit in 24 bits"))?;
+                let frame = self.create_msg(target, value).ok_or(DeviceError::Config(
+                    "santoker value does not fit in 24 bits",
+                ))?;
                 self.transport.write_all(&frame)?;
                 Ok(())
             }
@@ -373,7 +401,10 @@ mod tests {
     #[test]
     fn header_selection_wifi_and_ble() {
         let t = MockTransport::new();
-        assert_eq!(SantokerDevice::new(Box::new(t.clone()), false).header(), HEADER_WIFI);
+        assert_eq!(
+            SantokerDevice::new(Box::new(t.clone()), false).header(),
+            HEADER_WIFI
+        );
         assert_eq!(SantokerDevice::new(Box::new(t), true).header(), HEADER_BT);
     }
 
@@ -411,7 +442,11 @@ mod tests {
         // Machine answers over BLE, so the next write must use the BLE header.
         t.push_incoming(&incoming(HEADER_BT, target::BT, &[0x00, 0xC8]));
         d.read().unwrap();
-        d.send_command(Command::SantokerSet { target: target::POWER, value: 1000 }).unwrap();
+        d.send_command(Command::SantokerSet {
+            target: target::POWER,
+            value: 1000,
+        })
+        .unwrap();
         let written = t.take_written();
         assert_eq!(&written[..2], &HEADER_BT);
         assert_eq!(written[2], target::POWER);
@@ -421,7 +456,12 @@ mod tests {
     #[test]
     fn send_command_rejects_out_of_range_value() {
         let (mut d, t) = device();
-        let err = d.send_command(Command::SantokerSet { target: target::POWER, value: 0x0100_0000 }).unwrap_err();
+        let err = d
+            .send_command(Command::SantokerSet {
+                target: target::POWER,
+                value: 0x0100_0000,
+            })
+            .unwrap_err();
         assert!(matches!(err, DeviceError::Config(_)));
         assert!(t.written().is_empty());
     }
@@ -429,7 +469,10 @@ mod tests {
     #[test]
     fn send_command_rejects_hottop_command() {
         let (mut d, _) = device();
-        assert!(matches!(d.send_command(Command::Hottop(Default::default())), Err(DeviceError::Unsupported)));
+        assert!(matches!(
+            d.send_command(Command::Hottop(Default::default())),
+            Err(DeviceError::Unsupported)
+        ));
     }
 
     // --- RoR ---
@@ -518,7 +561,14 @@ mod tests {
         d.register_reading(target::DROP, &[1]);
         assert_eq!(
             d.take_events(),
-            vec![RoastEvent::Charge, RoastEvent::Charge, RoastEvent::Dry, RoastEvent::FcStart, RoastEvent::ScStart, RoastEvent::Drop]
+            vec![
+                RoastEvent::Charge,
+                RoastEvent::Charge,
+                RoastEvent::Dry,
+                RoastEvent::FcStart,
+                RoastEvent::ScStart,
+                RoastEvent::Drop
+            ]
         );
         assert!(d.take_events().is_empty());
     }
@@ -601,14 +651,20 @@ mod tests {
         // A partial frame is Incomplete, so the device keeps reading until the rest arrives.
         let frame = incoming(HEADER_WIFI, target::BT, &[0x00, 0x64]);
         assert_eq!(parse_stream(&frame[..4], true), Parse::Incomplete);
-        assert_eq!(parse_stream(&frame[..frame.len() - 1], true), Parse::Incomplete);
+        assert_eq!(
+            parse_stream(&frame[..frame.len() - 1], true),
+            Parse::Incomplete
+        );
         assert!(matches!(parse_stream(&frame, true), Parse::Frame { .. }));
     }
 
     #[test]
     fn read_times_out_without_data() {
         let (mut d, _) = device();
-        assert!(matches!(d.read(), Err(DeviceError::Transport(crate::TransportError::Timeout))));
+        assert!(matches!(
+            d.read(),
+            Err(DeviceError::Transport(crate::TransportError::Timeout))
+        ));
     }
 
     #[test]

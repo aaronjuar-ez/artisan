@@ -16,7 +16,11 @@ pub struct SerialSettings {
 
 impl SerialSettings {
     pub fn new(port: impl Into<String>, baud_rate: u32) -> Self {
-        Self { port: port.into(), baud_rate, timeout: Duration::from_millis(300) }
+        Self {
+            port: port.into(),
+            baud_rate,
+            timeout: Duration::from_millis(300),
+        }
     }
 }
 
@@ -27,7 +31,10 @@ pub struct SerialTransport {
 
 impl SerialTransport {
     pub fn new(settings: SerialSettings) -> Self {
-        Self { settings, port: None }
+        Self {
+            settings,
+            port: None,
+        }
     }
 
     fn port_mut(&mut self) -> Result<&mut Box<dyn serialport::SerialPort>, TransportError> {

@@ -36,9 +36,9 @@ pub mod hottop;
 pub mod mock;
 pub mod registry;
 pub mod santoker;
-pub mod simulator;
 #[cfg(feature = "serial")]
 pub mod serial;
+pub mod simulator;
 pub mod transport;
 
 pub use clock::{Clock, ManualClock, SystemClock};

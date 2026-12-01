@@ -87,7 +87,11 @@ pub fn parse_stream(buf: &[u8], verify_crc: bool) -> Parse<Reading> {
     let Some(start) = buf.windows(2).position(|w| w == HEADER) else {
         // Keep a trailing 0xA5 in case the second header byte arrives in the next read.
         let keep = usize::from(buf.last() == Some(&HEADER[0]));
-        return if buf.len() > keep { Parse::Skip(buf.len() - keep) } else { Parse::Incomplete };
+        return if buf.len() > keep {
+            Parse::Skip(buf.len() - keep)
+        } else {
+            Parse::Incomplete
+        };
     };
     if start > 0 {
         return Parse::Skip(start);
@@ -96,7 +100,10 @@ pub fn parse_stream(buf: &[u8], verify_crc: bool) -> Parse<Reading> {
         return Parse::Incomplete;
     }
     match decode_message(&buf[..FRAME_LEN], verify_crc) {
-        Some(value) => Parse::Frame { value, len: FRAME_LEN },
+        Some(value) => Parse::Frame {
+            value,
+            len: FRAME_LEN,
+        },
         None => Parse::Skip(1),
     }
 }
@@ -316,6 +323,11 @@ impl HottopDevice {
         Ok(())
     }
 
+    /// Writes one control frame and records the time.
+    ///
+    /// Python never updates `_last_write` after `__init__`, so it sends a control frame on every status
+    /// frame once 300 ms have passed since start. This port rate-limits to `SEND_INTERVAL`, which is what
+    /// the constant's comment describes.
     fn send_control(&mut self) -> Result<(), DeviceError> {
         let msg = self.create_msg();
         self.transport.write_all(&msg)?;
@@ -529,7 +541,15 @@ mod tests {
     fn create_msg_uses_current_values_when_unset() {
         // Port of test_create_msg_with_current_values_when_set_is_minus_one: current fan 40, main fan 50.
         let (mut d, _, _) = device();
-        d.state = HottopState { heater: 30, fan: 40, main_fan: 50, solenoid: 1, drum_motor: 0, cooling_motor: 1, ..Default::default() };
+        d.state = HottopState {
+            heater: 30,
+            fan: 40,
+            main_fan: 50,
+            solenoid: 1,
+            drum_motor: 0,
+            cooling_motor: 1,
+            ..Default::default()
+        };
         let m = d.create_msg();
         assert_eq!(m[10], 30);
         assert_eq!(m[11], 4);
@@ -564,9 +584,21 @@ mod tests {
     fn create_msg_fan_conversion_rounds_half_to_even() {
         let (mut d, _, _) = device();
         d.control_active = true;
-        let cases = [(0, 0), (10, 1), (25, 2), (35, 4), (50, 5), (95, 10), (100, 10)];
+        let cases = [
+            (0, 0),
+            (10, 1),
+            (25, 2),
+            (35, 4),
+            (50, 5),
+            (95, 10),
+            (100, 10),
+        ];
         for (pct, wire) in cases {
-            d.set_hottop(&HottopSettings { fan: Some(pct), main_fan: Some(pct), ..Default::default() });
+            d.set_hottop(&HottopSettings {
+                fan: Some(pct),
+                main_fan: Some(pct),
+                ..Default::default()
+            });
             let m = d.create_msg();
             assert_eq!(m[11], wire, "fan {pct}%");
             assert_eq!(m[12], wire, "main fan {pct}%");
@@ -632,7 +664,12 @@ mod tests {
     #[test]
     fn set_hottop_ignored_when_control_inactive() {
         let (mut d, _, _) = device();
-        d.set_hottop(&HottopSettings { heater: Some(50), fan: Some(60), main_fan: Some(70), ..Default::default() });
+        d.set_hottop(&HottopSettings {
+            heater: Some(50),
+            fan: Some(60),
+            main_fan: Some(70),
+            ..Default::default()
+        });
         assert_eq!(d.set_heater, None);
         assert_eq!(d.set_fan, None);
         assert_eq!(d.set_main_fan, None);
@@ -663,14 +700,28 @@ mod tests {
     fn set_hottop_clamps_percentages() {
         let (mut d, _, _) = device();
         d.control_active = true;
-        d.set_hottop(&HottopSettings { heater: Some(-10), fan: Some(-5), main_fan: Some(120), ..Default::default() });
+        d.set_hottop(&HottopSettings {
+            heater: Some(-10),
+            fan: Some(-5),
+            main_fan: Some(120),
+            ..Default::default()
+        });
         assert_eq!(d.outputs().heater, 0);
         assert_eq!(d.outputs().fan, 0);
         assert_eq!(d.outputs().main_fan, 100);
-        d.set_hottop(&HottopSettings { heater: Some(150), fan: Some(120), ..Default::default() });
+        d.set_hottop(&HottopSettings {
+            heater: Some(150),
+            fan: Some(120),
+            ..Default::default()
+        });
         assert_eq!(d.outputs().heater, 100);
         assert_eq!(d.outputs().fan, 100);
-        d.set_hottop(&HottopSettings { heater: Some(75), fan: Some(85), main_fan: Some(90), ..Default::default() });
+        d.set_hottop(&HottopSettings {
+            heater: Some(75),
+            fan: Some(85),
+            main_fan: Some(90),
+            ..Default::default()
+        });
         assert_eq!(d.outputs().heater, 75);
         assert_eq!(d.outputs().fan, 85);
         assert_eq!(d.outputs().main_fan, 90);
@@ -680,8 +731,16 @@ mod tests {
     fn set_hottop_partial_update_leaves_others() {
         let (mut d, _, _) = device();
         d.control_active = true;
-        d.set_hottop(&HottopSettings { heater: Some(30), fan: Some(40), main_fan: Some(50), ..Default::default() });
-        d.set_hottop(&HottopSettings { heater: Some(60), ..Default::default() });
+        d.set_hottop(&HottopSettings {
+            heater: Some(30),
+            fan: Some(40),
+            main_fan: Some(50),
+            ..Default::default()
+        });
+        d.set_hottop(&HottopSettings {
+            heater: Some(60),
+            ..Default::default()
+        });
         assert_eq!(d.set_heater, Some(60));
         assert_eq!(d.set_fan, Some(40));
         assert_eq!(d.set_main_fan, Some(50));
@@ -691,11 +750,21 @@ mod tests {
     fn send_command_routes_hottop_settings() {
         let (mut d, t, _) = device();
         d.control_active = true;
-        d.send_command(Command::Hottop(HottopSettings { heater: Some(42), ..Default::default() })).unwrap();
+        d.send_command(Command::Hottop(HottopSettings {
+            heater: Some(42),
+            ..Default::default()
+        }))
+        .unwrap();
         assert_eq!(d.outputs().heater, 42);
-        assert!(t.written().is_empty(), "settings alone do not write; the read loop does");
+        assert!(
+            t.written().is_empty(),
+            "settings alone do not write; the read loop does"
+        );
         assert!(matches!(
-            d.send_command(Command::SantokerSet { target: 0xFA, value: 1 }),
+            d.send_command(Command::SantokerSet {
+                target: 0xFA,
+                value: 1
+            }),
             Err(DeviceError::Unsupported)
         ));
     }
@@ -760,7 +829,10 @@ mod tests {
     #[test]
     fn read_times_out_without_data() {
         let (mut d, _, _) = device();
-        assert!(matches!(d.read(), Err(DeviceError::Transport(crate::TransportError::Timeout))));
+        assert!(matches!(
+            d.read(),
+            Err(DeviceError::Transport(crate::TransportError::Timeout))
+        ));
     }
 
     #[test]
@@ -831,7 +903,10 @@ mod tests {
     fn parse_stream_waits_for_full_frame() {
         let full = status_frame(|_| {});
         assert_eq!(parse_stream(&full[..20], true), Parse::Incomplete);
-        assert!(matches!(parse_stream(&full, true), Parse::Frame { len: 36, .. }));
+        assert!(matches!(
+            parse_stream(&full, true),
+            Parse::Frame { len: 36, .. }
+        ));
     }
 
     #[test]
@@ -859,7 +934,14 @@ mod tests {
 
     #[test]
     fn encode_control_layout() {
-        let m = encode_control(&Outputs { heater: 10, fan: 20, main_fan: 30, solenoid: 1, drum_motor: 0, cooling_motor: 1 });
+        let m = encode_control(&Outputs {
+            heater: 10,
+            fan: 20,
+            main_fan: 30,
+            solenoid: 1,
+            drum_motor: 0,
+            cooling_motor: 1,
+        });
         assert_eq!(m[10], 10);
         assert_eq!(m[11], 2);
         assert_eq!(m[12], 3);

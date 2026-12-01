@@ -28,21 +28,3 @@ pub trait Transport: Send {
     /// arrives within the read timeout, and [`TransportError::Closed`] at end of stream.
     fn read(&mut self, buf: &mut [u8]) -> Result<usize, TransportError>;
 }
-
-impl Transport for Box<dyn Transport> {
-    fn open(&mut self) -> Result<(), TransportError> {
-        (**self).open()
-    }
-    fn close(&mut self) -> Result<(), TransportError> {
-        (**self).close()
-    }
-    fn is_open(&self) -> bool {
-        (**self).is_open()
-    }
-    fn write_all(&mut self, data: &[u8]) -> Result<(), TransportError> {
-        (**self).write_all(data)
-    }
-    fn read(&mut self, buf: &mut [u8]) -> Result<usize, TransportError> {
-        (**self).read(buf)
-    }
-}

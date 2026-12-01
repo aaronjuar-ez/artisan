@@ -114,13 +114,25 @@ mod tests {
                 if pos > 0 {
                     return Parse::Skip(pos);
                 }
-                return Parse::Frame { value: buf[0], len: 1 };
+                return Parse::Frame {
+                    value: buf[0],
+                    len: 1,
+                };
             }
             Parse::Incomplete
         });
         assert_eq!(got, Some(0x42));
         // The 0x43 byte stays buffered for the next frame.
-        let next = r.next_frame(|buf| if buf.is_empty() { Parse::Incomplete } else { Parse::Frame { value: buf[0], len: 1 } });
+        let next = r.next_frame(|buf| {
+            if buf.is_empty() {
+                Parse::Incomplete
+            } else {
+                Parse::Frame {
+                    value: buf[0],
+                    len: 1,
+                }
+            }
+        });
         assert_eq!(next, Some(0x43));
     }
 
@@ -131,7 +143,14 @@ mod tests {
         let mut calls = 0;
         let got: Option<u8> = r.next_frame(|buf| {
             calls += 1;
-            if buf.len() > 1 { Parse::Skip(0) } else { Parse::Frame { value: buf[0], len: 1 } }
+            if buf.len() > 1 {
+                Parse::Skip(0)
+            } else {
+                Parse::Frame {
+                    value: buf[0],
+                    len: 1,
+                }
+            }
         });
         assert_eq!(got, Some(2));
         assert!(calls >= 2);
