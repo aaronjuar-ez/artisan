@@ -276,6 +276,7 @@ version = "0.1.0"
 dependencies = [
  "rumqttc",
  "rumqttd",
+ "serde_json",
  "tungstenite 0.29.0",
 ]
 
