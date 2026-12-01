@@ -379,6 +379,13 @@ public struct RoastDetailView: View {
         }
     }
 
+    private func phaseCell(_ text: String, label: Bool = false) -> some View {
+        Text(text)
+            .font(label ? ArtisanFont.label : ArtisanFont.body)
+            .foregroundStyle(label ? ArtisanColor.secondaryText : ArtisanColor.text)
+            .monospacedDigit()
+    }
+
     // MARK: - Statistics
 
     @ViewBuilder
