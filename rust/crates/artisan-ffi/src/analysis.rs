@@ -215,8 +215,9 @@ pub(crate) fn analyze(p: &Profile, settings: &AnalysisSettings) -> RoastAnalysis
         drop_bt: at(&bt_s, drop),
         drop_et: at(&et_s, drop),
         dtr_percent,
-        mean_ror_bt: computed.total_ror.map_or(f64::NAN, |r| delta_convert(r, src, dst)),
-        auc: computed.auc.map_or(f64::NAN, |a| delta_convert(a as f64, src, dst)),
+        mean_ror_bt: mean_ror(&time_s, &bt_s, tp.or(charge), drop),
+        // The core integrates the area in Celsius whatever the profile unit.
+        auc: computed.auc.map_or(f64::NAN, |a| delta_convert(a as f64, TempUnit::Celsius, dst)),
         weight_loss_percent: computed.weight_loss.unwrap_or(f64::NAN),
     };
 
@@ -271,5 +272,37 @@ mod tests {
         let a = analyze(&Profile::default(), &crate::default_analysis_settings());
         assert!(a.series.time_s.is_empty());
         assert!(a.statistics.total_time_s.is_nan());
+    }
+}
+
+/// Mean BT rate of rise (degrees/min) from `from` (TP, or CHARGE) to DROP, independent
+/// of DRY END. NaN without both endpoints, a positive time span and finite temperatures.
+fn mean_ror(time_s: &[f64], bt: &[f64], from: Option<usize>, drop: Option<usize>) -> f64 {
+    match (from, drop) {
+        (Some(a), Some(b)) if b > a && b < time_s.len() && b < bt.len() => {
+            let dt = time_s[b] - time_s[a];
+            let (t0, t1) = (bt[a], bt[b]);
+            if dt > 0.0 && t0.is_finite() && t1.is_finite() {
+                (t1 - t0) / dt * 60.0
+            } else {
+                f64::NAN
+            }
+        }
+        _ => f64::NAN,
+    }
+}
+
+#[cfg(test)]
+mod mean_ror_tests {
+    use super::mean_ror;
+
+    #[test]
+    fn mean_ror_needs_only_endpoints() {
+        let t = [0.0, 60.0, 600.0];
+        let bt = [100.0, 110.0, 200.0];
+        assert!((mean_ror(&t, &bt, Some(0), Some(2)) - 10.0).abs() < 1e-9);
+        assert!(mean_ror(&t, &bt, Some(2), Some(2)).is_nan());
+        assert!(mean_ror(&t, &bt, None, Some(2)).is_nan());
+        assert!(mean_ror(&t, &[100.0, 110.0, f64::NAN], Some(0), Some(2)).is_nan());
     }
 }

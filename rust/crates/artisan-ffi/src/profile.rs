@@ -140,18 +140,52 @@ pub(crate) fn summary(p: &Profile) -> ProfileSummary {
 /// Local date-time of the roast as ISO 8601 without an offset. Artisan's
 /// `roasttzoffset` is the standard-time offset and does not follow daylight saving,
 /// so it is not used. Returns "" when the date is unknown.
-fn roast_date(p: &Profile) -> String {
+/// ISO 8601 roast date-time.
+///
+/// - `.alog`/JSON from Artisan (and our recorder) carry `roastisodate` plus a true
+///   UTC `roastepoch`: the epoch gives the exact instant, returned with a `Z`.
+/// - Without `roastisodate` (Artisan CSV), `roastepoch` holds the local wall time
+///   encoded as if it were UTC, so it is returned without a zone.
+/// - Otherwise `roastisodate[Thh:mm:ss]` without a zone, or "".
+pub(crate) fn roast_date(p: &Profile) -> String {
     let nonempty = |k: &str| p.str_field(k).map(str::trim).filter(|s| !s.is_empty());
-    match (nonempty("roastisodate"), nonempty("roasttime")) {
-        (Some(date), Some(time)) => format!("{date}T{time}"),
-        (Some(date), None) => date.to_string(),
-        _ => String::new(),
+    let epoch = p.get("roastepoch").and_then(artisan_pyliteral::Value::as_i64).filter(|&e| e > 0);
+    let iso = nonempty("roastisodate");
+    match (iso, epoch) {
+        (Some(_), Some(e)) => format!("{}Z", epoch_to_iso(e)),
+        (Some(date), None) => match nonempty("roasttime") {
+            Some(time) => format!("{date}T{time}"),
+            None => date.to_string(),
+        },
+        (None, Some(e)) => epoch_to_iso(e),
+        (None, None) => String::new(),
     }
+}
+
+/// "YYYY-MM-DDThh:mm:ss" of a Unix timestamp read as UTC.
+fn epoch_to_iso(epoch: i64) -> String {
+    let (y, m, d) = crate::recorder::civil_from_days(epoch.div_euclid(86_400));
+    let secs = epoch.rem_euclid(86_400);
+    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn roast_date_prefers_true_epoch_and_keeps_csv_wall_time() {
+        let alog = Profile::from_alog_str(
+            "{'roastisodate': '2025-05-30', 'roasttime': '17:32:08', 'roastepoch': 1748619128}",
+        )
+        .unwrap();
+        assert_eq!(roast_date(&alog), "2025-05-30T15:32:08Z");
+        let csv_like = Profile::from_alog_str("{'roastdate': 'Fri May 30 2025', 'roastepoch': 1748626320}").unwrap();
+        assert_eq!(roast_date(&csv_like), "2025-05-30T17:32:00");
+        let date_only = Profile::from_alog_str("{'roastisodate': '2025-05-30'}").unwrap();
+        assert_eq!(roast_date(&date_only), "2025-05-30");
+        assert_eq!(roast_date(&Profile::default()), "");
+    }
 
     #[test]
     fn detects_by_extension_and_content() {

@@ -134,7 +134,8 @@ public struct LiveRoastView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .frame(maxWidth: 240)
-            .disabled(session.state == .recording)
+            // Changing source needs an idle session: a stopped roast is saved or discarded first.
+            .disabled(session.state != .idle)
             .accessibilityLabel("Source")
             .onChange(of: sourceKind) { _, kind in
                 chooseKind(kind)
@@ -158,7 +159,7 @@ public struct LiveRoastView: View {
                 }
                 .buttonStyle(.artisan)
                 .lineLimit(1)
-                .disabled(session.state == .recording)
+                .disabled(session.state != .idle)
                 .accessibilityHint("Scans for thermometers and scales")
             }
             Spacer(minLength: 0)

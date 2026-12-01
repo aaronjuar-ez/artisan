@@ -18,7 +18,10 @@ fn loads_all_three_formats() {
     assert_eq!(csv.summary().title, "Imported CSV");
     assert_eq!(alog.summary().roaster, "Probat LG3");
     assert!((alog.summary().weight_in_g - 2000.0).abs() < 1e-6);
-    assert_eq!(alog.summary().roast_date, "2025-05-30T17:32:08");
+    // roastepoch is the true instant (Artisan wrote 17:32:08 local, UTC+2).
+    assert_eq!(alog.summary().roast_date, "2025-05-30T15:32:08Z");
+    // CSV keeps the header wall time ("Date:30.05.2025 ... Time:17:32") without a zone.
+    assert!(csv.summary().roast_date.starts_with("2025-05-30T17:32"), "{}", csv.summary().roast_date);
 }
 
 #[test]

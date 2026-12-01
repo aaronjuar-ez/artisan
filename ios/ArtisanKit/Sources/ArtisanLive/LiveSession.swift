@@ -108,10 +108,10 @@ public final class LiveSession {
 
     // MARK: Source
 
-    /// Makes `newSource` the live source (nil clears it). Ignored while recording.
+    /// Makes `newSource` the live source (nil clears it). Only allowed while idle, so a
+    /// stopped roast is never dropped implicitly: it must be saved or discarded first.
     public func select(_ newSource: LiveDataSource?) {
-        guard state != .recording else { return }
-        if state == .stopped { reset() }
+        guard state == .idle else { return }
         source?.stop()
         source = newSource
         lastSample = nil
@@ -139,10 +139,17 @@ public final class LiveSession {
         }
     }
 
-    /// Wall seconds between ticks: one sample interval of source time, clamped to a sane range.
+    /// Wall seconds until the next tick. While recording, the tick is scheduled for when
+    /// the next sample is due on the source clock, so fractional intervals (e.g. 1.5 s)
+    /// are kept instead of being rounded up to the polling grid. Otherwise poll at one
+    /// interval, at most once per second.
     private var tickSeconds: Double {
         let interval = settings?.sampleInterval ?? 1.0
         let scale = max(source?.timeScale ?? 1, 0.001)
+        if state == .recording, let source, lastPushedTime.isFinite {
+            let due = lastPushedTime + interval - source.now
+            return min(max(due / scale, 0.02), 1.0)
+        }
         return min(max(interval / scale, 0.05), 1.0)
     }
 
