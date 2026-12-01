@@ -6,3 +6,9 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+rumqttc = "0.25.1"
+tungstenite = "0.29.0"
+serde_json = { workspace = true }
+
+[dev-dependencies]
+rumqttd = "0.20.0"
