@@ -14,18 +14,17 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value as Json};
-use sha2::{Digest, Sha256};
 
 use crate::config;
 use crate::error::PlusError;
-use crate::py::{json_eq, json_num, json_truthy, number_json};
+use crate::py::{json_eq, json_num, json_truthy};
 use crate::roast::{
     flavor_chart_score, flavors_for_score, get_sync_record, sync_record_zero_suppressed, SYNC_RECORD_EMPTY_STRING_SUPPRESSED,
     SYNC_RECORD_FIFTY_SUPPRESSED, SYNC_RECORD_ZERO_SUPPRESSED_SYNCED,
 };
 use crate::stock::{Blend, BlendIngredient};
 use crate::storage::{read_json, write_json};
-use crate::util::{epoch2iso8601, extract_account_state, float2float_min, iso8601_to_epoch, AccountState};
+use crate::util::{epoch2iso8601, extract_account_state, iso8601_to_epoch, AccountState};
 
 /// File base name of the sync register for an account number. Account 0 (or none)
 /// uses the unsuffixed name, as the Python code does.
@@ -827,25 +826,6 @@ pub fn plan_fetch(
     plan
 }
 
-/// A short fingerprint of a payload, for logs. Not used for sync decisions.
-#[must_use]
-pub fn payload_fingerprint(payload: &Map<String, Json>) -> String {
-    let mut h = Sha256::new();
-    h.update(serde_json::to_vec(payload).unwrap_or_default());
-    h.finalize().iter().take(6).map(|b| format!("{b:02x}")).collect()
-}
-
-/// Rounds a value to the number of decimals used by the server (one) and returns it as JSON.
-#[must_use]
-pub fn one_decimal(v: f64) -> Json {
-    float2float_min(Some(v), 1).unwrap_or_else(|| number_json(v))
-}
-
-/// Validates the storage path for the register (exists as a directory).
-pub(crate) fn ensure_dir(dir: &Path) -> Result<(), PlusError> {
-    std::fs::create_dir_all(dir).map_err(|e| PlusError::Storage(format!("{}: {e}", dir.display())))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -882,7 +862,6 @@ mod tests {
         reg.del("roast-1").unwrap();
         assert_eq!(reg.get("roast-1"), None);
         reg.del("missing").unwrap();
-        assert!(dir.join("sync5.json").exists() || true);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -1158,11 +1137,4 @@ mod tests {
         assert_eq!(modified_at_query(None), "");
     }
 
-    #[test]
-    fn one_decimal_rounds() {
-        assert_eq!(one_decimal(12.04), json!(12));
-        assert_eq!(one_decimal(12.46), json!(12.5));
-        assert_eq!(payload_fingerprint(&obj(json!({"a": 1}))).len(), 12);
-        ensure_dir(&temp_dir("ensure")).unwrap();
-    }
 }

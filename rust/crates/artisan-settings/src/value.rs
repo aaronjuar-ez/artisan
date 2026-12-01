@@ -145,7 +145,13 @@ impl Value {
             Value::Typed(Variant::StringList(items)) => {
                 items.iter().map(|s| Value::Text(s.clone())).collect()
             }
-            Value::Typed(Variant::List(items)) => items.iter().cloned().map(variant_element).collect(),
+            Value::Typed(Variant::List(items)) => items
+                .iter()
+                .map(|v| match v {
+                    Variant::String(s) => Value::Text(s.clone()),
+                    other => Value::Typed(other.clone()),
+                })
+                .collect(),
             Value::Typed(Variant::Map(entries)) => {
                 entries.iter().map(|(k, _)| Value::Text(k.clone())).collect()
             }

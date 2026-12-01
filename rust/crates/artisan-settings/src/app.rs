@@ -147,16 +147,25 @@ macro_rules! app_settings {
                 out
             }
 
-            /// Returns `base` with this struct written in. A key is written when it is missing
-            /// from `base` or its value has changed. Every other key keeps its original value.
-            pub fn apply_to(&self, base: &Settings) -> Settings {
+            /// Returns `base` with only the fields that differ from what `base` holds.
+            /// Every other key, including keys this struct does not know, keeps its
+            /// original text, so an unchanged file is written back byte for byte.
+            pub fn apply_changes(&self, base: &Settings) -> Settings {
                 let before = Self::from_settings(base);
                 let mut out = base.clone();
                 $(
-                    if !base.contains($key) || self.$field != before.$field {
+                    if self.$field != before.$field {
                         <$ty as Persist>::store(&self.$field, &mut out, $key);
                     }
                 )*
+                out
+            }
+
+            /// Returns `base` with every typed field written, as a full save does.
+            /// Unknown keys are kept.
+            pub fn write_all(&self, base: &Settings) -> Settings {
+                let mut out = base.clone();
+                $( <$ty as Persist>::store(&self.$field, &mut out, $key); )*
                 out
             }
         }
