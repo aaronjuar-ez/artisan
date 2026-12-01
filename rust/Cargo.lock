@@ -15,8 +15,6 @@ name = "artisan-profile"
 version = "0.1.0"
 dependencies = [
  "artisan-pyliteral",
- "artisan-signal",
- "artisan-units",
  "indexmap",
  "serde_json",
  "thiserror",
