@@ -1,0 +1,145 @@
+// @generated from the Python reference traces of PIDcontrol.svRampSoak and smooth_sv
+// (artisanlib/pid_control.py), run with the Qt parts stubbed. Do not edit by hand.
+
+use super::Segment;
+
+/// Expected output of one profile evaluation sequence.
+pub(super) struct RsCase {
+    pub segments: &'static [Segment],
+    pub source: f64,
+    pub actions: &'static [i32],
+    pub steps: &'static [RsStep],
+}
+
+/// One evaluation at profile time `t`.
+pub(super) struct RsStep {
+    pub t: f64,
+    pub sv: Option<f64>,
+    pub messages: &'static [&'static str],
+    /// Actions of the alarms raised by the original during this call (`svActions` values, in order).
+    pub alarms: &'static [i32],
+    pub engaged: bool,
+}
+
+pub(super) const RAMP_CASES: &[RsCase] = &[
+    RsCase {
+        segments: &[Segment { sv: 100.0, ramp: 60, soak: 30 }, Segment { sv: 150.0, ramp: 120, soak: 0 }, Segment { sv: 150.0, ramp: 0, soak: 45 }, Segment { sv: 200.0, ramp: 90, soak: 0 }],
+        source: 25.0,
+        actions: &[-1, 2, 0, 1],
+        steps: &[
+            RsStep { t: 0.0, sv: Some(25.0), messages: &["Ramp 1: in 60s to SV 100"], alarms: &[], engaged: true },
+            RsStep { t: 10.0, sv: Some(37.5), messages: &[], alarms: &[], engaged: true },
+            RsStep { t: 30.0, sv: Some(62.5), messages: &[], alarms: &[], engaged: true },
+            RsStep { t: 59.0, sv: Some(98.75), messages: &[], alarms: &[], engaged: true },
+            RsStep { t: 60.0, sv: Some(100.0), messages: &["Soak 1: for 30s at SV 100"], alarms: &[], engaged: true },
+            RsStep { t: 61.0, sv: Some(100.0), messages: &[], alarms: &[], engaged: true },
+            RsStep { t: 90.0, sv: Some(100.0), messages: &["Ramp 2: in 120s to SV 150"], alarms: &[], engaged: true },
+            RsStep { t: 100.0, sv: Some(104.16666666666667), messages: &[], alarms: &[], engaged: true },
+            RsStep { t: 120.0, sv: Some(112.5), messages: &[], alarms: &[], engaged: true },
+            RsStep { t: 150.0, sv: Some(125.0), messages: &[], alarms: &[], engaged: true },
+            RsStep { t: 170.0, sv: Some(133.33333333333334), messages: &[], alarms: &[], engaged: true },
+            RsStep { t: 180.0, sv: Some(137.5), messages: &[], alarms: &[], engaged: true },
+            RsStep { t: 200.0, sv: Some(145.83333333333334), messages: &[], alarms: &[], engaged: true },
+            RsStep { t: 260.0, sv: Some(152.77777777777777), messages: &["Ramp 4: in 90s to SV 200"], alarms: &[2], engaged: true },
+            RsStep { t: 300.0, sv: Some(175.0), messages: &[], alarms: &[0], engaged: true },
+            RsStep { t: 305.0, sv: Some(177.77777777777777), messages: &[], alarms: &[], engaged: true },
+            RsStep { t: 330.0, sv: Some(191.66666666666669), messages: &[], alarms: &[], engaged: true },
+            RsStep { t: 350.0, sv: None, messages: &["Ramp/Soak pattern finished"], alarms: &[1], engaged: false },
+            RsStep { t: 400.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 420.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 500.0, sv: None, messages: &[], alarms: &[], engaged: false },
+        ],
+    },
+    RsCase {
+        segments: &[Segment { sv: 80.0, ramp: 0, soak: 120 }, Segment { sv: 120.0, ramp: 60, soak: 0 }],
+        source: 30.0,
+        actions: &[-1, -1],
+        steps: &[
+            RsStep { t: 0.0, sv: Some(80.0), messages: &["Soak 1: for 120s at SV 80"], alarms: &[], engaged: true },
+            RsStep { t: 10.0, sv: Some(80.0), messages: &[], alarms: &[], engaged: true },
+            RsStep { t: 30.0, sv: Some(80.0), messages: &[], alarms: &[], engaged: true },
+            RsStep { t: 59.0, sv: Some(80.0), messages: &[], alarms: &[], engaged: true },
+            RsStep { t: 60.0, sv: Some(80.0), messages: &[], alarms: &[], engaged: true },
+            RsStep { t: 61.0, sv: Some(80.0), messages: &[], alarms: &[], engaged: true },
+            RsStep { t: 90.0, sv: Some(80.0), messages: &[], alarms: &[], engaged: true },
+            RsStep { t: 100.0, sv: Some(80.0), messages: &[], alarms: &[], engaged: true },
+            RsStep { t: 120.0, sv: Some(80.0), messages: &["Ramp 2: in 60s to SV 120"], alarms: &[], engaged: true },
+            RsStep { t: 150.0, sv: Some(100.0), messages: &[], alarms: &[], engaged: true },
+            RsStep { t: 170.0, sv: Some(113.33333333333333), messages: &[], alarms: &[], engaged: true },
+            RsStep { t: 180.0, sv: None, messages: &["Ramp/Soak pattern finished"], alarms: &[], engaged: false },
+            RsStep { t: 200.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 260.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 300.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 305.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 330.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 350.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 400.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 420.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 500.0, sv: None, messages: &[], alarms: &[], engaged: false },
+        ],
+    },
+    RsCase {
+        segments: &[Segment { sv: 50.0, ramp: 30, soak: 0 }, Segment { sv: 60.0, ramp: 0, soak: 20 }, Segment { sv: 40.0, ramp: 30, soak: 0 }],
+        source: 10.0,
+        actions: &[0, -1, 1],
+        steps: &[
+            RsStep { t: 0.0, sv: Some(10.0), messages: &["Ramp 1: in 30s to SV 50"], alarms: &[], engaged: true },
+            RsStep { t: 10.0, sv: Some(23.333333333333332), messages: &[], alarms: &[], engaged: true },
+            RsStep { t: 30.0, sv: Some(60.0), messages: &["Soak 2: for 20s at SV 60"], alarms: &[0], engaged: true },
+            RsStep { t: 59.0, sv: Some(54.0), messages: &["Ramp 3: in 30s to SV 40"], alarms: &[], engaged: true },
+            RsStep { t: 60.0, sv: Some(53.333333333333336), messages: &[], alarms: &[], engaged: true },
+            RsStep { t: 61.0, sv: Some(52.666666666666664), messages: &[], alarms: &[], engaged: true },
+            RsStep { t: 90.0, sv: None, messages: &["Ramp/Soak pattern finished"], alarms: &[1], engaged: false },
+            RsStep { t: 100.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 120.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 150.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 170.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 180.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 200.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 260.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 300.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 305.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 330.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 350.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 400.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 420.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 500.0, sv: None, messages: &[], alarms: &[], engaged: false },
+        ],
+    },
+    RsCase {
+        segments: &[Segment { sv: 70.0, ramp: 0, soak: 0 }],
+        source: 20.0,
+        actions: &[-1],
+        steps: &[
+            RsStep { t: 0.0, sv: None, messages: &["Ramp/Soak pattern finished"], alarms: &[], engaged: false },
+            RsStep { t: 10.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 30.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 59.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 60.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 61.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 90.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 100.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 120.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 150.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 170.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 180.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 200.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 260.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 300.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 305.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 330.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 350.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 400.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 420.0, sv: None, messages: &[], alarms: &[], engaged: false },
+            RsStep { t: 500.0, sv: None, messages: &[], alarms: &[], engaged: false },
+        ],
+    },
+];
+
+/// Expected SV smoothing outputs.
+pub(super) const SMOOTH_CASES: &[(usize, &[f64], &[f64])] = &[
+    (0, &[10.0, 20.0, 35.0, 12.0, 80.0, 81.0, 5.0], &[10.0, 20.0, 35.0, 12.0, 80.0, 81.0, 5.0]),
+    (1, &[10.0, 20.0, 35.0, 12.0, 80.0, 81.0, 5.0], &[10.0, 20.0, 35.0, 12.0, 80.0, 81.0, 5.0]),
+    (3, &[10.0, 20.0, 35.0, 12.0, 80.0, 81.0, 5.0], &[10.0, 20.0, 25.833333333333332, 21.0, 49.833333333333336, 69.16666666666667, 42.833333333333336]),
+    (4, &[10.0, 20.0, 35.0, 12.0, 80.0, 81.0, 5.0], &[10.0, 20.0, 35.0, 20.3, 44.6, 62.3, 43.5]),
+];

@@ -12,6 +12,8 @@ pub enum Error {
     /// The communication type or its cargo feature is not available in this build
     /// (ASCII, binary and UDP are not implemented, RTU needs the `rtu` feature).
     Unsupported(&'static str),
+    /// A setting has a value the link cannot use (for example 9 data bits).
+    InvalidSettings(&'static str),
     /// Opening or connecting the link failed. This is not counted as a communication error.
     Connect(io::Error),
     /// The link is not connected.
@@ -42,6 +44,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unsupported(what) => write!(f, "MODBUS: unsupported: {what}"),
+            Self::InvalidSettings(what) => write!(f, "MODBUS: invalid setting: {what}"),
             Self::Connect(e) => write!(f, "MODBUS: connect failed: {e}"),
             Self::NotConnected => write!(f, "MODBUS: not connected"),
             Self::Transport(e) => write!(f, "MODBUS: transport error: {e}"),

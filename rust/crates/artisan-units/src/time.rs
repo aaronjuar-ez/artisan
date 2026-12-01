@@ -6,7 +6,7 @@
 use std::error::Error;
 use std::fmt;
 use std::num::ParseIntError;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 /// Error returned by [`string_to_seconds`] for input that is not `mm:ss`, `-mm:ss`,
 /// `hhhmm` or `-hhhmm`.
@@ -260,6 +260,7 @@ impl ArtisanTime {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     /// Returns `t0` shifted by `secs` (negative shifts go backwards).
     fn at(t0: Instant, secs: f64) -> Instant {
