@@ -48,6 +48,30 @@ impl Default for ComputedOptions {
     }
 }
 
+impl ComputedOptions {
+    /// The AUC settings the profile was saved with, read from its stored
+    /// `computed` dict (`AUCbegin`, `AUCbase`, `AUCfromeventflag`). Falls back
+    /// to the defaults for anything missing.
+    pub fn from_stored(profile: &Profile) -> Self {
+        let mut opts = Self::default();
+        let Some(c) = profile.get("computed") else { return opts };
+        match c.get("AUCbegin").and_then(Value::as_str) {
+            Some("CHARGE") => opts.auc_begin = AucBegin::Charge,
+            Some("TP") => opts.auc_begin = AucBegin::Tp,
+            Some("DE") => opts.auc_begin = AucBegin::DryEnd,
+            Some("FCs") => opts.auc_begin = AucBegin::FcStart,
+            _ => {}
+        }
+        if let Some(flag) = c.get("AUCfromeventflag").and_then(Value::as_i64) {
+            opts.auc_base_from_bt = flag != 0;
+        }
+        if !opts.auc_base_from_bt {
+            opts.auc_base = c.get("AUCbase").and_then(Value::as_f64);
+        }
+        opts
+    }
+}
+
 /// Derived values of a roast. Field names follow the `ComputedProfileInformation`
 /// keys in Python (`CHARGE_time` becomes `charge_time`, `AUC` becomes `auc`).
 ///
@@ -176,8 +200,10 @@ fn nonzero(x: f64) -> bool {
 
 impl Profile {
     /// Derived roast information with Artisan's default settings.
+    /// Uses the AUC settings stored in the profile when present
+    /// ([`ComputedOptions::from_stored`]), otherwise Artisan's defaults.
     pub fn computed(&self) -> ComputedInfo {
-        self.computed_with(&ComputedOptions::default())
+        self.computed_with(&ComputedOptions::from_stored(self))
     }
 
     /// Derived roast information with the given app settings.

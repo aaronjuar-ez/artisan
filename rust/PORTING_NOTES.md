@@ -74,3 +74,17 @@ Tested against an in-process tokio-modbus TCP server. Known differences:
   reproduced: `fcs_ror` (needs the live RoR series), energy/CO2, background
   profile (`bbp_*`) and `det`/`dbt`.
 - AUC settings are not stored in profiles. Pass them with `ComputedOptions`.
+- `Profile::computed()` uses the AUC settings stored in the profile's
+  `computed` dict when present, so it reproduces the saved AUC.
+
+## PID (artisan-pid)
+
+Checked against traces from the original pid.py and the extracted
+pid_control.py ramp/soak code, to 1e-9. Known differences:
+
+- The control callback is the return value of `update()`. Time is passed in.
+- `PID::new` panics on a sampling rate <= 0. Python failed later.
+- Not ported: background-follow lookahead, external/TC4 dispatch, and UI-level
+  segment editing.
+- The Python test comment says the time threshold is 0.2 s. The code uses
+  0.05 s, and the port follows the code.

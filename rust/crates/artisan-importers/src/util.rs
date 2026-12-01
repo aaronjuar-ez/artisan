@@ -92,6 +92,16 @@ pub(crate) fn encode_local_strict(s: &str) -> String {
     out
 }
 
+/// A JSON value read as a number, as `float()` would accept it.
+pub(crate) fn json_number(v: &serde_json::Value) -> PyResult<f64> {
+    v.as_f64().ok_or_else(|| Raise(format!("not a number: {v}")))
+}
+
+/// A JSON array, for the places where the Python code iterates over a list.
+pub(crate) fn json_items(v: &serde_json::Value) -> PyResult<&Vec<serde_json::Value>> {
+    v.as_array().ok_or_else(|| Raise(format!("not a list: {v}")))
+}
+
 /// `fromFtoCstrict`: converts a Fahrenheit temperature to Celsius. -1 is a sentinel and passes through.
 pub(crate) fn from_f_to_c_strict(f: f64) -> f64 {
     if f == -1.0 {

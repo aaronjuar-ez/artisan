@@ -132,13 +132,24 @@ fn stored_values_match_with_stored_settings() {
 #[test]
 fn default_settings_use_artisan_defaults() {
     let p = Profile::load(data("profile1.alog")).unwrap();
-    let c = p.computed();
+    let c = p.computed_with(&ComputedOptions::default());
     // Default AUC begins at TP with the constant base 110 C (profile unit C).
     assert_eq!(c.auc_base, Some(110.0));
     assert_eq!(c.auc_from_event_flag, Some(0));
     assert!(c.auc.unwrap() > 0);
     assert_eq!(c.tp_idx, Some(884));
     assert_eq!(c.fcs_ror, None);
+}
+
+#[test]
+fn computed_uses_stored_auc_settings() {
+    let p = Profile::load(data("profile1.alog")).unwrap();
+    let opts = ComputedOptions::from_stored(&p);
+    assert_eq!(opts.auc_begin, AucBegin::DryEnd);
+    assert!(opts.auc_base_from_bt);
+    let c = p.computed();
+    assert_eq!(c.auc, Some(192));
+    assert_eq!(c.auc_base, Some(148.0));
 }
 
 #[test]

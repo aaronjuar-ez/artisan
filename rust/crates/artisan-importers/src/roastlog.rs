@@ -14,7 +14,7 @@ use crate::datetime::parse_stamp;
 use crate::events::SpecialEvents;
 use crate::html::{normalize_space, Dom};
 use crate::profile::{bools, floats, flt, int, ints, list, s, set_roast_date, strs, Profile};
-use crate::util::{py_float, py_round, string_to_seconds, PyResult, Raise};
+use crate::util::{json_items, json_number, py_float, py_round, string_to_seconds, PyResult, Raise};
 use artisan_pyliteral::Value;
 
 const TAGS: [&str; 8] = [
@@ -189,20 +189,12 @@ fn split_mass(v: &str) -> PyResult<(String, String)> {
     }
 }
 
-/// A number from a JSON array item, as `float()` would read it.
-fn num(v: &Json) -> PyResult<f64> {
-    v.as_f64().ok_or_else(|| Raise(format!("not a number: {v}")))
-}
-
 /// `d[idx]` on a JSON array, as a number.
 fn pair_num(d: &Json, idx: usize) -> PyResult<f64> {
     let arr = d.as_array().ok_or_else(|| Raise("not indexable".into()))?;
-    arr.get(idx).ok_or_else(|| Raise("index out of range".into())).and_then(num)
+    arr.get(idx).ok_or_else(|| Raise("index out of range".into())).and_then(json_number)
 }
 
-fn series<'a>(v: &'a Json) -> PyResult<&'a Vec<Json>> {
-    v.as_array().ok_or_else(|| Raise("not iterable".into()))
-}
 
 /// The time series, events and mode from the RoastLog JSON.
 fn apply_data(p: &mut Profile, data: &Json) -> PyResult<()> {
@@ -224,20 +216,20 @@ fn apply_data(p: &mut Profile, data: &Json) -> PyResult<()> {
             match channel.as_f64() {
                 Some(c) if c == 0.0 => {
                     // BT, with time in milliseconds
-                    timex = series(values)?.iter().map(|d| pair_num(d, 0).map(|t| t / 1000.0)).collect::<PyResult<_>>()?;
-                    bt = series(values)?.iter().map(|d| pair_num(d, 1)).collect::<PyResult<_>>()?;
+                    timex = json_items(values)?.iter().map(|d| pair_num(d, 0).map(|t| t / 1000.0)).collect::<PyResult<_>>()?;
+                    bt = json_items(values)?.iter().map(|d| pair_num(d, 1)).collect::<PyResult<_>>()?;
                 }
                 Some(c) if c == 1.0 => {
-                    et = series(values)?.iter().map(|d| pair_num(d, 1)).collect::<PyResult<_>>()?;
+                    et = json_items(values)?.iter().map(|d| pair_num(d, 1)).collect::<PyResult<_>>()?;
                 }
                 Some(c) if c == 2.0 => {
-                    temp3 = series(values)?.iter().map(|d| pair_num(d, 1)).collect::<PyResult<_>>()?;
+                    temp3 = json_items(values)?.iter().map(|d| pair_num(d, 1)).collect::<PyResult<_>>()?;
                     if let Some(l) = lp.get("label").and_then(Json::as_str) {
                         temp3_label = l.to_owned();
                     }
                 }
                 Some(c) if c == 3.0 => {
-                    temp4 = series(values)?.iter().map(|d| pair_num(d, 1)).collect::<PyResult<_>>()?;
+                    temp4 = json_items(values)?.iter().map(|d| pair_num(d, 1)).collect::<PyResult<_>>()?;
                     if let Some(l) = lp.get("label").and_then(Json::as_str) {
                         temp4_label = l.to_owned();
                     }

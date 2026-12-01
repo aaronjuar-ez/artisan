@@ -28,3 +28,22 @@ fn convert_alog_json_alog_round_trips_data() {
     assert_eq!(a.title(), b.title());
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn csv_matches_python_export_except_issue_2233_rows() {
+    let out = Command::new(env!("CARGO_BIN_EXE_artisan")).args(["csv", &sample()]).output().unwrap();
+    assert!(out.status.success());
+    let ours = String::from_utf8(out.stdout).unwrap();
+    let path = format!("{}/../../../src/test/data/profile1.csv", env!("CARGO_MANIFEST_DIR"));
+    let reference = std::fs::read_to_string(path).unwrap();
+    let differing = ours.lines().zip(reference.lines()).filter(|(a, b)| a != b).count();
+    assert_eq!(ours.lines().count(), reference.lines().count());
+    assert_eq!(differing, 6, "only the six pre-fix MM:60 rows may differ");
+}
+
+#[test]
+fn info_shows_phases() {
+    let out = Command::new(env!("CARGO_BIN_EXE_artisan")).args(["info", &sample()]).output().unwrap();
+    let s = String::from_utf8(out.stdout).unwrap();
+    assert!(s.contains("Development"));
+}
