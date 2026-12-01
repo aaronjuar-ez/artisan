@@ -213,24 +213,20 @@ impl Palette {
     }
 }
 
-fn items_at(items: &[Value], column: usize) -> &Value {
-    &items[column]
-}
-
 fn int_col(items: &[Value], column: usize) -> Result<Vec<i64>, PaletteError> {
-    let seq = items_at(items, column).as_seq().ok_or(PaletteError::WrongType(column))?;
+    let seq = items[column].as_seq().ok_or(PaletteError::WrongType(column))?;
     seq.iter()
         .map(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f.trunc() as i64)).ok_or(PaletteError::WrongType(column)))
         .collect()
 }
 
 fn float_col(items: &[Value], column: usize) -> Result<Vec<f64>, PaletteError> {
-    let seq = items_at(items, column).as_seq().ok_or(PaletteError::WrongType(column))?;
+    let seq = items[column].as_seq().ok_or(PaletteError::WrongType(column))?;
     seq.iter().map(|v| v.as_f64().ok_or(PaletteError::WrongType(column))).collect()
 }
 
 fn str_col(items: &[Value], column: usize) -> Result<Vec<String>, PaletteError> {
-    let seq = items_at(items, column).as_seq().ok_or(PaletteError::WrongType(column))?;
+    let seq = items[column].as_seq().ok_or(PaletteError::WrongType(column))?;
     seq.iter().map(|v| v.as_str().map(str::to_owned).ok_or(PaletteError::WrongType(column))).collect()
 }
 

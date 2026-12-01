@@ -8,19 +8,17 @@
 //! where the Python code keeps them. The sync record (the subset compared with the
 //! server) is hashed with SHA-256 over Python-style `str()` of each value.
 
-use chrono::Local;
 use serde_json::{Map, Value as Json};
 use sha2::{Digest, Sha256};
 
 use crate::config;
-use crate::py::{json_str, json_truthy, num_of};
+use crate::py::{json_str, num_of};
 use crate::stock::{Blend, BlendIngredient};
 use crate::util::{
     add2dict, add_all_num2dict, add_all_temp2dict, add_all_time2dict, add_num2dict, add_ror_temp2dict,
     add_string2dict, add_temp2dict, add_temp_diff2dict, add_time2dict, epoch2iso8601, float2float_min,
     limitnum, local_gmt_offset_secs, TempMode,
 };
-use crate::util::{limittext as _limittext_unused};
 use artisan_pyliteral::Value;
 
 /// Application state that the roast record depends on.
@@ -297,13 +295,12 @@ pub fn get_roast(profile: &Value, ctx: &RoastContext<'_>) -> Map<String, Json> {
 
     if let Some(flavors) = p.get("flavors") {
         let correction = p.get("flavors_total_correction").and_then(num_of).unwrap_or(0.0);
-        if let Some(values) = flavors.as_seq().map(|s| s.iter().map(num_of).collect::<Option<Vec<f64>>>()) {
-            if let Some(values) = values {
-                let score = flavor_chart_score(&values, correction);
-                if let Some(j) = float2float_min(Some(score), 2) {
-                    if j.as_f64() != Some(50.0) {
-                        d.insert("cupping_score".into(), j);
-                    }
+        // non-numeric ratings raise in Python, which skips the score
+        if let Some(values) = flavors.as_seq().and_then(|s| s.iter().map(num_of).collect::<Option<Vec<f64>>>()) {
+            let score = flavor_chart_score(&values, correction);
+            if let Some(j) = float2float_min(Some(score), 2) {
+                if j.as_f64() != Some(50.0) {
+                    d.insert("cupping_score".into(), j);
                 }
             }
         }
@@ -351,7 +348,7 @@ pub const SYNC_RECORD_ZERO_SUPPRESSED_SYNCED: [&str; 6] =
 /// Mirrors `roast.py`. A comma is missing after `'roasterheating'` in the Python list,
 /// so Python joins it with `'BTU_ELEC'`. The joined name is kept here so that the
 /// attribute list and hashes match Python.
-pub const SYNC_RECORD_ZERO_SUPPRESSED_UNSYNCED: [&str; 19] = [
+pub const SYNC_RECORD_ZERO_SUPPRESSED_UNSYNCED: [&str; 17] = [
     "temperature",
     "pressure",
     "humidity",
@@ -369,8 +366,6 @@ pub const SYNC_RECORD_ZERO_SUPPRESSED_UNSYNCED: [&str; 19] = [
     "CO2_bbp",
     "CO2_cooling",
     "CO2_batch",
-    "",
-    "",
 ];
 
 /// Attributes dropped when their value is 50 (the default cupping score).
@@ -391,7 +386,6 @@ pub fn sync_record_zero_suppressed() -> Vec<&'static str> {
         .iter()
         .chain(SYNC_RECORD_ZERO_SUPPRESSED_UNSYNCED.iter())
         .copied()
-        .filter(|s| !s.is_empty())
         .collect()
 }
 
@@ -454,21 +448,9 @@ pub fn get_sync_record(record: &Map<String, Json>) -> (Map<String, Json>, String
     (sync, digest.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// Whether a JSON value is truthy, as in Python. Re-exported for the sync module.
-pub(crate) fn is_set(v: &Json) -> bool {
-    json_truthy(v)
-}
-
-/// The local timezone name, for diagnostics. Not used in the record.
-#[must_use]
-pub fn local_zone_name() -> String {
-    Local::now().format("%Z").to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::py::number_json;
     use indexmap::IndexMap;
     use serde_json::json;
 
@@ -505,7 +487,7 @@ mod tests {
             ("density_roasted", Value::List(vec![Value::Float(400.0)])),
             ("roastersize", Value::Float(5.0)),
             ("roasterheating", Value::Str("Gas".into())),
-            ("flavors", Value::List(vec![Value::Int(75), Value::Int(80), Value::Int(70), Value::Int(85)])),
+            ("flavors", Value::List(vec![Value::Float(7.5), Value::Float(8.0), Value::Float(7.0), Value::Float(8.5)])),
             ("flavors_total_correction", Value::Float(0.0)),
             ("computed", dict(vec![
                 ("CHARGE_ET", Value::Float(180.0)),
@@ -902,8 +884,5 @@ mod tests {
         assert!(!sync_record_zero_suppressed().contains(&"roasterheating"));
         assert!(sync_record_attributes().contains(&"cupping_score"));
         assert!(!sync_record_attributes().contains(&"BTU_ELEC"));
-        let _ = number_json(1.0);
-        assert!(is_set(&json!(1)));
-        assert!(!local_zone_name().is_empty());
     }
 }

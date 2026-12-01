@@ -208,8 +208,10 @@ mod tests {
 
     #[test]
     fn round_trips_fields() {
-        let mut ep = EventProfile::default();
-        ep.events = EventList::from_events(vec![SpecialEvent::new(7, 3, 10.5, "Burner \u{2013} up")]);
+        let mut ep = EventProfile {
+            events: EventList::from_events(vec![SpecialEvent::new(7, 3, 10.5, "Burner \u{2013} up")]),
+            ..EventProfile::default()
+        };
         ep.slider_units[1] = "%".to_owned();
         let fields = ep.to_profile_fields();
         assert_eq!(

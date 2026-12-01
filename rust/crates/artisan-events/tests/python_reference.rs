@@ -7,7 +7,7 @@
 use artisan_events::cluster::cluster_events_type;
 use artisan_events::cluster::cluster_events;
 use artisan_events::escape::{decode_local, encode_local};
-use artisan_events::quantifier::{quantifier_grid, quantize, QuantifierConfig, QuantifierState, QuantifierThresholds};
+use artisan_events::quantifier::{quantifier_grid, quantize, QuantifierConfig, QuantifierSetup, QuantifierState, QuantifierThresholds};
 use artisan_events::slider::{EventSlider, SliderError, SliderRange};
 use artisan_events::{EventList, SpecialEvent};
 use artisan_units::float2float;
@@ -87,17 +87,12 @@ fn run_quantifier_case(case: &J) -> (Vec<(usize, usize, f64)>, EventList, [Quant
     let channels = arr(&case["channels"]);
     let temp1: Vec<f64> = arr(&case["temp1"]).iter().map(num).collect();
     let temp2: Vec<f64> = arr(&case["temp2"]).iter().map(num).collect();
-    let thresholds = QuantifierThresholds::default();
-
-    let mut cfgs = Vec::new();
-    let mut ranges = Vec::new();
-    let mut grids = Vec::new();
+    let mut setups = Vec::new();
     let mut states = [QuantifierState::default(), QuantifierState::default()];
     for (ch, c) in channels.iter().enumerate() {
-        let source = int(&c["source"]);
-        let cfg = QuantifierConfig {
+        let config = QuantifierConfig {
             active: true,
-            source,
+            source: int(&c["source"]),
             sv_mode: int(&c["sv"]) != 0,
             min: int(&c["qmin"]),
             max: int(&c["qmax"]),
@@ -105,9 +100,7 @@ fn run_quantifier_case(case: &J) -> (Vec<(usize, usize, f64)>, EventList, [Quant
             action: false,
         };
         let range = SliderRange { min: int(&c["smin"]), max: int(&c["smax"]), coarse: 0 };
-        grids.push(quantifier_grid(&range, &cfg).expect("grid"));
-        cfgs.push(cfg);
-        ranges.push(range);
+        setups.push(QuantifierSetup::new(config, range, QuantifierThresholds::default()).expect("setup"));
         states[ch].block_ticks = int(&c["block"]);
     }
 
@@ -115,14 +108,12 @@ fn run_quantifier_case(case: &J) -> (Vec<(usize, usize, f64)>, EventList, [Quant
     let mut emitted = Vec::new();
     for k in 0..temp1.len() {
         for ch in 0..2 {
-            let curve = match cfgs[ch].source {
+            let curve = match setups[ch].config.source {
                 0 => Some(temp1[k]),
                 1 => Some(temp2[k]),
                 _ => None,
             };
-            let q = states[ch]
-                .sample(ch, &cfgs[ch], &ranges[ch], &grids[ch], &thresholds, curve, &events)
-                .expect("sample");
+            let q = states[ch].sample(ch, &setups[ch], curve, &events).expect("sample");
             if let Some(q) = q {
                 emitted.push((k, q.event_type, q.value));
                 // establishQuantifiedEventSlot records the event with the recorded value

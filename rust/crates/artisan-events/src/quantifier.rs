@@ -72,6 +72,38 @@ impl Default for QuantifierThresholds {
     }
 }
 
+/// A quantifier's settings together with its bin grid and thresholds, ready for sampling.
+///
+/// The grid is computed once from `config` and `range` by [`QuantifierSetup::new`],
+/// and is rebuilt whenever the settings change.
+#[derive(Debug, Clone, PartialEq)]
+pub struct QuantifierSetup {
+    /// The quantifier settings.
+    pub config: QuantifierConfig,
+    /// The slider range the bins are clamped to.
+    pub range: SliderRange,
+    /// The threshold fractions.
+    pub thresholds: QuantifierThresholds,
+    grid: Vec<f64>,
+}
+
+impl QuantifierSetup {
+    /// Validates the settings and computes the bin grid ([`quantifier_grid`]).
+    pub fn new(
+        config: QuantifierConfig,
+        range: SliderRange,
+        thresholds: QuantifierThresholds,
+    ) -> Result<Self, QuantifierError> {
+        let grid = quantifier_grid(&range, &config)?;
+        Ok(Self { config, range, thresholds, grid })
+    }
+
+    /// The bin grid, from the quantifier `min` to `max`.
+    pub fn grid(&self) -> &[f64] {
+        &self.grid
+    }
+}
+
 /// The curve a quantifier reads (`quantifier2tempandtime`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QuantifierSource {
@@ -252,7 +284,6 @@ impl QuantifierState {
     ///
     /// * `curve_last` is the newest value of the source curve, or `None` if the
     ///   curve is missing or empty.
-    /// * `linspace` is the grid from [`quantifier_grid`].
     /// * `events` supplies the last recorded value of the channel's type, so a
     ///   repeat of that value is not recorded again.
     ///
@@ -262,13 +293,14 @@ impl QuantifierState {
     pub fn sample(
         &mut self,
         channel: usize,
-        cfg: &QuantifierConfig,
-        range: &SliderRange,
-        linspace: &[f64],
-        thresholds: &QuantifierThresholds,
+        setup: &QuantifierSetup,
         curve_last: Option<f64>,
         events: &EventList,
     ) -> Result<Option<Quantified>, QuantifierError> {
+        let cfg = &setup.config;
+        let range = &setup.range;
+        let linspace = setup.grid();
+        let thresholds = &setup.thresholds;
         if !cfg.active {
             return Ok(None);
         }
@@ -389,41 +421,40 @@ mod tests {
     fn sample_fires_once_per_bin_change() {
         let range = SliderRange { min: 0, max: 100, coarse: 0 };
         let cfg = QuantifierConfig { active: true, ..QuantifierConfig::default() };
-        let grid = quantifier_grid(&range, &cfg).unwrap();
-        let th = QuantifierThresholds::default();
+        let setup = QuantifierSetup::new(cfg, range, QuantifierThresholds::default()).unwrap();
         let mut st = QuantifierState::default();
         let mut events = EventList::new();
-        let first = st.sample(0, &cfg, &range, &grid, &th, Some(37.2), &events).unwrap().unwrap();
+        let first = st.sample(0, &setup, Some(37.2), &events).unwrap().unwrap();
         assert_eq!(first.event_type, 0);
         assert_eq!(first.value, 37.0);
         assert_eq!(first.action_value, 37);
         events.add_event(0, 0, "Q", recorded_event_value(first.value));
         // same bin again: nothing
-        assert!(st.sample(0, &cfg, &range, &grid, &th, Some(37.3), &events).unwrap().is_none());
+        assert!(st.sample(0, &setup, Some(37.3), &events).unwrap().is_none());
         // -1 is an error value
-        assert!(st.sample(0, &cfg, &range, &grid, &th, Some(-1.0), &events).unwrap().is_none());
+        assert!(st.sample(0, &setup, Some(-1.0), &events).unwrap().is_none());
     }
 
     #[test]
     fn inactive_or_blocked_channels_do_not_fire() {
         let range = SliderRange { min: 0, max: 100, coarse: 0 };
         let mut cfg = QuantifierConfig { active: false, ..QuantifierConfig::default() };
-        let grid = quantifier_grid(&range, &cfg).unwrap();
-        let th = QuantifierThresholds::default();
         let events = EventList::new();
         let mut st = QuantifierState { block_ticks: 2, ..QuantifierState::default() };
-        assert!(st.sample(0, &cfg, &range, &grid, &th, Some(50.0), &events).unwrap().is_none());
+        let setup = QuantifierSetup::new(cfg.clone(), range, QuantifierThresholds::default()).unwrap();
+        assert!(st.sample(0, &setup, Some(50.0), &events).unwrap().is_none());
         assert_eq!(st.block_ticks, 2);
         cfg.active = true;
+        let setup = QuantifierSetup::new(cfg.clone(), range, QuantifierThresholds::default()).unwrap();
         // block 2 -> 1: still blocked in PV mode
-        assert!(st.sample(0, &cfg, &range, &grid, &th, Some(50.0), &events).unwrap().is_none());
+        assert!(st.sample(0, &setup, Some(50.0), &events).unwrap().is_none());
         assert_eq!(st.block_ticks, 1);
         // block 1 -> 0: allowed, fires
-        assert!(st.sample(0, &cfg, &range, &grid, &th, Some(50.0), &events).unwrap().is_some());
+        assert!(st.sample(0, &setup, Some(50.0), &events).unwrap().is_some());
         assert_eq!(st.block_ticks, 0);
         // SV mode is never blocked
-        let sv = QuantifierConfig { sv_mode: true, ..cfg.clone() };
+        let sv = QuantifierSetup::new(QuantifierConfig { sv_mode: true, ..cfg }, range, QuantifierThresholds::default()).unwrap();
         let mut st2 = QuantifierState { block_ticks: 9, ..QuantifierState::default() };
-        assert!(st2.sample(0, &sv, &range, &grid, &th, Some(50.0), &events).unwrap().is_some());
+        assert!(st2.sample(0, &sv, Some(50.0), &events).unwrap().is_some());
     }
 }
