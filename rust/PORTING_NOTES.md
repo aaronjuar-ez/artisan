@@ -23,8 +23,7 @@ copies Python behaviour that looks wrong. Each entry should be checked upstream.
 
 ## GUI (artisan-gui)
 
-- Uses egui's default font for now. To do: bundle Arimo (Arial-metric) per
-  DESIGN.md.
+- Bundles Liberation Sans and Mono (OFL-1.1, Arial-metric, derived from Arimo)
 - RoR now uses artisan-signal's `compute_deltas` with Artisan's default settings.
 - RoR is drawn in a band below the temperatures with its own labels. egui_plot
   has no independent second y-axis.
@@ -88,3 +87,16 @@ pid_control.py ramp/soak code, to 1e-9. Known differences:
   segment editing.
 - The Python test comment says the time threshold is 0.2 s. The code uses
   0.05 s, and the port follows the code.
+
+## Importers (artisan-importers)
+
+Giesen, Loring, Petroncini, Rubasse, RoastLog and RoastPATH, compared with the
+unmodified Python importers on synthetic fixtures. Cropster is not ported yet
+(needs a sample export). Python bugs kept on purpose because they change output:
+
+- **Loring sampling interval.** `(... ) / i+1` binds `+1` after the division,
+  so 6 s samples report 32.
+- **RoastPATH note events never appear.** Python appends the whole note list
+  instead of extending, so the `'Timestamp' in` check never matches.
+- **Loring burner events.** The fraction burner/100 is rounded to 0 or 1
+  instead of a percent.

@@ -36,8 +36,7 @@ pub fn parse(text: &str, file_name: &str, opts: &ImportOptions<'_>) -> Result<Pr
     // the first two lines are "Export path" and the path itself
     let header: Vec<String> = records[2].iter().map(|h| h.trim().to_owned()).collect();
 
-    let mut st = State::default();
-    st.timeindex = [-1, 0, 0, 0, 0, 0, 0, 0];
+    let mut st = State { timeindex: [-1, 0, 0, 0, 0, 0, 0, 0], ..State::default() };
     for row in records.iter().skip(3) {
         if row.is_empty() {
             continue;

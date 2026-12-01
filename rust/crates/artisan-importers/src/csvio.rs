@@ -17,3 +17,21 @@ pub(crate) fn read_rows(text: &str, delimiter: u8) -> Result<Vec<Vec<String>>, I
     }
     Ok(rows)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::read_rows;
+
+    #[test]
+    fn blank_lines_are_skipped_and_ragged_rows_kept() {
+        // Python's csv.reader yields [] for a blank line; this reader skips it.
+        let rows = read_rows("a,b\n\n1,2,3\n4\n", b',').unwrap();
+        assert_eq!(rows, vec![vec!["a", "b"], vec!["1", "2", "3"], vec!["4"]]);
+    }
+
+    #[test]
+    fn quoted_fields_and_semicolons() {
+        let rows = read_rows("x;\"y;z\"\n", b';').unwrap();
+        assert_eq!(rows, vec![vec!["x", "y;z"]]);
+    }
+}

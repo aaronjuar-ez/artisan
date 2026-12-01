@@ -114,13 +114,6 @@ impl Stamp {
         Ok(secs as f64 + f64::from(nanos) * 1e-9)
     }
 
-    /// The same instant in local time.
-    pub fn to_local(&self) -> PyResult<DateTime<Local>> {
-        match self {
-            Stamp::Aware(dt) => Ok(dt.with_timezone(&Local)),
-            Stamp::Naive(n) => local_from_naive(*n).ok_or_else(|| Raise("non-existent local time".into())),
-        }
-    }
 }
 
 const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];

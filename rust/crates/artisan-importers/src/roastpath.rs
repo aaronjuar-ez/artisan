@@ -70,7 +70,7 @@ fn header_date(dom: &Dom, p: &mut Profile) -> String {
     let Some(text) = header else {
         return title;
     };
-    let tokens: Vec<&str> = text.trim().split_whitespace().collect();
+    let tokens: Vec<&str> = text.split_whitespace().collect();
     let n = tokens.len();
     if n > 2 {
         if let Some(dt) = parse_roastpath_joined(&format!("{}{}", tokens[n - 2], tokens[n - 1])).and_then(local_from_naive) {
