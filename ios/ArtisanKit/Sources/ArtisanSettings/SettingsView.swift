@@ -66,17 +66,17 @@ public struct SettingsView: View {
         VStack(alignment: .leading, spacing: ArtisanSpacing.s) {
             SectionHeader("Curves")
             Stepper(value: settings.smoothingWindow, in: 1...15) {
-                KeyValueRow("Smoothing", "\(settings.wrappedValue.smoothingWindow) samples")
+                StepperLabel("Smoothing", "\(settings.wrappedValue.smoothingWindow) samples")
             }
             .padding(.vertical, ArtisanSpacing.s)
             Hairline()
             Stepper(value: settings.rorWindowSeconds, in: 5...60, step: 1) {
-                KeyValueRow("RoR window", "\(Int(settings.wrappedValue.rorWindowSeconds.rounded())) s")
+                StepperLabel("RoR window", "\(Int(settings.wrappedValue.rorWindowSeconds.rounded())) s")
             }
             .padding(.vertical, ArtisanSpacing.s)
             Hairline()
             Stepper(value: settings.rorSmoothingWindow, in: 1...15) {
-                KeyValueRow("RoR smoothing", "\(settings.wrappedValue.rorSmoothingWindow) samples")
+                StepperLabel("RoR smoothing", "\(settings.wrappedValue.rorSmoothingWindow) samples")
             }
             .padding(.vertical, ArtisanSpacing.s)
             Hairline()
@@ -92,7 +92,7 @@ public struct SettingsView: View {
         VStack(alignment: .leading, spacing: ArtisanSpacing.s) {
             SectionHeader("Logging")
             Stepper(value: settings.sampleInterval, in: 0.5...5, step: 0.5) {
-                KeyValueRow("Sample interval", String(format: "%.1f s", settings.wrappedValue.sampleInterval))
+                StepperLabel("Sample interval", String(format: "%.1f s", settings.wrappedValue.sampleInterval))
             }
             .padding(.vertical, ArtisanSpacing.s)
             Hairline()
@@ -104,13 +104,10 @@ public struct SettingsView: View {
             SectionHeader("About")
             KeyValueRow("Core version", coreVersion())
                 .padding(.vertical, ArtisanSpacing.s)
-            Hairline()
             KeyValueRow("App version", appVersion)
                 .padding(.vertical, ArtisanSpacing.s)
-            Hairline()
             KeyValueRow("License", "AGPL-3.0")
                 .padding(.vertical, ArtisanSpacing.s)
-            Hairline()
             Link(destination: Self.siteURL) {
                 Text("artisan-scope.org")
                     .underline()
@@ -132,5 +129,21 @@ public struct SettingsView: View {
 
     private var appVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
+    }
+}
+
+/// Label left (text color), value right (grey, monospaced digits) for steppers;
+/// unlike KeyValueRow it draws no hairline, the section adds one below the whole stepper.
+private struct StepperLabel: View {
+    let label: String
+    let value: String
+    init(_ label: String, _ value: String) { self.label = label; self.value = value }
+    var body: some View {
+        HStack {
+            Text(label).foregroundStyle(ArtisanColor.text)
+            Spacer()
+            Text(value).monospacedDigit().foregroundStyle(ArtisanColor.secondaryText)
+        }
+        .font(ArtisanFont.body)
     }
 }
