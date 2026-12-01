@@ -60,7 +60,7 @@ public struct Hairline: View {
     let axis: Axis
     let color: Color?
     @Environment(\.displayScale) private var displayScale
-    public var body: some View { DesignImpl.hairline(axis, color: color, scale: displayScale) }
+    public var body: some View { DesignImpl.hairlineView(axis, color: color, scale: displayScale) }
 }
 
 /// Text plus a hairline border, no fill, no corners. `isActive` gives an inverted fill.
@@ -159,7 +159,7 @@ extension View {
     /// and primary text color for a whole screen.
     public func artisanScreen() -> some View { DesignImpl.screen(self) }
     /// Panel background with a hairline border. No corners, no shadow.
-    public func artisanPanel() -> some View { DesignImpl.panel(self) }
+    public func artisanPanel() -> some View { DesignImpl.panelView(self) }
     /// Hairline border around the view, in the hairline color.
     public func hairlineBorder() -> some View { DesignImpl.hairlineBorder(self) }
     /// Top-bar styling: canvas background, 44pt minimum height, horizontal
