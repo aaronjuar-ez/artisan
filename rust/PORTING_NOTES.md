@@ -206,3 +206,17 @@ Fuji and DTA frames match golden output from the real Python code.
 - Serial line settings (7E1/8E1/8O1) come from `line_settings(id)`.
   `artisan_devices::serial::SerialSettings` has no parity or stop-bit fields
   yet.
+
+## Settings (artisan-settings)
+
+Reads and writes QSettings INI (`.aset`) and `.athm` themes byte-exactly. It
+was checked against Qt 6.12 output: 500 random strings, 300 keys, 3,021
+doubles, typed variants and nested groups. The toX coercions match
+util.py.
+
+- `AppSettings` types the main groups. Extra devices, sliders, quantifiers,
+  default buttons, batch and grid stay as raw keys, and are preserved on save.
+- Python's load-time clamping (sampling rate, axes) is not applied yet.
+- The shipped `roest_200.aset` and `.athm` files are not in Qt's sorted key
+  order (and `Default.athm` repeats `[Axis]`). They round-trip by content,
+  not by bytes.

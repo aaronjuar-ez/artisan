@@ -1048,10 +1048,11 @@ mod tests {
 
     #[test]
     fn store_is_cleared_without_coffee_or_blend() {
-        let mut st = RoastState { store: Some("s1".into()), ..state() };
+        let mut st = RoastState { coffee: Some("c1".into()), ..state() };
         apply_server_updates(&obj(json!({"location": {"hr_id": "s1", "label": "Main"}})), &mut st);
         assert_eq!(st.store.as_deref(), Some("s1"));
-        apply_server_updates(&obj(json!({})), &mut st);
+        // the coffee goes away: with no coffee or blend the store is cleared too
+        apply_server_updates(&obj(json!({"coffee": null})), &mut st);
         assert_eq!(st.store, None);
     }
 

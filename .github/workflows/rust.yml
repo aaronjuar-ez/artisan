@@ -14,7 +14,6 @@ jobs:
         working-directory: rust
     env:
       WIP_EXCLUDES: >-
-        --exclude artisan-settings
         --exclude artisan-plus
     steps:
       - uses: actions/checkout@v4

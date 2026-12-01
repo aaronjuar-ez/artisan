@@ -946,8 +946,9 @@ mod tests {
         let all = cat.get_coffees(0, None);
         // store2 has 0.001 kg of coffee123, below the epsilon, so it is not listed
         assert_eq!(all.len(), 2);
-        assert!(all[0].label.starts_with("Ethiopia, Test Coffee [Main Store, "));
-        assert!(all[1].label.starts_with("Colombia, Colombia Supremo [Secondary Store, "));
+        // sorted by label: "Colombia..." before "Ethiopia..."
+        assert!(all[0].label.starts_with("Colombia, Colombia Supremo [Secondary Store, "));
+        assert!(all[1].label.starts_with("Ethiopia, Test Coffee [Main Store, "));
         let filtered = cat.get_coffees(0, Some("store2"));
         assert_eq!(filtered.len(), 1);
         assert_eq!(filtered[0].label, "Colombia, Colombia Supremo [12kg]");

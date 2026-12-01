@@ -688,7 +688,8 @@ mod tests {
         assert_eq!(rep.attempts, 3, "retries + 1 attempts");
         assert_eq!(rep.outcome, ItemOutcome::Failed(PlusError::Status { status: 500 }));
         assert!(q.is_empty(), "exhausted items leave the queue, as task_done does");
-        assert_eq!(hooks.sleeps.borrow().as_slice(), &[Duration::from_secs(60), Duration::from_secs(60)]);
+        // one pause after each failed attempt, the last one included, as in Python
+        assert_eq!(hooks.sleeps.borrow().as_slice(), &[Duration::from_secs(60); 3]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
