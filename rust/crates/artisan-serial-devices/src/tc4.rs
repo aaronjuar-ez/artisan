@@ -386,6 +386,16 @@ mod tests {
     }
 
     #[test]
+    fn default_config_matches_python_serialport_init() {
+        // test_comm.py::test_serialport_arduino_initialization
+        let config = Tc4Config::default();
+        assert_eq!(config.et_channel, Some(1));
+        assert_eq!(config.bt_channel, Some(2));
+        assert_eq!(config.at_channel, None);
+        assert_eq!(config.filters, [70, 70, 70, 70]);
+    }
+
+    #[test]
     fn chan_command_default_is_two_channels_and_two_zeros() {
         assert_eq!(chan_command(&Tc4Config::default()), "CHAN;1200\n");
     }
@@ -439,7 +449,10 @@ mod tests {
             split_response(b"25.1,150.2,200.3\r\n"),
             res(&["25.1", "150.2", "200.3"])
         );
-        assert_eq!(split_response(b"25.1,,200\r\n"), res(&["25.1", "-1", "200"]));
+        assert_eq!(
+            split_response(b"25.1,,200\r\n"),
+            res(&["25.1", "-1", "200"])
+        );
         assert_eq!(split_response(b"\r\n"), res(&["-1"]));
     }
 
@@ -453,7 +466,11 @@ mod tests {
         .unwrap();
         assert_eq!(t.et, 150.2);
         assert_eq!(t.bt, 200.3);
-        assert_eq!(t.extra, [None; 6]);
+        // Python sets extraArduinoT1..T4 to -1 when no extra device is present; T5 and T6 are untouched.
+        assert_eq!(
+            t.extra,
+            [Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0), None, None]
+        );
     }
 
     #[test]
@@ -566,7 +583,7 @@ mod tests {
         };
         // Without an extra device the override does nothing, so a non-number is not an error.
         let t = decode_read(&res(&["x", "150", "200"]), &config, false).unwrap();
-        assert_eq!(t.extra, [None; 6]);
+        assert_eq!(t.extra[0], Some(-1.0));
 
         let config = Tc4Config {
             at_channel: Some(AtChannel::T3),
@@ -592,8 +609,7 @@ mod tests {
     #[test]
     fn chan_mode_converts_fahrenheit_marker_to_celsius() {
         // 212 F is 100 C; the trailing "F" marks Fahrenheit data.
-        let t = decode_read(&res(&["a", "212", "212", "F"]), &Tc4Config::default(), true)
-            .unwrap();
+        let t = decode_read(&res(&["a", "212", "212", "F"]), &Tc4Config::default(), true).unwrap();
         assert!((t.et - 100.0).abs() < 1e-9);
         assert!((t.bt - 100.0).abs() < 1e-9);
     }
@@ -689,17 +705,32 @@ mod tests {
             .expect(b"CHAN;1234\n", Some(b"#\r\n"))
             .expect(b"UNITS;C\n", Some(b"#\r\n"))
             .expect(b"FILT;70,70,70,70\n", Some(b"#\r\n"))
-            .expect(
-                b"READ\n",
-                Some(b"20,150,200,300,310,400,410,500\r\n"),
-            );
+            .expect(b"READ\n", Some(b"20,150,200,300,310,400,410,500\r\n"));
         let mut dev = Tc4Device::new(Box::new(port), config);
         dev.connect().unwrap();
         let s = dev.read().unwrap();
         assert_eq!(s.extra.len(), 3);
-        assert_eq!(s.extra[0], ChannelPair { first: Some(310.0), second: Some(300.0) });
-        assert_eq!(s.extra[1], ChannelPair { first: Some(410.0), second: Some(400.0) });
-        assert_eq!(s.extra[2], ChannelPair { first: Some(20.0), second: Some(500.0) });
+        assert_eq!(
+            s.extra[0],
+            ChannelPair {
+                first: Some(310.0),
+                second: Some(300.0)
+            }
+        );
+        assert_eq!(
+            s.extra[1],
+            ChannelPair {
+                first: Some(410.0),
+                second: Some(400.0)
+            }
+        );
+        assert_eq!(
+            s.extra[2],
+            ChannelPair {
+                first: Some(20.0),
+                second: Some(500.0)
+            }
+        );
     }
 
     #[test]

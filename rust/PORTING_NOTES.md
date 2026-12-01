@@ -168,3 +168,21 @@ been run (no hardware or libusb here).
 - Before the first valid frame, readings are `None` (Python returned 0).
 - Out-of-range JSON commands and wrong-state actions return errors. Python
   ignored them or only printed a message.
+
+## Events (artisan-events)
+
+Special events, buttons, sliders, quantifiers and .apal palettes. Quantifier
+grids, digitize, quantifier runs, clustering and calcEventValue are compared
+exactly with the real main.py/canvas.py methods (Qt stubbed).
+
+- **clusterEvents unit mismatch (likely Python bug, mirrored).** The gap is
+  measured in sample indices but compared with a minimum span in seconds.
+- **paletteValid (Python bug, not mirrored).** It never checks column 22
+  and checks column 23 twice. The Rust loader validates every column.
+- Action execution (serial, Modbus, IO, Hottop and so on) is not ported:
+  buttons and sliders return the command to run.
+
+## Toolchain
+
+`rust/rust-toolchain.toml` pins Rust 1.100.1 so local and CI clippy agree.
+Newer stable releases add lints that broke CI.

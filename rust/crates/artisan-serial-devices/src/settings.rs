@@ -35,6 +35,10 @@ const fn line(baud_rate: u32, data_bits: u8, parity: Parity, timeout_ms: u64) ->
     }
 }
 
+/// The defaults of Python's `serialport.__init__` before any device is selected:
+/// 9600 baud, 8 data bits, odd parity, one stop bit and a 0.4 s timeout.
+pub const SERIALPORT_DEFAULT: LineSettings = line(9600, 8, Parity::Odd, 400);
+
 /// Settings for a device id from the registry, or `None` if this crate has no driver for the id
 /// or Python gives no fixed settings for it.
 pub fn line_settings(id: u16) -> Option<LineSettings> {
@@ -87,6 +91,16 @@ mod tests {
         }
         assert_eq!(line_settings(1).unwrap().parity, Parity::Even);
         assert_eq!(line_settings(0).unwrap().parity, Parity::Odd);
+    }
+
+    #[test]
+    fn serialport_defaults_match_python_init() {
+        // test_comm.py::test_serialport_initialization
+        assert_eq!(SERIALPORT_DEFAULT.baud_rate, 9600);
+        assert_eq!(SERIALPORT_DEFAULT.data_bits, 8);
+        assert_eq!(SERIALPORT_DEFAULT.parity, Parity::Odd);
+        assert_eq!(SERIALPORT_DEFAULT.stop_bits, 1);
+        assert_eq!(SERIALPORT_DEFAULT.timeout, Duration::from_millis(400));
     }
 
     #[test]

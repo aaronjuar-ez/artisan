@@ -54,13 +54,7 @@ impl Value {
         match items.len() {
             0 => Value::Typed(Variant::Invalid),
             1 => Value::Typed(Variant::List(items)),
-            _ => {
-                if items.iter().any(|v| matches!(v, Variant::List(_) | Variant::StringList(_))) {
-                    Value::Typed(Variant::List(items))
-                } else {
-                    Value::List(items.into_iter().map(variant_element).collect())
-                }
-            }
+            _ => Value::List(items.into_iter().map(variant_element).collect()),
         }
     }
 
@@ -192,7 +186,6 @@ pub(crate) fn parse_value(s: &str) -> Value {
 }
 
 struct Elem {
-    quoted: bool,
     raw: String,
 }
 
@@ -221,7 +214,6 @@ fn split_elements(s: &str) -> Vec<Elem> {
             }
             let end = j.min(b.len());
             out.push(Elem {
-                quoted: true,
                 raw: s.get(start..end).unwrap_or("").to_string(),
             });
             i = j + 1;
@@ -244,8 +236,7 @@ fn split_elements(s: &str) -> Vec<Elem> {
                 i += 1;
             }
             out.push(Elem {
-                quoted: false,
-                raw: s.get(start..i).unwrap_or("").trim().to_string(),
+                raw: s.get(start..i).unwrap_or("").trim_matches(|c: char| c.is_ascii_whitespace()).to_string(),
             });
         }
         if i >= b.len() {
@@ -311,14 +302,7 @@ fn ints(inner: &str, n: usize) -> Option<Vec<i64>> {
 pub(crate) fn format_value(v: &Value) -> String {
     match v {
         Value::Text(s) => format_text(s),
-        Value::List(items) => {
-            if items.iter().any(|i| matches!(i, Value::Typed(Variant::List(_)))) {
-                let payload = Variant::List(items.iter().map(to_variant).collect());
-                format_typed(&payload)
-            } else {
-                items.iter().map(format_element).collect::<Vec<_>>().join(", ")
-            }
-        }
+        Value::List(items) => items.iter().map(format_element).collect::<Vec<_>>().join(", "),
         Value::Typed(t) => format_typed(t),
         Value::Size(w, h) => format!("@Size({w} {h})"),
         Value::Point(x, y) => format!("@Point({x} {y})"),
@@ -332,15 +316,6 @@ fn format_element(v: &Value) -> String {
     match v {
         Value::Text(s) => format_text(s),
         other => format_value(other),
-    }
-}
-
-/// Converts a list element to a variant for the `@Variant` fallback.
-fn to_variant(v: &Value) -> Variant {
-    match v {
-        Value::Text(s) | Value::Raw(s) => Variant::String(s.clone()),
-        Value::Typed(t) => t.clone(),
-        other => Variant::String(other.py_str()),
     }
 }
 

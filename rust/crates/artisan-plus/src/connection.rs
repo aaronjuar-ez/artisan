@@ -160,7 +160,8 @@ pub struct AuthOutcome {
 }
 
 /// HTTP method used by [`PlusClient::send`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
 pub enum Verb {
     /// `POST`, sent with an `Idempotency-Key`.
     Post,

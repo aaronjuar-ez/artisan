@@ -10,6 +10,11 @@ use crate::settings::Settings;
 use crate::value::{format_value, parse_value, Value};
 use crate::variant::utf16_cmp;
 
+/// Trims ASCII whitespace only. Unicode spaces such as U+2028 are part of the value.
+fn trim_ascii(s: &str) -> &str {
+    s.trim_matches(|c: char| c.is_ascii_whitespace())
+}
+
 /// The section name that Qt uses for keys outside any group.
 pub const ROOT_SECTION: &str = "General";
 
@@ -23,17 +28,17 @@ pub fn parse(bytes: &[u8]) -> Settings {
     while i < lines.len() {
         let line = lines[i];
         i += 1;
-        let t = line.trim();
+        let t = trim_ascii(line);
         if t.is_empty() || t.starts_with(';') || t.starts_with('#') {
             continue;
         }
         if let Some(inner) = t.strip_prefix('[').and_then(|r| r.strip_suffix(']')) {
-            let name = unescape_key(inner.trim());
+            let name = unescape_key(trim_ascii(inner));
             section = if name == ROOT_SECTION { String::new() } else { name };
             continue;
         }
         let Some(eq) = t.find('=') else { continue };
-        let key_raw = t[..eq].trim();
+        let key_raw = trim_ascii(&t[..eq]);
         let mut value_raw = t[eq + 1..].to_string();
         // An odd number of trailing backslashes continues the value on the next line, as in Qt.
         while ends_with_continuation(&value_raw) && i < lines.len() {
@@ -45,7 +50,7 @@ pub fn parse(bytes: &[u8]) -> Settings {
         if key.is_empty() {
             continue;
         }
-        settings.set_value(&key, parse_value(value_raw.trim()));
+        settings.set_value(&key, parse_value(trim_ascii(&value_raw)));
     }
     settings
 }
