@@ -18,9 +18,9 @@ only maps types.
 
 Findings for the core crates:
 
-- `artisan_signal::compute_deltas` treats a missing BT (`None`) as 0.0, so RoR spikes next to dropouts.
+- `artisan_signal::compute_deltas` treats a missing BT (`None`) as 0.0, as Python's `computeDeltas` does; callers must clean the curve first. `analysis.rs` fills short gaps (`fill_gaps`), median-filters dropouts and applies Artisan's RoR limits (regression test `dropouts_do_not_spike_ror`).
 - `compute_deltas` takes its window in samples; the iOS settings use seconds, so artisan-ffi converts with the mean sampling interval.
-- `ComputedInfo` rounds values (AUC to an integer); the core default AUC base is 110 °C while the FFI documents 100 °C / 212 °F and passes it explicitly.
+- `ComputedInfo` rounds values (AUC to an integer, in Celsius degree-minutes). The core's AUC base default is now 100 °C / 212 °F, matching the FFI.
 
 Core API wishes:
 

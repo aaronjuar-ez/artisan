@@ -48,11 +48,12 @@ ALL_TARGETS=("${IOS_TARGETS[@]}" "${SIM_TARGETS[@]}" "${MAC_TARGETS[@]}")
 "$SCRIPT_DIR/generate-bindings.sh"
 
 # 2. Make sure the Rust targets exist.
-INSTALLED_TARGETS="$(rustup target list --installed)"
+# Run rustup inside rust/ so it acts on the toolchain pinned by rust/rust-toolchain.toml.
+INSTALLED_TARGETS="$(cd "$RUST_DIR" && rustup target list --installed)"
 for t in "${ALL_TARGETS[@]}"; do
     if ! grep -qx "$t" <<<"$INSTALLED_TARGETS"; then
         echo "==> rustup target add $t"
-        rustup target add "$t"
+        (cd "$RUST_DIR" && rustup target add "$t")
     fi
 done
 

@@ -70,15 +70,33 @@ fn smoothed(time_s: &[f64], values: &[f64], window: u32) -> Vec<f64> {
     smooth_list(time_s, &input, &params, true)
 }
 
-/// BT RoR (°/min) from the raw series, inside `roast`, smoothed by `ror_smoothing`.
-fn ror(time_s: &[f64], values: &[f64], ds: usize, ror_smoothing: u32, roast: RangeInclusive<usize>) -> Vec<f64> {
-    let input: Vec<Option<f64>> = values.iter().map(|v| v.is_finite().then_some(*v)).collect();
+/// Artisan's RoR display limits, -10..45 °C/min (×9/5 for °F).
+fn ror_limits(unit: TempUnit) -> (f64, f64) {
+    match unit {
+        TempUnit::Celsius => (-10.0, 45.0),
+        TempUnit::Fahrenheit => (-18.0, 81.0),
+    }
+}
+
+/// RoR (°/min) of `values` inside `roast`, smoothed by `ror_smoothing`.
+///
+/// `compute_deltas` treats a missing reading as 0 (as Python's `computeDeltas` does), so
+/// the curve is cleaned first, following the core's recommendation: gaps of up to 3
+/// samples are interpolated (`fill_gaps`), remaining dropouts become `None`, dropouts
+/// are median-filtered and values outside Artisan's RoR limits are dropped.
+fn ror(time_s: &[f64], values: &[f64], ds: usize, ror_smoothing: u32, roast: RangeInclusive<usize>, unit: TempUnit) -> Vec<f64> {
+    let with_dropouts: Vec<f64> = values.iter().map(|v| if v.is_finite() { *v } else { -1.0 }).collect();
+    let filled = artisan_units::fill_gaps(&with_dropouts, 3);
+    let input: Vec<Option<f64>> = filled.iter().map(|&v| (v.is_finite() && v != -1.0).then_some(v)).collect();
     let params = DeltaParams {
         ds,
         optimal_smoothing: true,
         delta_filter: ror_smoothing as usize,
         roast,
         replace_error_values: true,
+        filter_dropouts: true,
+        medfilt_factor: 5,
+        ror_limits: Some(ror_limits(unit)),
         ..Default::default()
     };
     compute_deltas(time_s, &input, &params, None)
@@ -161,8 +179,8 @@ pub(crate) fn analyze(p: &Profile, settings: &AnalysisSettings) -> RoastAnalysis
     // RoR is defined from CHARGE to DROP (or the ends of the profile when unset).
     let roast = charge.unwrap_or(0)..=drop.unwrap_or(n - 1);
     let ds = window_samples(&time_s, settings.ror_window_s);
-    let ror_et = ror(&time_s, &et_u, ds, settings.ror_smoothing_window, roast.clone());
-    let ror_bt = ror(&time_s, &bt_u, ds, settings.ror_smoothing_window, roast);
+    let ror_et = ror(&time_s, &et_u, ds, settings.ror_smoothing_window, roast.clone(), settings.unit);
+    let ror_bt = ror(&time_s, &bt_u, ds, settings.ror_smoothing_window, roast, settings.unit);
 
     let events = RoastEvent::ALL
         .iter()
@@ -294,7 +312,24 @@ fn mean_ror(time_s: &[f64], bt: &[f64], from: Option<usize>, drop: Option<usize>
 
 #[cfg(test)]
 mod mean_ror_tests {
-    use super::mean_ror;
+    use super::{mean_ror, ror};
+    use crate::TempUnit;
+
+    #[test]
+    fn dropouts_do_not_spike_ror() {
+        // BT rising 10 °C/min, sampled every 2 s, with a single and a double dropout.
+        let t: Vec<f64> = (0..300).map(|i| i as f64 * 2.0).collect();
+        let mut bt: Vec<f64> = t.iter().map(|s| 100.0 + s / 6.0).collect();
+        bt[100] = f64::NAN;
+        bt[200] = f64::NAN;
+        bt[201] = f64::NAN;
+        let r = ror(&t, &bt, 8, 3, 0..=299, TempUnit::Celsius);
+        // Short gaps are interpolated, so RoR is continuous (the RoR limits alone
+        // would only hide a spike as a gap) and stays at 10 °C/min.
+        assert!(r[20..280].iter().all(|v| v.is_finite()), "RoR has gaps near short dropouts");
+        let worst = r[20..280].iter().fold(0.0_f64, |m, v| m.max((v - 10.0).abs()));
+        assert!(worst < 1.0, "RoR deviates by {worst} °C/min near dropouts");
+    }
 
     #[test]
     fn mean_ror_needs_only_endpoints() {
