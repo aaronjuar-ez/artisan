@@ -143,3 +143,16 @@ External readings can be fed with `push_sample` (used by the iOS app).
 - Not ported yet: math expressions on ET/BT, polyfit RoR, PID/alarms
   integration, background profile, projections, quantifiers.
 - Extra devices share the main sample time (Python keeps one per device).
+
+## Alarms (artisan-alarms)
+
+The evaluation engine is replayed against the real canvas.py alarm loop on
+400 random multi-tick cases. `.alrm` output is byte-identical to Python's.
+
+- The engine returns actions instead of performing them. Clamping, button
+  ranges and silent-alarm checks are the caller's job.
+- Mirrored Python behaviour: an alarm with offset 0 never fires on time; time
+  and temperature criteria are OR'd; an IndexError aborts the rest of the tick.
+- **Source mapping (comment vs code, mirrored).** The comment on
+  `alarmsource` says extra source 4 reads `extratemp2[1]`. The code reads
+  `extratemp1[1]`, and the port follows the code.
