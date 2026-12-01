@@ -1,0 +1,119 @@
+name: iOS
+
+on:
+  push:
+    paths:
+      - "ios/**"
+      - "rust/**"
+      - ".github/workflows/ios.yml"
+  pull_request:
+    paths:
+      - "ios/**"
+      - "rust/**"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Rust core
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Test artisan-ffi
+        working-directory: rust
+        run: cargo test -p artisan-ffi
+
+      - name: Clippy artisan-ffi
+        working-directory: rust
+        run: cargo clippy -p artisan-ffi -- -D warnings
+
+      - name: Cross-check for iOS
+        working-directory: rust
+        run: |
+          rustup target add aarch64-apple-ios
+          cargo check -p artisan-ffi --target aarch64-apple-ios
+
+      - name: Generated Swift bindings are up to date
+        run: ios/scripts/check-bindings.sh
+
+  ios:
+    name: iOS app and ArtisanKit
+    needs: rust
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim,aarch64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Select latest Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Build the Rust XCFramework
+        env:
+          SKIP_X86: "1"
+        run: ios/scripts/build-xcframework.sh
+
+      - name: Swift package tests (macOS)
+        working-directory: ios/ArtisanKit
+        run: swift test
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build the app for the iOS Simulator
+        run: |
+          xcodebuild -project ios/Artisan.xcodeproj \
+            -scheme Artisan \
+            -destination 'generic/platform=iOS Simulator' \
+            -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package tests on an iOS Simulator
+        working-directory: ios/ArtisanKit
+        run: |
+          set -euo pipefail
+          UDID="$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          for runtime, items in devices.items():
+              if "iOS" not in runtime:
+                  continue
+              for device in items:
+                  if device["name"].startswith("iPhone"):
+                      print(device["udid"])
+                      sys.exit(0)
+          sys.exit("no iPhone simulator available")
+          ')"
+          echo "Using simulator $UDID"
+          xcodebuild test \
+            -scheme ArtisanKit-Package \
+            -destination "platform=iOS Simulator,id=$UDID"
