@@ -399,11 +399,11 @@ public final class BLEManager: NSObject, CBCentralManagerDelegate, CBPeripheralD
 
     // MARK: CBCentralManagerDelegate
 
-    nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {
+    public nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {
         MainActor.assumeIsolated { self.handleState() }
     }
 
-    nonisolated func centralManager(
+    public nonisolated func centralManager(
         _ central: CBCentralManager,
         didDiscover peripheral: CBPeripheral,
         advertisementData: [String: Any],
@@ -414,11 +414,11 @@ public final class BLEManager: NSObject, CBCentralManagerDelegate, CBPeripheralD
         }
     }
 
-    nonisolated func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+    public nonisolated func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         MainActor.assumeIsolated { self.handleConnected(peripheral) }
     }
 
-    nonisolated func centralManager(
+    public nonisolated func centralManager(
         _ central: CBCentralManager,
         didFailToConnect peripheral: CBPeripheral,
         error: Error?
@@ -429,7 +429,7 @@ public final class BLEManager: NSObject, CBCentralManagerDelegate, CBPeripheralD
         }
     }
 
-    nonisolated func centralManager(
+    public nonisolated func centralManager(
         _ central: CBCentralManager,
         didDisconnectPeripheral peripheral: CBPeripheral,
         error: Error?
@@ -439,11 +439,11 @@ public final class BLEManager: NSObject, CBCentralManagerDelegate, CBPeripheralD
 
     // MARK: CBPeripheralDelegate
 
-    nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+    public nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         MainActor.assumeIsolated { self.handleServices(peripheral, error: error) }
     }
 
-    nonisolated func peripheral(
+    public nonisolated func peripheral(
         _ peripheral: CBPeripheral,
         didDiscoverCharacteristicsFor service: CBService,
         error: Error?
@@ -453,7 +453,7 @@ public final class BLEManager: NSObject, CBCentralManagerDelegate, CBPeripheralD
         }
     }
 
-    nonisolated func peripheral(
+    public nonisolated func peripheral(
         _ peripheral: CBPeripheral,
         didUpdateNotificationStateFor characteristic: CBCharacteristic,
         error: Error?
@@ -463,7 +463,7 @@ public final class BLEManager: NSObject, CBCentralManagerDelegate, CBPeripheralD
         }
     }
 
-    nonisolated func peripheral(
+    public nonisolated func peripheral(
         _ peripheral: CBPeripheral,
         didUpdateValueFor characteristic: CBCharacteristic,
         error: Error?
