@@ -365,7 +365,6 @@ fn format_typed(v: &Variant) -> String {
 /// Formats a plain QString the way Qt does. Text with a NUL becomes `@String(...)`. A leading
 /// `@` is doubled, and text with a leading or trailing space or any of `,` `;` `=` is quoted.
 fn format_text(s: &str) -> String {
-    let quote = s.starts_with(' ') || s.ends_with(' ') || s.contains([',', ';', '=']);
     let mut body = Vec::with_capacity(s.len() + 1);
     if s.contains('\0') {
         body.extend_from_slice(b"@String(");
@@ -378,6 +377,10 @@ fn format_text(s: &str) -> String {
         escape_into(&mut body, s.as_bytes(), EscapeMode::Text);
     }
     let escaped = String::from_utf8_lossy(&body).into_owned();
+    // Quoting depends on the text as written, so the `@String(...)` wrapper is included.
+    let quote = escaped.starts_with(' ')
+        || escaped.ends_with(' ')
+        || escaped.contains([',', ';', '=']);
     if quote {
         format!("\"{escaped}\"")
     } else {

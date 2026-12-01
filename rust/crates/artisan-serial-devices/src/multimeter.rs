@@ -350,6 +350,7 @@ mod tests {
 
     #[test]
     fn dt301_fallback_returns_previous_with_bt_zero() {
+        // Nibbles 0, 0, 1, 0 give 0x0010 = 16, so 1.6.
         let good = vec![0xFC, 0x13, 0x00, 0x00, 0x01, 0x00, 0, 0, 0, 0, 0xF3];
         let port = ScriptedPort::new()
             .expect(&DT301_REQUEST, Some(&good))
@@ -357,9 +358,9 @@ mod tests {
             .expect(&DT301_REQUEST, None)
             .expect(&DT301_REQUEST, None);
         let mut dev = Dt301Device::new(Box::new(port.clone()));
-        assert_eq!(dev.read().unwrap().et, Some(1.0));
+        assert_eq!(dev.read().unwrap().et, Some(1.6));
         let s = dev.read().unwrap();
-        assert_eq!((s.et, s.bt), (Some(1.0), Some(0.0)));
+        assert_eq!((s.et, s.bt), (Some(1.6), Some(0.0)));
         let s = dev.read().unwrap();
         assert_eq!((s.et, s.bt), (None, None));
     }
