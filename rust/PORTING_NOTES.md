@@ -64,3 +64,13 @@ Tested against an in-process tokio-modbus TCP server. Known differences:
 - Optional byte-order setting added. The default (big-endian) matches pymodbus.
 - Mirrored: a failed block read abandons the rest of the optimizer pass, and
   a signed register holding 0xFFFF (-1) reads as "no value".
+
+## Profile (artisan-profile)
+
+- CSV export matches `src/test/data/profile1.csv` except for 6 Time2 cells such
+  as `02:60`. That file predates the Python fix for issue #2233 (commit
+  98fac1d), and the Rust output (`03:00`) follows the fixed code.
+- Computed info reproduces 50 stored values in profile1.alog exactly. Not
+  reproduced: `fcs_ror` (needs the live RoR series), energy/CO2, background
+  profile (`bbp_*`) and `det`/`dbt`.
+- AUC settings are not stored in profiles. Pass them with `ComputedOptions`.

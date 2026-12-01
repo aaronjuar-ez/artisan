@@ -245,8 +245,9 @@ impl PID {
     ///
     /// * `measurement`: the process value. `None` and `-1.0` are rejected as
     ///   invalid readings; no control step runs for them. While the controller is
-    ///   inactive, a valid reading (including `-1.0`) first moves the setpoint onto
-    ///   the reading, which gives a bumpless transfer when the controller is enabled.
+    ///   inactive, any reading that is not `None` (including `-1.0`) first moves the
+    ///   setpoint onto the reading, which gives a bumpless transfer when the controller
+    ///   is enabled.
     /// * `now`: the current time in seconds. Successive calls must use the same
     ///   clock. A control step runs only if at least 0.05 s has passed since the
     ///   last one; the first valid call only records the initial state.
@@ -353,7 +354,7 @@ impl PID {
         self.iterations_since_duty = if result.is_some() {
             0
         } else {
-            self.iterations_since_duty + 1
+            self.iterations_since_duty.saturating_add(1)
         };
         result
     }
