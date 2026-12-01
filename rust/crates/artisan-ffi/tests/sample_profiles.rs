@@ -5,7 +5,7 @@ use artisan_ffi::{
 };
 
 fn sample(name: &str) -> String {
-    format!("{}/../../../../src/test/data/{name}", env!("CARGO_MANIFEST_DIR"))
+    format!("{}/../../../src/test/data/{name}", env!("CARGO_MANIFEST_DIR"))
 }
 
 #[test]
