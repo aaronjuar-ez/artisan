@@ -139,10 +139,11 @@ public struct RoastListView<Detail: View>: View {
 
     @ViewBuilder
     private func rowMenu(for record: RoastRecord) -> some View {
-        if let url = try? library.exportFile(for: record, format: .alog) {
-            ShareLink(item: url) {
-                Label("Share", systemImage: "square.and.arrow.up")
-            }
+        // Export on tap (not while building the menu) and share from the export sheet.
+        Button {
+            exportForSharing(record, format: .alog)
+        } label: {
+            Label("Share", systemImage: "square.and.arrow.up")
         }
         Button {
             exportForSharing(record, format: .json)
