@@ -21,9 +21,9 @@ mod client;
 
 pub use client::ModbusPort;
 pub use config::{
-    effective_timeout, Channel, ChannelMode, CommType, DataFormat, Divider, DisplayScale, Multiplier, Order,
-    Parity, PidSettings, ReadFunction, SerialSettings, Settings, SvWrite, TcpSettings, WordOrder, ByteOrder,
-    CHANNELS, MAX_REGISTERS_PER_REQUEST, MAX_REGISTER_SEGMENT,
+    effective_timeout, ByteOrder, Channel, ChannelMode, CommType, DataFormat, DisplayScale,
+    Divider, Multiplier, Order, Parity, PidSettings, ReadFunction, SerialSettings, Settings,
+    SvWrite, TcpSettings, WordOrder, CHANNELS, MAX_REGISTERS_PER_REQUEST, MAX_REGISTER_SEGMENT,
 };
 pub use error::Error;
 pub use tokio_modbus::ExceptionCode;

@@ -27,6 +27,9 @@ use crate::decode::{
 use crate::error::Error;
 use crate::Result;
 
+/// Block requests per (function, slave), in the order the channels introduced them.
+type Sequences = Vec<((ReadFunction, u8), Vec<(u16, u16)>)>;
+
 /// Result of a read request: register words, or bits for functions 1 and 2.
 #[derive(Debug)]
 enum Data {
@@ -46,7 +49,7 @@ pub struct ModbusPort {
     /// Register values fetched by the last optimizer pass, per (function, slave).
     readings_cache: HashMap<(ReadFunction, u8), HashMap<u16, u16>>,
     /// Block requests per (function, slave), recomputed on connect (Python `activeRegisterSequences`).
-    sequences: Vec<((ReadFunction, u8), Vec<(u16, u16)>)>,
+    sequences: Sequences,
 }
 
 impl fmt::Debug for ModbusPort {
@@ -73,15 +76,22 @@ fn check_len(actual: usize, expected: u16) -> Result<()> {
     if actual == usize::from(expected) {
         Ok(())
     } else {
-        Err(Error::ShortResponse { expected: usize::from(expected), actual })
+        Err(Error::ShortResponse {
+            expected: usize::from(expected),
+            actual,
+        })
     }
 }
 
 /// Computes the block requests for every (function, slave) pair from the enabled channels.
 /// Float, 32-bit integer and 8-digit BCD channels also need the register after their first one.
-fn compute_sequences(settings: &Settings) -> Vec<((ReadFunction, u8), Vec<(u16, u16)>)> {
+fn compute_sequences(settings: &Settings) -> Sequences {
     let mut groups: Vec<((ReadFunction, u8), Vec<u16>)> = Vec::new();
-    for channel in settings.channels.iter().filter(|c| c.slave != 0 && !c.function.is_bit()) {
+    for channel in settings
+        .channels
+        .iter()
+        .filter(|c| c.slave != 0 && !c.function.is_bit())
+    {
         let key = (channel.function, channel.slave);
         let mut registers = vec![channel.register];
         if channel.data_format().register_count() == 2 {
@@ -237,7 +247,9 @@ impl ModbusPort {
 
     #[cfg(not(feature = "rtu"))]
     fn open_rtu(&self) -> Result<Context> {
-        Err(Error::Unsupported("serial RTU (build with the `rtu` feature)"))
+        Err(Error::Unsupported(
+            "serial RTU (build with the `rtu` feature)",
+        ))
     }
 
     /// Reads all enabled input channels. Returns one entry per channel: `None` where the
@@ -253,8 +265,8 @@ impl ModbusPort {
                 self.handle_error(&e);
             }
         }
-        for index in 0..self.settings.channels.len() {
-            let channel = self.settings.channels[index];
+        let channels = self.settings.channels.clone();
+        for (slot, channel) in results.iter_mut().zip(channels) {
             if channel.slave == 0 {
                 continue;
             }
@@ -265,7 +277,7 @@ impl ModbusPort {
                     None
                 }
             };
-            results[index] = process_reading(
+            *slot = process_reading(
                 raw,
                 channel.divider,
                 channel.mode,
@@ -308,7 +320,13 @@ impl ModbusPort {
     }
 
     /// Cached words for `register..register+count`, if all of them are cached.
-    fn cached(&self, function: ReadFunction, slave: u8, register: u16, count: u16) -> Option<Vec<u16>> {
+    fn cached(
+        &self,
+        function: ReadFunction,
+        slave: u8,
+        register: u16,
+        count: u16,
+    ) -> Option<Vec<u16>> {
         let map = self.readings_cache.get(&(function, slave))?;
         (0..count)
             .map(|i| map.get(&register.checked_add(i)?).copied())
@@ -325,7 +343,9 @@ impl ModbusPort {
             }
         }
         let count = format.register_count();
-        let Some(data) = self.read_registers(channel.slave, channel.register, count, channel.function)? else {
+        let Some(data) =
+            self.read_registers(channel.slave, channel.register, count, channel.function)?
+        else {
             return Ok(None);
         };
         self.on_success();
@@ -366,7 +386,13 @@ impl ModbusPort {
     }
 
     /// Sends a read request, retrying only on link errors.
-    fn request(&mut self, slave: u8, register: u16, count: u16, function: ReadFunction) -> Result<Data> {
+    fn request(
+        &mut self,
+        slave: u8,
+        register: u16,
+        count: u16,
+        function: ReadFunction,
+    ) -> Result<Data> {
         let mut retries_left = self.transport_retries();
         loop {
             match self.request_once(slave, register, count, function) {
@@ -377,7 +403,13 @@ impl ModbusPort {
         }
     }
 
-    fn request_once(&mut self, slave: u8, register: u16, count: u16, function: ReadFunction) -> Result<Data> {
+    fn request_once(
+        &mut self,
+        slave: u8,
+        register: u16,
+        count: u16,
+        function: ReadFunction,
+    ) -> Result<Data> {
         let link = self.link.as_mut().ok_or(Error::NotConnected)?;
         link.set_slave(Slave(slave));
         match function {
@@ -421,7 +453,11 @@ impl ModbusPort {
     }
 
     /// Runs a write on the link for `slave`. Slave 0 is a no-op.
-    fn write<T>(&mut self, slave: u8, op: impl FnOnce(&mut Context) -> tokio_modbus::Result<T>) -> Result<()> {
+    fn write<T>(
+        &mut self,
+        slave: u8,
+        op: impl FnOnce(&mut Context) -> tokio_modbus::Result<T>,
+    ) -> Result<()> {
         if slave == 0 {
             return Ok(());
         }
@@ -442,7 +478,9 @@ impl ModbusPort {
             return Ok(());
         }
         let word = to_u16(round_to_integer(value)?)?;
-        self.write(slave, move |link| link.write_single_register(register, word))
+        self.write(slave, move |link| {
+            link.write_single_register(register, word)
+        })
     }
 
     /// Deprecated in Artisan, which forwards to [`Self::write_single_register`]. Kept for parity.
@@ -459,7 +497,9 @@ impl ModbusPort {
             .iter()
             .map(|v| round_to_integer(*v).and_then(to_u16))
             .collect::<Result<Vec<u16>>>()?;
-        self.write(slave, move |link| link.write_multiple_registers(register, &words))
+        self.write(slave, move |link| {
+            link.write_multiple_registers(register, &words)
+        })
     }
 
     /// Function 5: writes one coil (Python `writeCoil`).
@@ -470,13 +510,17 @@ impl ModbusPort {
     /// Function 15: writes consecutive coils (Python `writeCoils`).
     pub fn write_coils(&mut self, slave: u8, register: u16, values: &[bool]) -> Result<()> {
         let values = values.to_vec();
-        self.write(slave, move |link| link.write_multiple_coils(register, &values))
+        self.write(slave, move |link| {
+            link.write_multiple_coils(register, &values)
+        })
     }
 
     /// Function 16: writes a 32-bit IEEE float into two registers (Python `writeWord`).
     pub fn write_word(&mut self, slave: u8, register: u16, value: f64) -> Result<()> {
         let words = f32_to_registers(value, self.settings.order);
-        self.write(slave, move |link| link.write_multiple_registers(register, &words))
+        self.write(slave, move |link| {
+            link.write_multiple_registers(register, &words)
+        })
     }
 
     /// Function 16: writes a 32-bit integer into two registers (Python `writeLong`).
@@ -487,7 +531,9 @@ impl ModbusPort {
         let number = round_to_integer(value)?;
         let number = i32::try_from(number).map_err(|_| Error::OutOfRange { value })?;
         let words = i32_to_registers(number, self.settings.order);
-        self.write(slave, move |link| link.write_multiple_registers(register, &words))
+        self.write(slave, move |link| {
+            link.write_multiple_registers(register, &words)
+        })
     }
 
     /// Function 16: writes a BCD-packed value (up to 4 digits) into one register (Python `writeBCD`).
@@ -501,13 +547,23 @@ impl ModbusPort {
             .and_then(|b| u16::try_from(b).ok())
             .ok_or(Error::OutOfRange { value })?;
         let words = u16_to_registers(bcd, self.settings.order);
-        self.write(slave, move |link| link.write_multiple_registers(register, &words))
+        self.write(slave, move |link| {
+            link.write_multiple_registers(register, &words)
+        })
     }
 
     /// Function 22: masked write (Python `maskWriteRegister`). Bits cleared in `and_mask`
     /// are replaced by the bits set in `or_mask`.
-    pub fn mask_write_register(&mut self, slave: u8, register: u16, and_mask: u16, or_mask: u16) -> Result<()> {
-        self.write(slave, move |link| link.masked_write_register(register, and_mask, or_mask))
+    pub fn mask_write_register(
+        &mut self,
+        slave: u8,
+        register: u16,
+        and_mask: u16,
+        or_mask: u16,
+    ) -> Result<()> {
+        self.write(slave, move |link| {
+            link.masked_write_register(register, and_mask, or_mask)
+        })
     }
 
     /// Masked write computed locally and sent with function 6 (Python `localMaskWriteRegister`).
@@ -527,7 +583,9 @@ impl ModbusPort {
         let or = i64::from(or_mask);
         let new_value = (number & and) | (or & (and ^ 0xFFFF));
         let word = to_u16(new_value)?;
-        self.write(slave, move |link| link.write_single_register(register, word))
+        self.write(slave, move |link| {
+            link.write_single_register(register, word)
+        })
     }
 
     /// Writes the PID set-point using the configured multiplier and write mode (Python `setTarget`).
@@ -548,7 +606,8 @@ impl ModbusPort {
     /// Does nothing if all three registers are 0. All three writes are attempted; the first error is returned.
     pub fn set_pid(&mut self, p: f64, i: f64, d: f64) -> Result<()> {
         let pid = self.settings.pid;
-        if pid.device_id == 0 || (pid.p_register == 0 && pid.i_register == 0 && pid.d_register == 0) {
+        if pid.device_id == 0 || (pid.p_register == 0 && pid.i_register == 0 && pid.d_register == 0)
+        {
             return Ok(());
         }
         let multiplier = pid.pid_multiplier.factor();
@@ -567,12 +626,38 @@ mod tests {
     #[test]
     fn sequences_group_by_function_and_slave() {
         let mut settings = Settings::default();
-        settings.channels[0] = Channel { slave: 1, register: 10, ..Channel::default() };
-        settings.channels[1] = Channel { slave: 1, register: 11, ..Channel::default() };
-        settings.channels[2] = Channel { slave: 2, register: 10, ..Channel::default() };
-        settings.channels[3] = Channel { slave: 1, register: 20, function: ReadFunction::InputRegisters, ..Channel::default() };
-        settings.channels[4] = Channel { slave: 0, register: 30, ..Channel::default() };
-        settings.channels[5] = Channel { slave: 1, register: 40, function: ReadFunction::Coils, ..Channel::default() };
+        settings.channels[0] = Channel {
+            slave: 1,
+            register: 10,
+            ..Channel::default()
+        };
+        settings.channels[1] = Channel {
+            slave: 1,
+            register: 11,
+            ..Channel::default()
+        };
+        settings.channels[2] = Channel {
+            slave: 2,
+            register: 10,
+            ..Channel::default()
+        };
+        settings.channels[3] = Channel {
+            slave: 1,
+            register: 20,
+            function: ReadFunction::InputRegisters,
+            ..Channel::default()
+        };
+        settings.channels[4] = Channel {
+            slave: 0,
+            register: 30,
+            ..Channel::default()
+        };
+        settings.channels[5] = Channel {
+            slave: 1,
+            register: 40,
+            function: ReadFunction::Coils,
+            ..Channel::default()
+        };
         let seqs = compute_sequences(&settings);
         assert_eq!(
             seqs,
@@ -587,20 +672,51 @@ mod tests {
     #[test]
     fn sequences_include_second_register_for_32_bit_formats() {
         let mut settings = Settings::default();
-        settings.channels[0] = Channel { slave: 1, register: 10, float32: true, ..Channel::default() };
-        settings.channels[1] = Channel { slave: 1, register: 20, bcd16: true, ..Channel::default() };
+        settings.channels[0] = Channel {
+            slave: 1,
+            register: 10,
+            float32: true,
+            ..Channel::default()
+        };
+        settings.channels[1] = Channel {
+            slave: 1,
+            register: 20,
+            bcd16: true,
+            ..Channel::default()
+        };
         let seqs = compute_sequences(&settings);
-        assert_eq!(seqs, vec![((ReadFunction::HoldingRegisters, 1), vec![(10, 11), (20, 20)])]);
+        assert_eq!(
+            seqs,
+            vec![(
+                (ReadFunction::HoldingRegisters, 1),
+                vec![(10, 11), (20, 20)]
+            )]
+        );
     }
 
     #[test]
     fn sequences_use_max_blocks_when_requested() {
         let mut settings = Settings::default();
-        settings.channels[0] = Channel { slave: 1, register: 0, ..Channel::default() };
-        settings.channels[1] = Channel { slave: 1, register: 50, ..Channel::default() };
-        settings.channels[2] = Channel { slave: 1, register: 150, ..Channel::default() };
+        settings.channels[0] = Channel {
+            slave: 1,
+            register: 0,
+            ..Channel::default()
+        };
+        settings.channels[1] = Channel {
+            slave: 1,
+            register: 50,
+            ..Channel::default()
+        };
+        settings.channels[2] = Channel {
+            slave: 1,
+            register: 150,
+            ..Channel::default()
+        };
         settings.fetch_max_blocks = false;
-        assert_eq!(compute_sequences(&settings)[0].1, vec![(0, 0), (50, 50), (150, 150)]);
+        assert_eq!(
+            compute_sequences(&settings)[0].1,
+            vec![(0, 0), (50, 50), (150, 150)]
+        );
         settings.fetch_max_blocks = true;
         assert_eq!(compute_sequences(&settings)[0].1, vec![(0, 50), (150, 150)]);
     }
@@ -609,8 +725,14 @@ mod tests {
     fn cached_requires_all_registers() {
         let mut port = ModbusPort::new(Settings::default());
         port.cache_readings(ReadFunction::HoldingRegisters, 1, 10, &[7, 8, 9]);
-        assert_eq!(port.cached(ReadFunction::HoldingRegisters, 1, 10, 3), Some(vec![7, 8, 9]));
-        assert_eq!(port.cached(ReadFunction::HoldingRegisters, 1, 11, 2), Some(vec![8, 9]));
+        assert_eq!(
+            port.cached(ReadFunction::HoldingRegisters, 1, 10, 3),
+            Some(vec![7, 8, 9])
+        );
+        assert_eq!(
+            port.cached(ReadFunction::HoldingRegisters, 1, 11, 2),
+            Some(vec![8, 9])
+        );
         assert_eq!(port.cached(ReadFunction::HoldingRegisters, 1, 12, 2), None);
         assert_eq!(port.cached(ReadFunction::InputRegisters, 1, 10, 1), None);
         assert_eq!(port.cached(ReadFunction::HoldingRegisters, 2, 10, 1), None);
@@ -621,7 +743,11 @@ mod tests {
         // Without the `rtu` feature (default build) connect() reports Unsupported; with it,
         // a missing device is a connect error. Either way no value is produced and no panic.
         let mut port = ModbusPort::new(Settings::default());
-        port.settings.channels[0] = Channel { slave: 1, register: 0, ..Channel::default() };
+        port.settings.channels[0] = Channel {
+            slave: 1,
+            register: 0,
+            ..Channel::default()
+        };
         port.settings.serial.connect_delay = std::time::Duration::ZERO;
         let values = port.read_inputs();
         assert!(values.iter().all(Option::is_none));
@@ -641,11 +767,26 @@ mod tests {
     #[test]
     fn writes_reject_out_of_range_values_before_connecting() {
         let mut port = ModbusPort::new(Settings::default());
-        assert!(matches!(port.write_single_register(1, 1, 70_000.0), Err(Error::OutOfRange { .. })));
-        assert!(matches!(port.write_single_register(1, 1, -1.0), Err(Error::OutOfRange { .. })));
-        assert!(matches!(port.write_single_register(1, 1, f64::NAN), Err(Error::NonFiniteValue)));
-        assert!(matches!(port.write_bcd(1, 1, 10_000.0), Err(Error::OutOfRange { .. })));
-        assert!(matches!(port.write_long(1, 1, 3e9), Err(Error::OutOfRange { .. })));
+        assert!(matches!(
+            port.write_single_register(1, 1, 70_000.0),
+            Err(Error::OutOfRange { .. })
+        ));
+        assert!(matches!(
+            port.write_single_register(1, 1, -1.0),
+            Err(Error::OutOfRange { .. })
+        ));
+        assert!(matches!(
+            port.write_single_register(1, 1, f64::NAN),
+            Err(Error::NonFiniteValue)
+        ));
+        assert!(matches!(
+            port.write_bcd(1, 1, 10_000.0),
+            Err(Error::OutOfRange { .. })
+        ));
+        assert!(matches!(
+            port.write_long(1, 1, 3e9),
+            Err(Error::OutOfRange { .. })
+        ));
         assert!(!port.is_connected());
     }
 
@@ -660,20 +801,29 @@ mod tests {
     #[test]
     fn unsupported_comm_types_fail_to_connect() {
         for comm in [CommType::SerialAscii, CommType::SerialBinary, CommType::Udp] {
-            let mut settings = Settings::default();
-            settings.comm = comm;
+            let settings = Settings {
+                comm,
+                ..Settings::default()
+            };
             let mut port = ModbusPort::new(settings);
-            assert!(matches!(port.connect(), Err(Error::Unsupported(_))), "{comm:?}");
+            assert!(
+                matches!(port.connect(), Err(Error::Unsupported(_))),
+                "{comm:?}"
+            );
         }
     }
 
     #[test]
     fn handle_error_counts_only_link_errors_and_disconnects_after_threshold() {
-        let mut settings = Settings::default();
-        settings.acceptable_errors = 1;
+        let settings = Settings {
+            acceptable_errors: 1,
+            ..Settings::default()
+        };
         let mut port = ModbusPort::new(settings);
         port.comm_error = 0;
-        port.handle_error(&Error::Exception(tokio_modbus::ExceptionCode::IllegalDataAddress));
+        port.handle_error(&Error::Exception(
+            tokio_modbus::ExceptionCode::IllegalDataAddress,
+        ));
         assert_eq!(port.comm_error(), 0);
         port.handle_error(&Error::Transport(io::Error::from(io::ErrorKind::TimedOut)));
         assert_eq!(port.comm_error(), 1);

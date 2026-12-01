@@ -60,7 +60,10 @@ impl CommType {
     /// True for the serial variants (Python `type < 3`).
     #[must_use]
     pub fn is_serial(self) -> bool {
-        matches!(self, Self::SerialRtu | Self::SerialAscii | Self::SerialBinary)
+        matches!(
+            self,
+            Self::SerialRtu | Self::SerialAscii | Self::SerialBinary
+        )
     }
 }
 
@@ -318,7 +321,11 @@ impl Channel {
         if self.float32 {
             DataFormat::Float32
         } else if self.int32 {
-            if self.signed { DataFormat::Int32 } else { DataFormat::UInt32 }
+            if self.signed {
+                DataFormat::Int32
+            } else {
+                DataFormat::UInt32
+            }
         } else if self.bcd32 {
             DataFormat::Bcd32
         } else if self.bcd16 {
@@ -507,4 +514,163 @@ pub fn effective_timeout(configured: Duration, sampling_interval_ms: u32) -> Dur
     // delay/2000 seconds == delay * 0.5 ms == delay * 500 microseconds
     let half_interval = Duration::from_micros(u64::from(sampling_interval_ms) * 500);
     configured.min(half_interval).max(Duration::from_millis(1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn timeout_is_bounded_by_half_the_sampling_interval() {
+        // Python: min(qmc.delay / 2000, timeout)
+        assert_eq!(
+            effective_timeout(Duration::from_millis(400), 2000),
+            Duration::from_millis(400)
+        );
+        assert_eq!(
+            effective_timeout(Duration::from_millis(400), 200),
+            Duration::from_millis(100)
+        );
+        assert_eq!(
+            effective_timeout(Duration::from_millis(300), 3000),
+            Duration::from_millis(300)
+        );
+        assert_eq!(
+            effective_timeout(Duration::from_millis(300), 1000),
+            Duration::from_millis(300)
+        );
+        assert_eq!(
+            effective_timeout(Duration::from_millis(300), 500),
+            Duration::from_millis(250)
+        );
+        // a zero sampling interval would give a zero timeout; it is floored at 1 ms
+        assert_eq!(
+            effective_timeout(Duration::from_millis(300), 0),
+            Duration::from_millis(1)
+        );
+    }
+
+    #[test]
+    fn comm_type_codes() {
+        for code in 0..=4 {
+            assert_eq!(CommType::from_code(code).unwrap().code(), code);
+        }
+        assert_eq!(CommType::from_code(5), None);
+        assert!(CommType::SerialRtu.is_serial());
+        assert!(!CommType::Tcp.is_serial());
+        assert!(!CommType::Udp.is_serial());
+    }
+
+    #[test]
+    fn parity_letters() {
+        assert_eq!(Parity::from_char('O'), Some(Parity::Odd));
+        assert_eq!(Parity::from_char('E'), Some(Parity::Even));
+        assert_eq!(Parity::from_char('N'), Some(Parity::None));
+        assert_eq!(Parity::from_char('X'), None);
+        assert_eq!(Parity::Even.as_char(), 'E');
+    }
+
+    #[test]
+    fn read_function_codes() {
+        for code in 1..=4 {
+            assert_eq!(ReadFunction::from_code(code).unwrap().code(), code);
+        }
+        assert_eq!(ReadFunction::from_code(0), None);
+        assert_eq!(ReadFunction::from_code(5), None);
+        assert!(ReadFunction::Coils.is_bit());
+        assert!(ReadFunction::DiscreteInputs.is_bit());
+        assert!(!ReadFunction::InputRegisters.is_bit());
+    }
+
+    #[test]
+    fn divider_and_mode_codes() {
+        assert_eq!(Divider::from_code(1).unwrap().divisor(), 10.0);
+        assert_eq!(Divider::from_code(2).unwrap().divisor(), 100.0);
+        assert_eq!(Divider::from_code(3), None);
+        assert_eq!(ChannelMode::from_str_code(""), Some(ChannelMode::Unset));
+        assert_eq!(ChannelMode::from_str_code("C"), Some(ChannelMode::Celsius));
+        assert_eq!(
+            ChannelMode::from_str_code("F"),
+            Some(ChannelMode::Fahrenheit)
+        );
+        assert_eq!(ChannelMode::from_str_code("K"), None);
+        assert_eq!(Multiplier::from_code(2).unwrap().factor(), 100.0);
+    }
+
+    #[test]
+    fn data_format_precedence_matches_comm_py() {
+        let base = Channel::default();
+        assert_eq!(base.data_format(), DataFormat::UInt16);
+        assert_eq!(
+            Channel {
+                signed: true,
+                ..base
+            }
+            .data_format(),
+            DataFormat::Int16
+        );
+        assert_eq!(
+            Channel {
+                int32: true,
+                ..base
+            }
+            .data_format(),
+            DataFormat::UInt32
+        );
+        assert_eq!(
+            Channel {
+                int32: true,
+                signed: true,
+                ..base
+            }
+            .data_format(),
+            DataFormat::Int32
+        );
+        assert_eq!(
+            Channel {
+                bcd16: true,
+                ..base
+            }
+            .data_format(),
+            DataFormat::Bcd16
+        );
+        assert_eq!(
+            Channel {
+                bcd32: true,
+                bcd16: true,
+                ..base
+            }
+            .data_format(),
+            DataFormat::Bcd32
+        );
+        // float beats everything else
+        let all = Channel {
+            float32: true,
+            int32: true,
+            bcd32: true,
+            bcd16: true,
+            ..base
+        };
+        assert_eq!(all.data_format(), DataFormat::Float32);
+        assert_eq!(all.data_format().register_count(), 2);
+        assert_eq!(DataFormat::Bcd16.register_count(), 1);
+    }
+
+    #[test]
+    fn defaults_match_artisan() {
+        let s = Settings::default();
+        assert_eq!(s.comm, CommType::SerialRtu);
+        assert_eq!(s.channels.len(), CHANNELS);
+        assert_eq!(s.serial.baudrate, 115_200);
+        assert_eq!(s.serial.timeout, Duration::from_millis(400));
+        assert_eq!(s.tcp.host, "127.0.0.1");
+        assert_eq!(s.tcp.port, 502);
+        assert_eq!(s.tcp.timeout, Duration::from_millis(300));
+        assert_eq!(s.order.word, WordOrder::Little);
+        assert_eq!(s.order.byte, ByteOrder::Big);
+        assert!(s.optimizer && s.fail_on_cache_miss && s.disconnect_on_error);
+        assert!(!s.fetch_max_blocks);
+        assert_eq!(s.channels[0].function, ReadFunction::HoldingRegisters);
+        assert_eq!(s.channels[0].mode, ChannelMode::Celsius);
+    }
 }

@@ -53,3 +53,14 @@ Checked against 107 numpy/scipy reference cases at 1e-9 relative tolerance
 - Decay smoothing with zero total weight returns NaN. Python raises
   ZeroDivisionError.
 - The symbolic delta closure cannot fail. The caller must make it total.
+
+## Modbus (artisan-modbus)
+
+Tested against an in-process tokio-modbus TCP server. Known differences:
+
+- UDP and serial ASCII return `Unsupported`: tokio-modbus has no client for
+  them. RTU is behind the `rtu` feature and untested without hardware.
+- Writes wait for the device and report errors. Python fires and forgets.
+- Optional byte-order setting added. The default (big-endian) matches pymodbus.
+- Mirrored: a failed block read abandons the rest of the optimizer pass, and
+  a signed register holding 0xFFFF (-1) reads as "no value".

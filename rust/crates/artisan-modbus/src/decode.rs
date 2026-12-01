@@ -5,7 +5,7 @@
 //!
 //! Functions that Python signals with a `-1` sentinel return `None` here.
 
-use crate::config::{ByteOrder, ChannelMode, DataFormat, Divider, DisplayScale, Order, WordOrder};
+use crate::config::{ByteOrder, ChannelMode, DataFormat, DisplayScale, Divider, Order, WordOrder};
 use crate::error::Error;
 
 /// Swaps the bytes of a register when the byte order is little-endian.
@@ -155,17 +155,33 @@ pub fn round_to_integer(value: f64) -> Result<i64, Error> {
         return Err(Error::NonFiniteValue);
     }
     let rounded = value.round_ties_even();
-    // i64::MAX as f64 rounds up to 2^63, so compare against the exclusive bound.
-    if rounded >= -9_223_372_036_854_775_808.0 && rounded < 9_223_372_036_854_775_808.0 {
+    // 2^63 is exactly representable as f64 and is the exclusive upper bound of i64.
+    const LIMIT: f64 = 9_223_372_036_854_775_808.0;
+    if (-LIMIT..LIMIT).contains(&rounded) {
         Ok(rounded as i64)
     } else {
         Err(Error::OutOfRange { value })
     }
 }
 
+/// Converts a MODBUS address as shown in Artisan's UI (for example 40001 or 30001) into a
+/// zero-based register number (Python `address2register`). Functions 3 and 6 use the
+/// 4xxxx range; all others use the 3xxxx range. The address is truncated to an integer.
+#[must_use]
+pub fn address_to_register(address: f64, function_code: u8) -> i64 {
+    let base = if matches!(function_code, 3 | 6) {
+        40001
+    } else {
+        30001
+    };
+    address.trunc() as i64 - base
+}
+
 /// Converts a register-sized integer (0..=65535) from a rounded value.
 pub fn to_u16(value: i64) -> Result<u16, Error> {
-    u16::try_from(value).map_err(|_| Error::OutOfRange { value: value as f64 })
+    u16::try_from(value).map_err(|_| Error::OutOfRange {
+        value: value as f64,
+    })
 }
 
 /// Celsius to Fahrenheit, passing the `-1` sentinel through unchanged (Python `fromCtoFstrict`).
@@ -207,7 +223,11 @@ pub fn process_reading(
         (ChannelMode::Fahrenheit, DisplayScale::Celsius) => fahrenheit_to_celsius(value),
         _ => value,
     };
-    if value == -1.0 { None } else { Some(value) }
+    if value == -1.0 {
+        None
+    } else {
+        Some(value)
+    }
 }
 
 #[cfg(test)]
@@ -216,23 +236,47 @@ mod tests {
     use crate::config::{ByteOrder, WordOrder};
 
     fn little() -> Order {
-        Order { word: WordOrder::Little, byte: ByteOrder::Big }
+        Order {
+            word: WordOrder::Little,
+            byte: ByteOrder::Big,
+        }
     }
 
     fn big() -> Order {
-        Order { word: WordOrder::Big, byte: ByteOrder::Big }
+        Order {
+            word: WordOrder::Big,
+            byte: ByteOrder::Big,
+        }
     }
 
     #[test]
     fn bcd_to_decimal_matches_python_cases() {
-        for (bcd, decimal) in [(0, 0), (1, 1), (9, 9), (16, 10), (21, 15), (153, 99), (291, 123), (39321, 9999)] {
+        for (bcd, decimal) in [
+            (0, 0),
+            (1, 1),
+            (9, 9),
+            (16, 10),
+            (21, 15),
+            (153, 99),
+            (291, 123),
+            (39321, 9999),
+        ] {
             assert_eq!(bcd_to_decimal(bcd), decimal, "bcd {bcd:#x}");
         }
     }
 
     #[test]
     fn decimal_to_bcd_matches_python_cases() {
-        for (decimal, bcd) in [(0, 0), (1, 1), (9, 9), (10, 16), (15, 21), (99, 153), (123, 291), (9999, 39321)] {
+        for (decimal, bcd) in [
+            (0, 0),
+            (1, 1),
+            (9, 9),
+            (10, 16),
+            (15, 21),
+            (99, 153),
+            (123, 291),
+            (9999, 39321),
+        ] {
             assert_eq!(decimal_to_bcd(decimal), Some(bcd), "decimal {decimal}");
         }
     }
@@ -297,11 +341,20 @@ mod tests {
 
     #[test]
     fn u32_from_registers_word_order() {
-        assert_eq!(u32_from_registers(&[321, 12100], little()), Some(792_985_921));
+        assert_eq!(
+            u32_from_registers(&[321, 12100], little()),
+            Some(792_985_921)
+        );
         assert_eq!(u32_from_registers(&[12100, 321], big()), Some(792_985_921));
         assert_eq!(u32_from_registers(&[0, 0], little()), Some(0));
-        assert_eq!(u32_from_registers(&[65535, 65535], little()), Some(4_294_967_295));
-        assert_eq!(u32_from_registers(&[65535, 65535], big()), Some(4_294_967_295));
+        assert_eq!(
+            u32_from_registers(&[65535, 65535], little()),
+            Some(4_294_967_295)
+        );
+        assert_eq!(
+            u32_from_registers(&[65535, 65535], big()),
+            Some(4_294_967_295)
+        );
         assert_eq!(u32_from_registers(&[123], little()), None);
     }
 
@@ -325,13 +378,19 @@ mod tests {
 
     #[test]
     fn byte_order_little_swaps_bytes_within_each_register() {
-        let order = Order { word: WordOrder::Big, byte: ByteOrder::Little };
+        let order = Order {
+            word: WordOrder::Big,
+            byte: ByteOrder::Little,
+        };
         // 0x1234 stored as little-endian bytes arrives as 0x3412
         assert_eq!(u16_from_registers(&[0x3412], order), Some(0x1234));
         assert_eq!(u16_to_registers(0x1234, order), [0x3412]);
         // value 0x12345678 with byte swapping: high register 0x3412, low 0x7856
         assert_eq!(u32_to_registers(0x1234_5678, order), [0x3412, 0x7856]);
-        assert_eq!(u32_from_registers(&[0x3412, 0x7856], order), Some(0x1234_5678));
+        assert_eq!(
+            u32_from_registers(&[0x3412, 0x7856], order),
+            Some(0x1234_5678)
+        );
     }
 
     #[test]
@@ -352,13 +411,34 @@ mod tests {
 
     #[test]
     fn decode_registers_dispatches_by_format() {
-        assert_eq!(decode_registers(DataFormat::UInt16, &[65535], little()), Some(65535.0));
-        assert_eq!(decode_registers(DataFormat::Int16, &[65535], little()), Some(-1.0));
-        assert_eq!(decode_registers(DataFormat::Int32, &[62085, 65535], little()), Some(-3451.0));
-        assert_eq!(decode_registers(DataFormat::UInt32, &[321, 12100], little()), Some(792_985_921.0));
-        assert_eq!(decode_registers(DataFormat::Bcd16, &[0x0234], little()), Some(234.0));
-        assert_eq!(decode_registers(DataFormat::Bcd32, &[0x5678, 0x1234], little()), Some(12_345_678.0));
-        assert_eq!(decode_registers(DataFormat::Bcd32, &[0x5678], little()), None);
+        assert_eq!(
+            decode_registers(DataFormat::UInt16, &[65535], little()),
+            Some(65535.0)
+        );
+        assert_eq!(
+            decode_registers(DataFormat::Int16, &[65535], little()),
+            Some(-1.0)
+        );
+        assert_eq!(
+            decode_registers(DataFormat::Int32, &[62085, 65535], little()),
+            Some(-3451.0)
+        );
+        assert_eq!(
+            decode_registers(DataFormat::UInt32, &[321, 12100], little()),
+            Some(792_985_921.0)
+        );
+        assert_eq!(
+            decode_registers(DataFormat::Bcd16, &[0x0234], little()),
+            Some(234.0)
+        );
+        assert_eq!(
+            decode_registers(DataFormat::Bcd32, &[0x5678, 0x1234], little()),
+            Some(12_345_678.0)
+        );
+        assert_eq!(
+            decode_registers(DataFormat::Bcd32, &[0x5678], little()),
+            None
+        );
     }
 
     #[test]
@@ -376,9 +456,44 @@ mod tests {
         assert_eq!(round_to_integer(-2.5).unwrap(), -2);
         assert_eq!(round_to_integer(2.4).unwrap(), 2);
         assert_eq!(round_to_integer(-0.4).unwrap(), 0);
-        assert!(matches!(round_to_integer(f64::NAN), Err(Error::NonFiniteValue)));
-        assert!(matches!(round_to_integer(f64::INFINITY), Err(Error::NonFiniteValue)));
-        assert!(matches!(round_to_integer(1e30), Err(Error::OutOfRange { .. })));
+        assert!(matches!(
+            round_to_integer(f64::NAN),
+            Err(Error::NonFiniteValue)
+        ));
+        assert!(matches!(
+            round_to_integer(f64::INFINITY),
+            Err(Error::NonFiniteValue)
+        ));
+        assert!(matches!(
+            round_to_integer(1e30),
+            Err(Error::OutOfRange { .. })
+        ));
+    }
+
+    #[test]
+    fn address_to_register_matches_python_cases() {
+        let cases: [(f64, u8, i64); 12] = [
+            (40001.0, 3, 0),
+            (40002.0, 3, 1),
+            (40100.0, 3, 99),
+            (40001.0, 6, 0),
+            (30001.0, 4, 0),
+            (30002.0, 4, 1),
+            (30100.0, 4, 99),
+            (30001.0, 1, 0),
+            (30001.0, 2, 0),
+            (30001.0, 5, 0),
+            (40001.5, 3, 0),
+            (49999.0, 3, 9998),
+        ];
+        for (address, code, expected) in cases {
+            assert_eq!(
+                address_to_register(address, code),
+                expected,
+                "address {address} code {code}"
+            );
+        }
+        assert_eq!(address_to_register(39999.0, 4), 9998);
     }
 
     #[test]
@@ -403,32 +518,85 @@ mod tests {
     fn process_reading_applies_divider_then_scale() {
         // 2000 / 10 = 200 C, displayed in F
         assert_eq!(
-            process_reading(Some(2000.0), Divider::Tenth, ChannelMode::Celsius, DisplayScale::Fahrenheit),
+            process_reading(
+                Some(2000.0),
+                Divider::Tenth,
+                ChannelMode::Celsius,
+                DisplayScale::Fahrenheit
+            ),
             Some(392.0)
         );
         // 3212 / 100 = 32.12 F, displayed in C
-        let c = process_reading(Some(3212.0), Divider::Hundredth, ChannelMode::Fahrenheit, DisplayScale::Celsius).unwrap();
+        let c = process_reading(
+            Some(3212.0),
+            Divider::Hundredth,
+            ChannelMode::Fahrenheit,
+            DisplayScale::Celsius,
+        )
+        .unwrap();
         assert!((c - (32.12 - 32.0) * 5.0 / 9.0).abs() < 1e-9);
         // unset mode: no conversion
         assert_eq!(
-            process_reading(Some(50.0), Divider::NoDivider, ChannelMode::Unset, DisplayScale::Fahrenheit),
+            process_reading(
+                Some(50.0),
+                Divider::NoDivider,
+                ChannelMode::Unset,
+                DisplayScale::Fahrenheit
+            ),
             Some(50.0)
         );
         // same scale: no conversion
         assert_eq!(
-            process_reading(Some(50.0), Divider::NoDivider, ChannelMode::Celsius, DisplayScale::Celsius),
+            process_reading(
+                Some(50.0),
+                Divider::NoDivider,
+                ChannelMode::Celsius,
+                DisplayScale::Celsius
+            ),
             Some(50.0)
         );
     }
 
     #[test]
     fn process_reading_sentinels() {
-        assert_eq!(process_reading(None, Divider::NoDivider, ChannelMode::Celsius, DisplayScale::Celsius), None);
+        assert_eq!(
+            process_reading(
+                None,
+                Divider::NoDivider,
+                ChannelMode::Celsius,
+                DisplayScale::Celsius
+            ),
+            None
+        );
         // raw -1 is "no reading"
-        assert_eq!(process_reading(Some(-1.0), Divider::NoDivider, ChannelMode::Celsius, DisplayScale::Celsius), None);
+        assert_eq!(
+            process_reading(
+                Some(-1.0),
+                Divider::NoDivider,
+                ChannelMode::Celsius,
+                DisplayScale::Celsius
+            ),
+            None
+        );
         // -10 / 10 == -1 is also a "no reading"
-        assert_eq!(process_reading(Some(-10.0), Divider::Tenth, ChannelMode::Celsius, DisplayScale::Celsius), None);
+        assert_eq!(
+            process_reading(
+                Some(-10.0),
+                Divider::Tenth,
+                ChannelMode::Celsius,
+                DisplayScale::Celsius
+            ),
+            None
+        );
         // negative temperatures other than -1 pass through
-        assert_eq!(process_reading(Some(-5.0), Divider::NoDivider, ChannelMode::Celsius, DisplayScale::Celsius), Some(-5.0));
+        assert_eq!(
+            process_reading(
+                Some(-5.0),
+                Divider::NoDivider,
+                ChannelMode::Celsius,
+                DisplayScale::Celsius
+            ),
+            Some(-5.0)
+        );
     }
 }
