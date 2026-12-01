@@ -111,3 +111,25 @@ fn import_rejects_bad_date() {
     let err = Profile::from_artisan_csv("Date:xx\tUnit:C\n").unwrap_err();
     assert!(matches!(err, ProfileError::Format(_)));
 }
+
+#[test]
+fn repeated_column_names_do_not_overwrite_readings() {
+    // Main ET/BT, then two extra devices: one with names repeating "ET"/"BT",
+    // one pair sharing "Extra 1"/"Extra 2" with a third device.
+    let csv = "Date:30.05.2025\tUnit:C\tCHARGE:\tTP:\tDRYe:\tFCs:\tFCe:\tSCs:\tSCe:\tDROP:\tCOOL:\tTime:17:32\r\n\
+Time1\tTime2\tET\tBT\tEvent\tET\tBT\tExtra 1\tExtra 2\tExtra 1\tExtra 2\r\n\
+00:00\t\t200.0\t100.0\t\t1.0\t2.0\t3.0\t4.0\t5.0\t6.0\r\n\
+00:01\t\t201.0\t101.0\t\t1.5\t2.5\t3.5\t4.5\t5.5\t6.5\r\n";
+    let p = Profile::from_artisan_csv(csv).unwrap();
+    assert_eq!(p.temp1(), vec![200.0, 201.0], "main ET must not be replaced by the extra 'ET'");
+    assert_eq!(p.temp2(), vec![100.0, 101.0]);
+    let t1 = p.get("extratemp1").unwrap().as_seq().unwrap();
+    let t2 = p.get("extratemp2").unwrap().as_seq().unwrap();
+    let col = |v: &artisan_pyliteral::Value| v.as_f64_vec().unwrap();
+    assert_eq!(col(&t1[0]), vec![1.0, 1.5]);
+    assert_eq!(col(&t2[0]), vec![2.0, 2.5]);
+    assert_eq!(col(&t1[1]), vec![3.0, 3.5]);
+    assert_eq!(col(&t2[1]), vec![4.0, 4.5]);
+    assert_eq!(col(&t1[2]), vec![5.0, 5.5], "third device keeps its own readings");
+    assert_eq!(col(&t2[2]), vec![6.0, 6.5]);
+}

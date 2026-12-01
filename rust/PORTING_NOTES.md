@@ -100,3 +100,29 @@ unmodified Python importers on synthetic fixtures. Cropster is not ported yet
   instead of extending, so the `'Timestamp' in` check never matches.
 - **Loring burner events.** The fraction burner/100 is rounded to 0 or 1
   instead of a percent.
+
+## Bluetooth (artisan-ble)
+
+Pure, synchronous codecs with no Bluetooth stack (also used by the iOS app):
+Acaia, BlueDOT, ColorTrack, Santoker R, LeBrew, plus the Mugma (TCP text) and
+Kaleido (WebSocket text) message codecs.
+
+- **Kaleido `create_msg` (likely Python bug, mirrored).** Float variables
+  are sent with `.0f` and int variables with one decimal, the opposite of the
+  comments. So a set point of 200.5 goes out as `TS 200`.
+- **Acaia `get_repeatability` (likely Python bug, mirrored).** It returns
+  `readability`.
+- **BlueDOT connect hook (host note).** Python's `_connect` never calls
+  `on_connect` for devices matched by name only (service None). Rust hosts
+  should call `on_connected` regardless.
+- Not ported: Santoker Cube BLE, Ikawa (protobuf).
+
+## Review fixes
+
+- CSV import reads columns by position. Python keys rows by column name, so a
+  repeated name (an extra device named `ET`, or two devices sharing
+  `Extra 1`) overwrote readings. `src/test/data/profile1.csv` has this shape:
+  its header repeats `ET`.
+- JSON numbers round-trip bit-exactly (serde_json `float_roundtrip`).
+- The `.alog` parser limits nesting to 200 levels and returns an error
+  instead of overflowing the stack.

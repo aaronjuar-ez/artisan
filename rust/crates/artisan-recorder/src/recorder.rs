@@ -1,0 +1,1127 @@
+//! The live recording engine. Port of the sampling and roast-state logic of
+//! `canvas.py` (`sample`, `sample_processing`, `markCharge`..`markCoolEnd`,
+//! `OnMonitor`, `OnRecorder`, `OffRecorder`) without plotting or Qt.
+//!
+//! Two entry points feed the engine:
+//!
+//! * [`Recorder::tick`] reads the injected [`Device`] once and forwards the reading.
+//! * [`Recorder::push_sample`] takes readings from the caller, for example BLE data that
+//!   arrives outside Rust. It uses the same pipeline and never blocks or spawns threads.
+
+use std::time::Duration;
+
+use artisan_devices::{ChannelPair, Clock, Device, DeviceError};
+use artisan_profile::{Profile, RoastEvent};
+use artisan_pyliteral::Value;
+use artisan_units::{find_tp_index, is_proper_temp};
+
+use crate::breaks::{bt_break, check_tp_alarm_time, BreakEvent};
+use crate::filters::{
+    compute_ror, decay_average, input_filter, round_half_even, FilterCfg, DROPOUT, INTERPOLATE_MAX,
+};
+use crate::phases::{phases_lcd, LcdInput, PhasesLcd};
+use crate::settings::{RecorderSettings, TempMode};
+
+/// Roast phase, derived from the recorded event indices.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    /// No CHARGE yet.
+    Idle,
+    /// CHARGE to DRY END.
+    Drying,
+    /// DRY END to FC START.
+    Maillard,
+    /// FC START to DROP.
+    Development,
+    /// After DROP.
+    Cooling,
+}
+
+/// Something that happened during a sample or a manual action.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RecorderEvent {
+    /// A roast event was set, by the user or automatically (`auto`).
+    Set { event: RoastEvent, index: usize, auto: bool },
+    /// A roast event was undone.
+    Undone { event: RoastEvent },
+    /// The turning point was recognized at `index`.
+    TurningPoint { index: usize },
+}
+
+/// Result of one sample.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TickOutput {
+    /// Index of the new reading in the series it was stored in.
+    pub index: usize,
+    /// Time of the reading in seconds.
+    pub time: f64,
+    /// ET after the input filters, `None` for a dropout.
+    pub et: Option<f64>,
+    /// BT after the input filters, `None` for a dropout.
+    pub bt: Option<f64>,
+    /// Plotted ΔET (after smoothing and display limits), `None` when outside the limits.
+    pub delta_et: Option<f64>,
+    /// Plotted ΔBT (after smoothing and display limits), `None` when outside the limits.
+    pub delta_bt: Option<f64>,
+    /// Extra channels as `(first, second)`, after the input filters.
+    pub extra: Vec<(Option<f64>, Option<f64>)>,
+    /// Events fired by this sample.
+    pub events: Vec<RecorderEvent>,
+    /// Phase LCD values.
+    pub lcd: PhasesLcd,
+}
+
+/// Latest values for a live display.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Readout {
+    /// Time of the latest reading, if any.
+    pub time: Option<f64>,
+    pub et: Option<f64>,
+    pub bt: Option<f64>,
+    pub delta_et: Option<f64>,
+    pub delta_bt: Option<f64>,
+    /// Seconds since CHARGE, when CHARGE is set.
+    pub elapsed_since_charge: Option<f64>,
+    pub phase: Phase,
+    /// True while recording (as opposed to monitoring only).
+    pub recording: bool,
+}
+
+/// One temperature channel: the raw readings and the rendered curve and RoR series.
+/// Python names are given in the comments.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Channel {
+    /// `temp1`/`temp2`: filtered readings, `-1` for dropouts.
+    pub raw: Vec<f64>,
+    /// `ctimex1`/`ctimex2`: times of the curve points.
+    pub curve_t: Vec<f64>,
+    /// `ctemp1`/`ctemp2`: curve points, `None` for gaps.
+    pub curve: Vec<Option<f64>>,
+    /// `tstemp1`/`tstemp2`: smoothed values, `-1` when none.
+    pub smooth: Vec<f64>,
+    /// `unfiltereddelta1`/`unfiltereddelta2`: RoR before the delta smoothing.
+    pub unfiltered: Vec<f64>,
+    /// `delta1`/`delta2`: plotted RoR.
+    pub delta: Vec<Option<f64>>,
+}
+
+impl Channel {
+    fn trim(&mut self, m: usize) {
+        keep_last(&mut self.raw, m);
+        keep_last(&mut self.curve_t, m);
+        keep_last(&mut self.curve, m);
+        keep_last(&mut self.smooth, m);
+        keep_last(&mut self.unfiltered, m);
+        keep_last(&mut self.delta, m);
+    }
+}
+
+fn keep_last<T>(v: &mut Vec<T>, m: usize) {
+    if v.len() > m {
+        let cut = v.len() - m;
+        v.drain(..cut);
+    }
+}
+
+/// An extra device: its own time base and two channels.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Extra {
+    pub timex: Vec<f64>,
+    pub ch1: Channel,
+    pub ch2: Channel,
+}
+
+/// A full series: the recording, or the monitoring buffer.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Series {
+    pub timex: Vec<f64>,
+    pub et: Channel,
+    pub bt: Channel,
+    pub extra: Vec<Extra>,
+}
+
+impl Series {
+    fn trim(&mut self, m: usize) {
+        keep_last(&mut self.timex, m);
+        self.et.trim(m);
+        self.bt.trim(m);
+        for e in &mut self.extra {
+            keep_last(&mut e.timex, m);
+            e.ch1.trim(m);
+            e.ch2.trim(m);
+        }
+    }
+}
+
+/// Which automatic event is queued. Python emits these as signals that run after the
+/// current sample has been processed, so the queue keeps the same order.
+#[derive(Debug, Clone, Copy)]
+enum Queued {
+    Charge,
+    Drop,
+    Dry,
+    Fcs,
+}
+
+const NOT_SET: [i64; 8] = [-1, 0, 0, 0, 0, 0, 0, 0];
+
+fn opt(v: f64) -> Option<f64> {
+    if v == DROPOUT {
+        None
+    } else {
+        Some(v)
+    }
+}
+
+/// Port of the curve and raw-series part of `sample_processing` for one channel.
+/// `timex` is the series time base before `tx` is appended. Returns the filtered reading.
+fn ingest(
+    ch: &mut Channel,
+    timex: &[f64],
+    tx: f64,
+    reading: f64,
+    cfg: &FilterCfg,
+    bt: bool,
+    charge: i64,
+) -> f64 {
+    let n = ch.raw.len();
+    let filters = cfg.any();
+    let prev = (filters && n > 0).then(|| ch.raw[n - 1]);
+    let prevprev = (filters && n > 1).then(|| ch.raw[n - 2]);
+
+    let v = if cfg.skip {
+        reading
+    } else {
+        input_filter(cfg, timex, &mut ch.raw, tx, reading, bt, charge)
+    };
+
+    // copy repaired readings back into the curve, which keeps the pre-repair value
+    if filters {
+        if let Some(p) = prev {
+            if !ch.curve_t.is_empty() && ch.curve_t.last() == timex.last() && p != ch.raw[n - 1] {
+                if let Some(last) = ch.curve.last_mut() {
+                    *last = Some(ch.raw[n - 1]);
+                }
+            }
+        }
+        if let Some(pp) = prevprev {
+            let m = ch.curve_t.len();
+            if m > 1 && ch.curve_t[m - 2] == timex[n - 2] && pp != ch.raw[n - 2] {
+                ch.curve[m - 2] = Some(ch.raw[n - 2]);
+            }
+        }
+    }
+
+    ch.raw.push(v);
+    if v != DROPOUT {
+        ch.curve_t.push(tx);
+        ch.curve.push(Some(v));
+    } else {
+        let len = ch.raw.len();
+        if len > INTERPOLATE_MAX + 1 && ch.raw[len - (INTERPOLATE_MAX + 1)..].iter().all(|&x| x == DROPOUT) {
+            ch.curve_t.push(tx);
+            ch.curve.push(None);
+        }
+    }
+    v
+}
+
+/// Smoothing and RoR for the main channels: `st1`/`st2` plus `rateofchange`. Returns the
+/// plotted value. `timex` already includes the current sample.
+#[allow(clippy::too_many_arguments)]
+fn smooth_and_delta(
+    ch: &mut Channel,
+    timex: &[f64],
+    t_final: f64,
+    curve_filter: usize,
+    ds: usize,
+    delta_filter: usize,
+    interval: f64,
+    limits: Option<(f64, f64)>,
+) -> Option<f64> {
+    // curve smoothing; a dropout in the last window disables the weights
+    let n = ch.raw.len();
+    let window_start = n.saturating_sub(curve_filter + 1);
+    let dropout_in_window = ch.raw[window_start..].contains(&DROPOUT);
+    let dw: Vec<f64> = if dropout_in_window {
+        vec![1.0]
+    } else {
+        (1..=curve_filter).map(|x| x as f64).collect()
+    };
+    let st = if ch.curve.is_empty() {
+        DROPOUT
+    } else {
+        decay_average(&ch.curve_t, &ch.curve, &dw, interval)
+    };
+    ch.smooth.push(st);
+
+    let mut rate;
+    let plot_before_limits;
+    if timex.len() > 1 {
+        rate = compute_ror(t_final, timex, &ch.smooth, &ch.unfiltered, ds);
+        ch.unfiltered.push(rate);
+        let uf = round_half_even(delta_filter as f64 / 2.0) as usize;
+        if delta_filter != 0 && uf != 0 && timex.len() > uf && ch.unfiltered.len() > uf {
+            let temp: Vec<Option<f64>> = ch.unfiltered.iter().map(|&x| Some(x)).collect();
+            let w: Vec<f64> = (1..=uf).map(|x| x as f64).collect();
+            rate = decay_average(timex, &temp, &w, interval);
+        }
+        plot_before_limits = rate;
+    } else {
+        ch.unfiltered.push(0.0);
+        plot_before_limits = 0.0;
+    }
+    let plot = match limits {
+        Some((lo, hi)) if !(lo < plot_before_limits && plot_before_limits < hi) => None,
+        _ => Some(plot_before_limits),
+    };
+    ch.delta.push(plot);
+    plot
+}
+
+/// Number of delta samples for a span, as Python's `updateDeltaSamples` computes it.
+fn delta_samples(span: f64, interval: f64) -> usize {
+    (round_half_even(span / interval).max(1.0)) as usize
+}
+
+/// Live recording engine. Owns the device and the clock.
+pub struct Recorder {
+    device: Box<dyn Device>,
+    clock: Box<dyn Clock>,
+    settings: RecorderSettings,
+    origin: Duration,
+    flagon: bool,
+    flagstart: bool,
+    /// Recording buffers (`self.timex`, ...).
+    rec: Series,
+    /// Monitoring buffers (`self.on_timex`, ...), trimmed to the curve filter length.
+    mon: Series,
+    /// `timeindex`: CHARGE, DRY END, FC START, FC END, SC START, SC END, DROP, COOL.
+    timeindex: [i64; 8],
+    /// `autoChargeIdx`, `autoDropIdx`: a pending index for a manual mark (0 = unset).
+    auto_charge_idx: i64,
+    auto_drop_idx: i64,
+    auto_charge_enabled: bool,
+    auto_dry_enabled: bool,
+    auto_fcs_enabled: bool,
+    auto_drop_enabled: bool,
+    /// `TPalarmtimeindex`.
+    tp_alarm: Option<usize>,
+    /// `afterTP`, latched by `checkTPalarmtime`.
+    after_tp: bool,
+    /// `phases`: DRY and FC targets, may be changed by the manual buttons.
+    phases: [i64; 4],
+}
+
+impl Recorder {
+    /// Creates a recorder that is neither monitoring nor recording. `device` is connected by
+    /// [`start_monitoring`](Self::start_monitoring).
+    pub fn new(device: Box<dyn Device>, clock: Box<dyn Clock>, settings: RecorderSettings) -> Self {
+        let phases = settings.phases;
+        let origin = clock.now();
+        Self {
+            device,
+            clock,
+            settings,
+            origin,
+            flagon: false,
+            flagstart: false,
+            rec: Series::default(),
+            mon: Series::default(),
+            timeindex: NOT_SET,
+            auto_charge_idx: 0,
+            auto_drop_idx: 0,
+            auto_charge_enabled: true,
+            auto_dry_enabled: true,
+            auto_fcs_enabled: true,
+            auto_drop_enabled: true,
+            tp_alarm: None,
+            after_tp: false,
+            phases,
+        }
+    }
+
+    /// Current settings.
+    pub fn settings(&self) -> &RecorderSettings {
+        &self.settings
+    }
+
+    /// Replaces the settings. Takes effect from the next sample.
+    pub fn set_settings(&mut self, settings: RecorderSettings) {
+        self.settings = settings;
+    }
+
+    /// True between [`start_monitoring`](Self::start_monitoring) and
+    /// [`stop_monitoring`](Self::stop_monitoring).
+    pub fn is_monitoring(&self) -> bool {
+        self.flagon
+    }
+
+    /// True between [`start_recording`](Self::start_recording) and
+    /// [`stop_recording`](Self::stop_recording).
+    pub fn is_recording(&self) -> bool {
+        self.flagstart
+    }
+
+    /// Starts monitoring: connects the device and clears all data, as Python's `OnMonitor`
+    /// does through `reset`. A no-op while already monitoring.
+    pub fn start_monitoring(&mut self) -> Result<(), DeviceError> {
+        if self.flagon {
+            return Ok(());
+        }
+        self.clear_all();
+        self.device.connect()?;
+        self.flagon = true;
+        self.origin = self.clock.now();
+        Ok(())
+    }
+
+    /// Stops monitoring. If a recording is running it is stopped first, and the returned
+    /// event is the automatic DROP that Python's `OffRecorder` sets after 5 minutes.
+    pub fn stop_monitoring(&mut self) -> Result<Option<RecorderEvent>, DeviceError> {
+        let ev = self.stop_recording();
+        self.flagon = false;
+        self.device.disconnect()?;
+        Ok(ev)
+    }
+
+    /// Starts a new recording (Python `OnRecorder`). Starts monitoring first if needed, and
+    /// discards the previous recording. A no-op while already recording.
+    pub fn start_recording(&mut self) -> Result<(), DeviceError> {
+        if self.flagstart {
+            return Ok(());
+        }
+        if !self.flagon {
+            self.start_monitoring()?;
+        }
+        self.rec = Series::default();
+        self.timeindex = NOT_SET;
+        self.auto_charge_idx = 0;
+        self.auto_drop_idx = 0;
+        self.auto_charge_enabled = true;
+        self.auto_dry_enabled = true;
+        self.auto_fcs_enabled = true;
+        self.auto_drop_enabled = true;
+        self.tp_alarm = None;
+        self.after_tp = false;
+        self.phases = self.settings.phases;
+        self.origin = self.clock.now();
+        self.flagstart = true;
+        Ok(())
+    }
+
+    /// Stops the recording (Python `OffRecorder`). Sets DROP automatically if it is not yet
+    /// set, the CHARGE is set, auto DROP is on and the roast is more than 5 minutes long.
+    pub fn stop_recording(&mut self) -> Option<RecorderEvent> {
+        if !self.flagstart {
+            return None;
+        }
+        let mut ev = None;
+        let n = self.rec.timex.len();
+        if self.timeindex[6] == 0
+            && self.timeindex[0] != -1
+            && self.auto_drop_enabled
+            && self.settings.auto_drop
+            && n > 0
+            && self.rec.timex[n - 1] - self.rec.timex[self.timeindex[0] as usize] > 5.0 * 60.0
+        {
+            ev = self.set_event(RoastEvent::Drop, false);
+        }
+        self.flagstart = false;
+        ev
+    }
+
+    /// Reads the device once and processes the reading. Errors when not monitoring.
+    pub fn tick(&mut self) -> Result<TickOutput, DeviceError> {
+        if !self.flagon {
+            return Err(DeviceError::NotConnected);
+        }
+        let sample = self.device.read()?;
+        let t = sample.time.unwrap_or_else(|| self.seconds_since_origin());
+        Ok(self.push_sample(t, sample.et, sample.bt, &sample.extra))
+    }
+
+    /// Processes one reading supplied by the caller. `t` is the time in seconds on any
+    /// monotonic timeline, and `et`/`bt` are in the unit of [`RecorderSettings::mode`]
+    /// (`None` is a dropout). `extra` holds one [`ChannelPair`] per extra device. The
+    /// readings are in device order, and `swap_et_bt` is applied here.
+    pub fn push_sample(&mut self, t: f64, et: Option<f64>, bt: Option<f64>, extra: &[ChannelPair]) -> TickOutput {
+        let mut et_r = et.unwrap_or(DROPOUT);
+        let mut bt_r = bt.unwrap_or(DROPOUT);
+        if self.settings.swap_et_bt {
+            std::mem::swap(&mut et_r, &mut bt_r);
+        }
+        let recording = self.flagstart;
+        let cfg = FilterCfg::from_settings(&self.settings);
+        let charge = self.timeindex[0];
+        let curve_filter = self.settings.curve_filter.max(1);
+        let interval = self.settings.interval;
+        let ds_et = delta_samples(self.settings.delta_et_span, interval);
+        let ds_bt = delta_samples(self.settings.delta_bt_span, interval);
+        let limits = self.settings.ror_display_limits;
+        let delta_filter_et = self.settings.delta_et_filter;
+        let delta_filter_bt = self.settings.delta_bt_filter;
+
+        if !recording {
+            self.mon.trim(curve_filter);
+        }
+        let s = if recording { &mut self.rec } else { &mut self.mon };
+        if s.timex.is_empty() {
+            // a fresh series fixes the number of extra devices
+            s.extra = (0..extra.len()).map(|_| Extra::default()).collect();
+        }
+
+        let v_et = ingest(&mut s.et, &s.timex, t, et_r, &cfg, false, charge);
+        let v_bt = ingest(&mut s.bt, &s.timex, t, bt_r, &cfg, true, charge);
+        let mut extra_out = Vec::with_capacity(s.extra.len());
+        for (j, e) in s.extra.iter_mut().enumerate() {
+            let pair = extra.get(j).copied().unwrap_or_default();
+            let a = ingest(&mut e.ch1, &e.timex, t, pair.first.unwrap_or(DROPOUT), &cfg, false, charge);
+            let b = ingest(&mut e.ch2, &e.timex, t, pair.second.unwrap_or(DROPOUT), &cfg, false, charge);
+            e.timex.push(t);
+            extra_out.push((opt(a), opt(b)));
+        }
+        s.timex.push(t);
+
+        let plot_et = smooth_and_delta(
+            &mut s.et,
+            &s.timex,
+            v_et,
+            curve_filter,
+            ds_et,
+            delta_filter_et,
+            interval,
+            limits,
+        );
+        let plot_bt = smooth_and_delta(
+            &mut s.bt,
+            &s.timex,
+            v_bt,
+            curve_filter,
+            ds_bt,
+            delta_filter_bt,
+            interval,
+            limits,
+        );
+        let index = s.timex.len() - 1;
+
+        let mut events = Vec::new();
+        if recording {
+            self.auto_detect(&mut events);
+        }
+        let lcd = self.phases_lcd();
+        TickOutput {
+            index,
+            time: t,
+            et: opt(v_et),
+            bt: opt(v_bt),
+            delta_et: plot_et,
+            delta_bt: plot_bt,
+            extra: extra_out,
+            events,
+            lcd,
+        }
+    }
+
+    /// Sets the event if it is not set, otherwise undoes it, as the Python `markX` functions
+    /// do. Returns `None` when nothing happens: not recording, fewer than two readings, or
+    /// a target that is out of range.
+    pub fn mark_event(&mut self, event: RoastEvent) -> Option<RecorderEvent> {
+        self.set_event(event, false)
+    }
+
+    /// Marks CHARGE (or undoes it). See [`mark_event`](Self::mark_event).
+    pub fn mark_charge(&mut self) -> Option<RecorderEvent> {
+        self.mark_event(RoastEvent::Charge)
+    }
+    /// Marks DRY END (or undoes it).
+    pub fn mark_dry_end(&mut self) -> Option<RecorderEvent> {
+        self.mark_event(RoastEvent::DryEnd)
+    }
+    /// Marks FC START (or undoes it).
+    pub fn mark_fc_start(&mut self) -> Option<RecorderEvent> {
+        self.mark_event(RoastEvent::FcStart)
+    }
+    /// Marks FC END (or undoes it).
+    pub fn mark_fc_end(&mut self) -> Option<RecorderEvent> {
+        self.mark_event(RoastEvent::FcEnd)
+    }
+    /// Marks SC START (or undoes it).
+    pub fn mark_sc_start(&mut self) -> Option<RecorderEvent> {
+        self.mark_event(RoastEvent::ScStart)
+    }
+    /// Marks SC END (or undoes it).
+    pub fn mark_sc_end(&mut self) -> Option<RecorderEvent> {
+        self.mark_event(RoastEvent::ScEnd)
+    }
+    /// Marks DROP (or undoes it).
+    pub fn mark_drop(&mut self) -> Option<RecorderEvent> {
+        self.mark_event(RoastEvent::Drop)
+    }
+    /// Marks COOL END (or undoes it).
+    pub fn mark_cool_end(&mut self) -> Option<RecorderEvent> {
+        self.mark_event(RoastEvent::Cool)
+    }
+
+    /// Latest values for a live display.
+    pub fn readout(&self) -> Readout {
+        let s = if self.flagstart { &self.rec } else { &self.mon };
+        let rec_n = self.rec.timex.len();
+        let elapsed = (self.timeindex[0] > -1 && rec_n > 0)
+            .then(|| self.rec.timex[rec_n - 1] - self.rec.timex[self.timeindex[0] as usize]);
+        Readout {
+            time: s.timex.last().copied(),
+            et: s.et.raw.last().copied().and_then(opt),
+            bt: s.bt.raw.last().copied().and_then(opt),
+            delta_et: s.et.delta.last().copied().flatten(),
+            delta_bt: s.bt.delta.last().copied().flatten(),
+            elapsed_since_charge: elapsed,
+            phase: self.phase(),
+            recording: self.flagstart,
+        }
+    }
+
+    /// The current phase.
+    pub fn phase(&self) -> Phase {
+        let ti = self.timeindex;
+        if ti[0] == -1 {
+            Phase::Idle
+        } else if ti[6] > 0 {
+            Phase::Cooling
+        } else if ti[2] > 0 {
+            Phase::Development
+        } else if ti[1] > 0 {
+            Phase::Maillard
+        } else {
+            Phase::Drying
+        }
+    }
+
+    /// Current `timeindex` (CHARGE, DRY, FCs, FCe, SCs, SCe, DROP, COOL).
+    pub fn timeindex(&self) -> [i64; 8] {
+        self.timeindex
+    }
+
+    /// Current `phases` (index 1: DRY target, index 2: FC target).
+    pub fn phases(&self) -> [i64; 4] {
+        self.phases
+    }
+
+    /// Index of the recognized turning point.
+    pub fn tp_index(&self) -> Option<usize> {
+        self.tp_alarm
+    }
+
+    /// Times of the recorded samples.
+    pub fn timex(&self) -> &[f64] {
+        &self.rec.timex
+    }
+
+    /// Recorded ET after the input filters (`-1` for dropouts).
+    pub fn et_readings(&self) -> &[f64] {
+        &self.rec.et.raw
+    }
+
+    /// Recorded BT after the input filters (`-1` for dropouts).
+    pub fn bt_readings(&self) -> &[f64] {
+        &self.rec.bt.raw
+    }
+
+    /// Phase LCD values for the recording (or placeholders when nothing is recorded).
+    pub fn phases_lcd(&self) -> PhasesLcd {
+        let n = self.rec.timex.len();
+        let tp = if self.flagon {
+            self.tp_alarm
+        } else if n > 0 {
+            Some(find_tp_index(&self.timeindex, &self.rec.timex, &self.rec.bt.raw))
+        } else {
+            None
+        };
+        phases_lcd(&LcdInput {
+            timex: &self.rec.timex,
+            bt: &self.rec.bt.raw,
+            timeindex: self.timeindex,
+            tp,
+            tp_alarm: self.tp_alarm,
+            delta_bt: self.rec.bt.delta.last().copied().flatten(),
+            dry_target: self.phases[1] as f64,
+            mode: self.settings.mode,
+            decimals: self.settings.lcd_decimals,
+            lcd_mode: self.settings.phases_lcd_mode,
+            finish_all: self.settings.finish_all_lcd,
+        })
+    }
+
+    /// Builds a profile with the keys an `.alog` holds for the recorded curves:
+    /// `mode`, `timex`, `temp1`, `temp2`, `timeindex`, `phases`, `samplinginterval`, and
+    /// `extratimex`, `extratemp1`, `extratemp2` for the extra devices.
+    pub fn to_profile(&self) -> Profile {
+        fn floats(v: &[f64]) -> Value {
+            Value::List(v.iter().map(|&x| Value::Float(x)).collect())
+        }
+        let mut p = Profile::default();
+        p.set("mode", Value::Str(self.settings.mode.as_char().to_string()));
+        p.set("timex", floats(&self.rec.timex));
+        p.set("temp1", floats(&self.rec.et.raw));
+        p.set("temp2", floats(&self.rec.bt.raw));
+        p.set("timeindex", Value::List(self.timeindex.iter().map(|&x| Value::Int(x)).collect()));
+        p.set("phases", Value::List(self.phases.iter().map(|&x| Value::Int(x)).collect()));
+        p.set("samplinginterval", Value::Float(self.settings.interval));
+        if !self.rec.extra.is_empty() {
+            p.set(
+                "extratimex",
+                Value::List(self.rec.extra.iter().map(|e| floats(&e.timex)).collect()),
+            );
+            p.set(
+                "extratemp1",
+                Value::List(self.rec.extra.iter().map(|e| floats(&e.ch1.raw)).collect()),
+            );
+            p.set(
+                "extratemp2",
+                Value::List(self.rec.extra.iter().map(|e| floats(&e.ch2.raw)).collect()),
+            );
+        }
+        p
+    }
+
+    fn seconds_since_origin(&self) -> f64 {
+        self.clock.now().saturating_sub(self.origin).as_secs_f64()
+    }
+
+    fn clear_all(&mut self) {
+        self.rec = Series::default();
+        self.mon = Series::default();
+        self.timeindex = NOT_SET;
+        self.auto_charge_idx = 0;
+        self.auto_drop_idx = 0;
+        self.auto_charge_enabled = true;
+        self.auto_dry_enabled = true;
+        self.auto_fcs_enabled = true;
+        self.auto_drop_enabled = true;
+        self.tp_alarm = None;
+        self.after_tp = false;
+        self.phases = self.settings.phases;
+        self.flagstart = false;
+    }
+
+    /// Port of the automatic detection in `sample_processing` (recording only). The
+    /// CHARGE/TP `if` chain runs first. DROP, DRY END and FC START are then checked, and
+    /// the CHARGE/DROP/DRY/FCs marks are queued and applied in that order, as the Python
+    /// signals are.
+    fn auto_detect(&mut self, events: &mut Vec<RecorderEvent>) {
+        let l = self.rec.timex.len();
+        if l == 0 {
+            return;
+        }
+        let mode = self.settings.mode;
+        let ti = self.timeindex;
+        let bt_last = self.rec.bt.raw[l - 1];
+        let interval = self.settings.interval;
+        let (charge_threshold, drop_threshold, tp_lo, tp_hi) = match mode {
+            TempMode::C => (77.0, 160.0, 50.0, 150.0),
+            TempMode::F => (170.0, 320.0, 100.0, 300.0),
+        };
+        let mut queued: Vec<Queued> = Vec::new();
+
+        if self.auto_charge_idx == 0
+            && self.settings.auto_charge
+            && self.auto_charge_enabled
+            && ti[0] < 0
+            && l >= 5
+            && bt_last > charge_threshold
+        {
+            let b = bt_break(
+                &self.rec.bt.raw,
+                l - 1,
+                BreakEvent::Charge,
+                mode,
+                self.settings.auto_charge_mode,
+                self.settings.auto_drop_mode,
+                interval,
+            );
+            if b > 0 {
+                self.auto_charge_idx = (l - b) as i64;
+                queued.push(Queued::Charge);
+            }
+        } else if self.tp_alarm.is_none()
+            && ti[0] > -1
+            && (self.rec.timex[l - 1] - self.rec.timex[ti[0] as usize]) > self.settings.tp_max_roast_time
+        {
+            self.tp_alarm = Some(l - 1);
+        } else if self.tp_alarm.is_none()
+            && ti[0] > -1
+            && ti[1] == 0
+            && (ti[0] as usize + 8) < l
+        {
+            self.after_tp = check_tp_alarm_time(&self.rec.timex, &self.rec.bt.raw, ti[0], self.after_tp);
+            if self.after_tp {
+                let tp = find_tp_index(&ti, &self.rec.timex, &self.rec.bt.raw);
+                let v = self.rec.bt.raw[tp];
+                if v > tp_lo && v < tp_hi {
+                    self.tp_alarm = Some(tp);
+                    events.push(RecorderEvent::TurningPoint { index: tp });
+                }
+            }
+        }
+
+        if self.auto_drop_idx == 0
+            && self.settings.auto_drop
+            && self.auto_drop_enabled
+            && ti[0] > -1
+            && ti[6] == 0
+            && l >= 5
+            && bt_last > drop_threshold
+            && (self.rec.timex[l - 1] - self.rec.timex[ti[0] as usize]) > 7.0 * 60.0
+        {
+            let b = bt_break(
+                &self.rec.bt.raw,
+                l - 1,
+                BreakEvent::Drop,
+                mode,
+                self.settings.auto_charge_mode,
+                self.settings.auto_drop_mode,
+                interval,
+            );
+            if b > 0 {
+                self.auto_drop_idx = (l - b) as i64;
+                queued.push(Queued::Drop);
+            }
+        }
+
+        // Python truthiness: a TP index of 0 counts as unset
+        let tp_set = self.tp_alarm.is_some_and(|t| t != 0);
+        if self.settings.auto_dry
+            && self.auto_dry_enabled
+            && tp_set
+            && ti[0] > -1
+            && ti[1] == 0
+            && ti[2] == 0
+            && bt_last >= self.phases[1] as f64
+        {
+            queued.push(Queued::Dry);
+        }
+        if self.settings.auto_fcs
+            && self.auto_fcs_enabled
+            && tp_set
+            && ti[0] > -1
+            && ti[2] == 0
+            && ti[3] == 0
+            && bt_last >= self.phases[2] as f64
+        {
+            queued.push(Queued::Fcs);
+        }
+
+        for q in queued {
+            let event = match q {
+                Queued::Charge => RoastEvent::Charge,
+                Queued::Drop => RoastEvent::Drop,
+                Queued::Dry => RoastEvent::DryEnd,
+                Queued::Fcs => RoastEvent::FcStart,
+            };
+            if let Some(e) = self.set_event_auto(event) {
+                events.push(e);
+            }
+        }
+    }
+
+    fn set_event_auto(&mut self, event: RoastEvent) -> Option<RecorderEvent> {
+        self.set_event(event, true)
+    }
+
+    /// Port of the set/undo branches of `markCharge`..`markCoolEnd`.
+    fn set_event(&mut self, event: RoastEvent, auto: bool) -> Option<RecorderEvent> {
+        let n = self.rec.timex.len();
+        if !self.flagstart || n <= 1 {
+            return None;
+        }
+        let k = event as usize;
+        let is_set = if k == 0 { self.timeindex[0] > -1 } else { self.timeindex[k] > 0 };
+        if is_set {
+            match event {
+                RoastEvent::Charge => {
+                    self.auto_charge_idx = -1;
+                    self.timeindex[0] = -1;
+                }
+                RoastEvent::DryEnd => {
+                    self.auto_dry_enabled = false;
+                    self.timeindex[1] = 0;
+                }
+                RoastEvent::FcStart => {
+                    self.auto_fcs_enabled = false;
+                    self.timeindex[2] = 0;
+                }
+                RoastEvent::Drop => {
+                    self.auto_drop_idx = -1;
+                    self.auto_drop_enabled = false;
+                    self.timeindex[6] = 0;
+                }
+                other => self.timeindex[other as usize] = 0,
+            }
+            return Some(RecorderEvent::Undone { event });
+        }
+
+        let last = (n - 1) as i64;
+        let index: i64 = match event {
+            RoastEvent::Charge => {
+                if self.auto_charge_idx > 0 {
+                    let aci = self.auto_charge_idx;
+                    if n as i64 > aci {
+                        aci
+                    } else if n as i64 > aci - 1 {
+                        aci - 1
+                    } else {
+                        return None;
+                    }
+                } else {
+                    last
+                }
+            }
+            RoastEvent::Drop if self.auto_drop_idx > 0 => {
+                let adi = self.auto_drop_idx;
+                if n as i64 > adi {
+                    adi
+                } else {
+                    return None;
+                }
+            }
+            _ => last,
+        };
+        self.timeindex[k] = index;
+
+        let idx = index as usize;
+        if self.settings.phases_button && is_proper_temp(Some(self.rec.bt.raw[idx])) {
+            match event {
+                RoastEvent::DryEnd => self.phases[1] = round_half_even(self.rec.bt.raw[idx]) as i64,
+                RoastEvent::FcStart => self.phases[2] = round_half_even(self.rec.bt.raw[idx]) as i64,
+                _ => {}
+            }
+        }
+        Some(RecorderEvent::Set { event, index: idx, auto })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use artisan_devices::{ManualClock, Sample};
+
+    /// A device that returns scripted samples. Test-only.
+    struct Scripted {
+        samples: std::vec::IntoIter<Sample>,
+    }
+
+    impl Device for Scripted {
+        fn connect(&mut self) -> Result<(), DeviceError> {
+            Ok(())
+        }
+        fn read(&mut self) -> Result<Sample, DeviceError> {
+            self.samples.next().ok_or(DeviceError::NotConnected)
+        }
+        fn disconnect(&mut self) -> Result<(), DeviceError> {
+            Ok(())
+        }
+    }
+
+    fn settings() -> RecorderSettings {
+        RecorderSettings::new(TempMode::C, 1.0)
+    }
+
+    fn rec_with_clock() -> (Recorder, ManualClock) {
+        let clock = ManualClock::new();
+        let dev = Scripted { samples: Vec::new().into_iter() };
+        let r = Recorder::new(Box::new(dev), Box::new(clock.clone()), settings());
+        (r, clock)
+    }
+
+    #[test]
+    fn push_builds_series_and_derivatives() {
+        let (mut r, _) = rec_with_clock();
+        r.start_recording().unwrap();
+        // BT rises by 0.5 C per second, which is 30 C/min and inside the default limits
+        let mut last = None;
+        for i in 0..30 {
+            let t = i as f64;
+            last = r.push_sample(t, Some(100.0), Some(120.0 + 0.5 * t), &[]).delta_bt;
+        }
+        assert_eq!(r.timex().len(), 30);
+        let d = last.expect("delta inside default limits");
+        assert!((d - 30.0).abs() < 0.5, "{d}");
+    }
+
+    #[test]
+    fn ror_outside_display_limits_is_hidden() {
+        let (mut r, _) = rec_with_clock();
+        r.start_recording().unwrap();
+        // 1 C/s = 60 C/min, above the 45 C/min display limit
+        let mut last = Some(0.0);
+        for i in 0..30 {
+            let t = i as f64;
+            last = r.push_sample(t, Some(100.0), Some(120.0 + t), &[]).delta_bt;
+        }
+        assert_eq!(last, None);
+    }
+
+    #[test]
+    fn dropouts_are_stored_as_minus_one_and_none() {
+        let (mut r, _) = rec_with_clock();
+        r.start_recording().unwrap();
+        let out = r.push_sample(0.0, None, Some(120.0), &[]);
+        assert_eq!(out.et, None);
+        assert_eq!(out.bt, Some(120.0));
+        assert_eq!(r.et_readings(), &[-1.0]);
+    }
+
+    #[test]
+    fn swap_exchanges_channels() {
+        let mut s = settings();
+        s.swap_et_bt = true;
+        let clock = ManualClock::new();
+        let mut r = Recorder::new(Box::new(Scripted { samples: Vec::new().into_iter() }), Box::new(clock), s);
+        r.start_recording().unwrap();
+        let out = r.push_sample(0.0, Some(100.0), Some(200.0), &[]);
+        assert_eq!(out.et, Some(200.0));
+        assert_eq!(out.bt, Some(100.0));
+    }
+
+    #[test]
+    fn extra_channels_are_stored_per_device() {
+        let (mut r, _) = rec_with_clock();
+        r.start_recording().unwrap();
+        let pair = ChannelPair { first: Some(50.0), second: None };
+        let out = r.push_sample(0.0, Some(100.0), Some(120.0), &[pair]);
+        assert_eq!(out.extra, vec![(Some(50.0), None)]);
+    }
+
+    #[test]
+    fn manual_charge_and_undo_toggle() {
+        let (mut r, _) = rec_with_clock();
+        r.start_recording().unwrap();
+        for i in 0..4 {
+            r.push_sample(i as f64, Some(100.0), Some(120.0), &[]);
+        }
+        assert_eq!(
+            r.mark_charge(),
+            Some(RecorderEvent::Set { event: RoastEvent::Charge, index: 3, auto: false })
+        );
+        assert_eq!(r.timeindex()[0], 3);
+        assert_eq!(r.mark_charge(), Some(RecorderEvent::Undone { event: RoastEvent::Charge }));
+        assert_eq!(r.timeindex()[0], -1);
+    }
+
+    #[test]
+    fn marks_need_recording_and_two_readings() {
+        let (mut r, _) = rec_with_clock();
+        assert_eq!(r.mark_charge(), None, "not recording");
+        r.start_recording().unwrap();
+        r.push_sample(0.0, Some(100.0), Some(120.0), &[]);
+        assert_eq!(r.mark_charge(), None, "only one reading");
+    }
+
+    #[test]
+    fn dry_end_sets_phase_target_from_bt() {
+        let (mut r, _) = rec_with_clock();
+        r.start_recording().unwrap();
+        for i in 0..3 {
+            r.push_sample(i as f64, Some(100.0), Some(152.4), &[]);
+        }
+        r.mark_dry_end();
+        assert_eq!(r.phases()[1], 152);
+    }
+
+    #[test]
+    fn drop_undo_disables_auto_drop() {
+        let (mut r, _) = rec_with_clock();
+        r.start_recording().unwrap();
+        for i in 0..3 {
+            r.push_sample(i as f64, Some(100.0), Some(200.0), &[]);
+        }
+        r.mark_drop();
+        assert_eq!(r.mark_drop(), Some(RecorderEvent::Undone { event: RoastEvent::Drop }));
+        assert!(!r.auto_drop_enabled);
+    }
+
+    #[test]
+    fn stop_recording_no_drop_within_five_minutes() {
+        let (mut r, _) = rec_with_clock();
+        r.start_recording().unwrap();
+        r.push_sample(0.0, Some(100.0), Some(120.0), &[]);
+        r.push_sample(1.0, Some(100.0), Some(120.0), &[]);
+        r.mark_charge();
+        // only 1 s since CHARGE: no automatic DROP
+        assert_eq!(r.stop_recording(), None);
+        assert!(!r.is_recording());
+    }
+
+    #[test]
+    fn stop_recording_drop_after_five_minutes() {
+        let (mut r, _) = rec_with_clock();
+        r.start_recording().unwrap();
+        r.push_sample(0.0, Some(100.0), Some(120.0), &[]);
+        r.push_sample(1.0, Some(100.0), Some(120.0), &[]);
+        r.mark_charge();
+        r.push_sample(400.0, Some(100.0), Some(200.0), &[]);
+        let ev = r.stop_recording();
+        assert!(matches!(ev, Some(RecorderEvent::Set { event: RoastEvent::Drop, auto: false, .. })));
+    }
+
+    #[test]
+    fn push_outside_recording_goes_to_monitor_buffer() {
+        let (mut r, _) = rec_with_clock();
+        r.start_monitoring().unwrap();
+        for i in 0..10 {
+            r.push_sample(i as f64, Some(100.0), Some(120.0), &[]);
+        }
+        assert!(r.timex().is_empty(), "monitoring does not touch the recording");
+        assert_eq!(r.readout().time, Some(9.0));
+        assert!(!r.readout().recording);
+    }
+
+    #[test]
+    fn tick_requires_monitoring() {
+        let (mut r, _) = rec_with_clock();
+        assert!(matches!(r.tick(), Err(DeviceError::NotConnected)));
+    }
+
+    #[test]
+    fn start_recording_discards_previous_recording() {
+        let (mut r, _) = rec_with_clock();
+        r.start_recording().unwrap();
+        r.push_sample(0.0, Some(100.0), Some(120.0), &[]);
+        r.stop_recording();
+        r.start_recording().unwrap();
+        assert!(r.timex().is_empty());
+    }
+
+    #[test]
+    fn readout_reports_phase_and_elapsed() {
+        let (mut r, _) = rec_with_clock();
+        assert_eq!(r.readout().phase, Phase::Idle);
+        r.start_recording().unwrap();
+        for i in 0..3 {
+            r.push_sample(i as f64, Some(100.0), Some(120.0), &[]);
+        }
+        r.mark_charge();
+        let ro = r.readout();
+        assert_eq!(ro.phase, Phase::Drying);
+        assert_eq!(ro.elapsed_since_charge, Some(0.0));
+        r.push_sample(3.0, Some(100.0), Some(121.0), &[]);
+        assert_eq!(r.readout().elapsed_since_charge, Some(1.0));
+    }
+
+    #[test]
+    fn to_profile_carries_timeindex_and_curves() {
+        let (mut r, _) = rec_with_clock();
+        r.start_recording().unwrap();
+        for i in 0..3 {
+            r.push_sample(i as f64, Some(100.0), Some(120.0 + i as f64), &[]);
+        }
+        r.mark_charge();
+        let p = r.to_profile();
+        assert_eq!(p.mode(), 'C');
+        assert_eq!(p.timex(), vec![0.0, 1.0, 2.0]);
+        assert_eq!(p.temp2(), vec![120.0, 121.0, 122.0]);
+        assert_eq!(p.timeindex()[0], 2);
+        let round_trip = Profile::from_alog_str(&p.to_alog_string()).unwrap();
+        assert_eq!(round_trip.timex(), p.timex());
+    }
+}

@@ -7,6 +7,12 @@
 //! - The import computes `roastepoch` treating the recorded local time as UTC,
 //!   which is what `roasttzoffset = 0` (also written by the Python importer) says.
 //! - Rows with unparsable values are skipped whole. Python could leave a partial row behind.
+//! - Columns are read by position. Python keys each row by column name, so a
+//!   repeated name (two extra devices both named `Extra 1`, or an extra channel
+//!   named `ET`) overwrote the earlier column's readings.
+
+/// Index of the first extra-device column (after Time1, Time2, ET, BT, Event).
+const EXTRA_START: usize = 5;
 
 use crate::analysis::{AucParams, Roast};
 use crate::computed::{default_auc_base, AucBegin};
@@ -18,7 +24,6 @@ use artisan_pyliteral::{float_repr, Value};
 use chrono::{Datelike, NaiveDate, NaiveTime, Timelike};
 use indexmap::IndexMap;
 use std::borrow::Cow;
-use std::collections::HashMap;
 
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -146,7 +151,7 @@ impl Profile {
             .ok_or_else(|| format_err("CSV file has no column header row"))?
             .split('\t')
             .collect();
-        let extra_fields: &[&str] = if fields.len() > 5 { &fields[5..] } else { &[] };
+        let extra_fields: &[&str] = fields.get(EXTRA_START..).unwrap_or(&[]);
         let n_dev = 10.min(extra_fields.len() / 2);
         let mut extraname1 = vec![String::new(); n_dev];
         let mut extraname2 = vec![String::new(); n_dev];
@@ -167,18 +172,19 @@ impl Profile {
         let mut extratimex = vec![Vec::new(); n_dev];
         let mut extratemp1 = vec![Vec::new(); n_dev];
         let mut extratemp2 = vec![Vec::new(); n_dev];
+        // The standard columns are the first five; look them up there only, so a
+        // later extra channel with the same name cannot replace them.
+        let lead = &fields[..fields.len().min(EXTRA_START)];
+        let pos = |name: &str, default: usize| lead.iter().position(|f| *f == name).unwrap_or(default);
+        let (col_time1, col_et, col_bt) = (pos("Time1", 0), pos("ET", 2), pos("BT", 3));
         let mut last_time: Option<f64> = None;
         for line in lines.iter().skip(2) {
             let row: Vec<&str> = line.split('\t').collect();
             if row.len() != fields.len() {
                 continue;
             }
-            let item: HashMap<&str, &str> = fields
-                .iter()
-                .copied()
-                .zip(row.iter().map(|v| v.trim()))
-                .collect();
-            let Some(secs) = item.get("Time1").and_then(|s| stringtoseconds(s)) else {
+            let cell = |i: usize| row.get(i).map(|v| v.trim());
+            let Some(secs) = cell(col_time1).and_then(stringtoseconds) else {
                 continue;
             };
             let timez = secs as f64;
@@ -188,13 +194,14 @@ impl Profile {
             };
             let mut values: Option<(f64, f64, Vec<f64>)> = None;
             if add {
-                let parse = |k: &str| item.get(k).and_then(|s| s.parse::<f64>().ok());
-                let (Some(et), Some(bt)) = (parse("ET"), parse("BT")) else {
+                let parse = |i: usize| cell(i).and_then(|s| s.parse::<f64>().ok());
+                let (Some(et), Some(bt)) = (parse(col_et), parse(col_bt)) else {
                     continue;
                 };
-                let Some(extra) = extra_fields
-                    .iter()
-                    .map(|ef| item.get(ef).and_then(|s| s.parse::<f64>().ok()))
+                // Extra columns are read by position: their names repeat
+                // (e.g. an extra device named "ET") and must not shadow each other.
+                let Some(extra) = (0..extra_fields.len())
+                    .map(|j| parse(EXTRA_START + j))
                     .collect::<Option<Vec<f64>>>()
                 else {
                     continue;

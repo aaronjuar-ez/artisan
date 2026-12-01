@@ -351,9 +351,14 @@ fn write_repr(v: &Value, out: &mut String) {
 
 // ---------------------------------------------------------------- parser
 
+/// Maximum nesting of containers and unary signs. Real profiles nest about 4
+/// deep; the limit turns hostile input into an error instead of a stack overflow
+/// (Python's `literal_eval` raises `RecursionError` in the same situation).
+pub const MAX_DEPTH: usize = 200;
+
 /// Parses a Python literal, as `ast.literal_eval` would.
 pub fn parse(src: &str) -> Result<Value, ParseError> {
-    let mut p = Parser { s: src.as_bytes(), src, i: 0 };
+    let mut p = Parser { s: src.as_bytes(), src, i: 0, depth: 0 };
     p.skip_ws();
     let v = p.expr()?;
     p.skip_ws();
@@ -367,6 +372,7 @@ struct Parser<'a> {
     s: &'a [u8],
     src: &'a str,
     i: usize,
+    depth: usize,
 }
 
 impl<'a> Parser<'a> {
@@ -445,6 +451,16 @@ impl<'a> Parser<'a> {
     }
 
     fn atom(&mut self) -> Result<Value, ParseError> {
+        if self.depth >= MAX_DEPTH {
+            return Err(self.err("nesting too deep"));
+        }
+        self.depth += 1;
+        let result = self.atom_inner();
+        self.depth -= 1;
+        result
+    }
+
+    fn atom_inner(&mut self) -> Result<Value, ParseError> {
         self.skip_ws();
         let c = self.peek().ok_or_else(|| self.err("unexpected end of input"))?;
         match c {
@@ -789,6 +805,17 @@ mod tests {
         assert_eq!(v.get("d"), Some(&Value::Bytes(vec![0])));
         assert!(parse("[1, 2").is_err());
         assert!(parse("__import__('os')").is_err());
+    }
+
+    #[test]
+    fn deep_nesting_is_an_error_not_a_crash() {
+        for open in ["[", "(", "{1:", "-"] {
+            let src = open.repeat(100_000);
+            let err = parse(&src).unwrap_err();
+            assert!(err.msg.contains("too deep"), "{open}: {err}");
+        }
+        let ok = format!("{}1{}", "[".repeat(MAX_DEPTH - 1), "]".repeat(MAX_DEPTH - 1));
+        assert!(parse(&ok).is_ok());
     }
 
     #[test]
