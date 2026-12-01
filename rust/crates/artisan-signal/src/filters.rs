@@ -440,7 +440,10 @@ mod tests {
         for x in [3.0, 1.0, 4.0, 2.0] {
             m.process(x);
         }
-        assert_eq!(m.window.as_ref().map(|w| w.sorted.clone()), Some(vec![1.0, 2.0, 4.0]));
+        assert_eq!(
+            m.window.as_ref().map(|w| w.sorted.clone()),
+            Some(vec![1.0, 2.0, 4.0])
+        );
     }
 
     #[test]

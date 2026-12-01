@@ -87,9 +87,16 @@ impl Default for DeltaParams<'_> {
 
 /// Savitzky-Golay RoR on the linearised time axis. `None` when the Python code would raise.
 ///
-/// The Python code raises (and falls back to [`array_ror`]) when the window is shorter
-/// than 3 samples or when the re-sampled temperatures contain NaN or infinity.
-fn savgol_ror(timex: &[f64], ntemp: &[f64], dss: usize, timex_lin: Option<&[f64]>) -> Option<Vec<f64>> {
+/// The Python code raises, and falls back to [`array_ror`], when the window is shorter
+/// than 3 samples or when a NaN or infinity lies in the first or last `dss` re-sampled
+/// values. SciPy fits its edge polynomials there and rejects non-finite input. A non-finite
+/// value in the interior does not raise. It spreads NaN through the convolution instead.
+fn savgol_ror(
+    timex: &[f64],
+    ntemp: &[f64],
+    dss: usize,
+    timex_lin: Option<&[f64]>,
+) -> Option<Vec<f64>> {
     if dss < 3 {
         return None;
     }
@@ -99,12 +106,25 @@ fn savgol_ror(timex: &[f64], ntemp: &[f64], dss: usize, timex_lin: Option<&[f64]
         _ => linspace(timex[0], timex[lt - 1], lt),
     };
     let ntemp_lin = interp(&lin, timex, ntemp);
-    let dist = (lin[lin.len() - 1] - lin[0]) / (lin.len() - 1) as f64;
-    if ntemp_lin.iter().any(|v| !v.is_finite()) {
+    if ntemp_lin.len() < dss {
         return None;
     }
+    let n = ntemp_lin.len();
+    let edges_finite = ntemp_lin[..dss]
+        .iter()
+        .chain(&ntemp_lin[n - dss..])
+        .all(|v| v.is_finite());
+    if !edges_finite {
+        return None;
+    }
+    let dist = (lin[lin.len() - 1] - lin[0]) / (lin.len() - 1) as f64;
     let slope = savgol_slope(&ntemp_lin, dss, dss as f64);
-    Some(slope.into_iter().map(|z| z * (60.0 / dist) * dss as f64).collect())
+    Some(
+        slope
+            .into_iter()
+            .map(|z| z * (60.0 / dist) * dss as f64)
+            .collect(),
+    )
 }
 
 /// Computes smoothed RoR values for a temperature series, as Python's `computeDeltas`.
@@ -135,13 +155,18 @@ pub fn compute_deltas(
     let lt = timex.len();
     let ntemp: Vec<f64> = temp.iter().map(|x| x.unwrap_or(0.0)).collect();
 
-    let poly_series = || -> Vec<f64> { (0..ntemp.len()).map(|i| poly_ror(timex, &ntemp, ds, i)).collect() };
+    let poly_series = || -> Vec<f64> {
+        (0..ntemp.len())
+            .map(|i| poly_ror(timex, &ntemp, ds, i))
+            .collect()
+    };
 
     // 1. raw RoR
     let mut z1: Vec<f64> = if params.optimal_smoothing && params.polyfit_ror {
         let dss = if ds % 2 == 0 { ds + 1 } else { ds };
         if ntemp.len() > dss {
-            savgol_ror(timex, &ntemp, dss, params.timex_lin).unwrap_or_else(|| array_ror(timex, &ntemp, ds))
+            savgol_ror(timex, &ntemp, dss, params.timex_lin)
+                .unwrap_or_else(|| array_ror(timex, &ntemp, ds))
         } else {
             poly_series()
         }
@@ -163,7 +188,11 @@ pub fn compute_deltas(
     // 3. optional user expression
     if let Some(f) = eval_math_expression {
         if z1.len() == timex.len() {
-            z1 = z1.iter().enumerate().map(|(i, &d)| f(timex[i], d)).collect();
+            z1 = z1
+                .iter()
+                .enumerate()
+                .map(|(i, &d)| f(timex[i], d))
+                .collect();
         }
     }
 
@@ -266,12 +295,16 @@ mod tests {
             ror_limits: Some((0.0, 100.0)),
             ..DeltaParams::default()
         };
-        assert!(compute_deltas(&timex, &temp, &wide, None).iter().all(Option::is_some));
+        assert!(compute_deltas(&timex, &temp, &wide, None)
+            .iter()
+            .all(Option::is_some));
         let narrow = DeltaParams {
             ror_limits: Some((20.0, 60.0)),
             ..DeltaParams::default()
         };
-        assert!(compute_deltas(&timex, &temp, &narrow, None).iter().all(Option::is_none));
+        assert!(compute_deltas(&timex, &temp, &narrow, None)
+            .iter()
+            .all(Option::is_none));
     }
 
     #[test]

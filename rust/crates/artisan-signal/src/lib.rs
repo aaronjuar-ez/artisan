@@ -4,7 +4,7 @@
 //! smoothing and rate-of-rise (RoR) helpers in `artisanlib/util.py`:
 //!
 //! * [`filters`]: sample-by-sample filters behind the [`LiveFilter`] trait.
-//! * [`smooth`]: window smoothing, median filtering and the dropout-aware
+//! * [`mod@smooth`]: window smoothing, median filtering and the dropout-aware
 //!   list smoother.
 //! * [`ror`]: RoR (delta) computation, including the Savitzky-Golay path.
 //!

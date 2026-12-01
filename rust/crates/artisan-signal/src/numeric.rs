@@ -20,7 +20,10 @@ pub(crate) fn linspace(start: f64, stop: f64, num: usize) -> Vec<f64> {
 ///
 /// Values outside `xp` take the nearest end value. NaN in `x` or `fp` propagates.
 pub(crate) fn interp(x: &[f64], xp: &[f64], fp: &[f64]) -> Vec<f64> {
-    assert!(!xp.is_empty() && xp.len() == fp.len(), "interp: invalid sample points");
+    assert!(
+        !xp.is_empty() && xp.len() == fp.len(),
+        "interp: invalid sample points"
+    );
     let last = xp.len() - 1;
     x.iter()
         .map(|&xv| {
@@ -132,7 +135,10 @@ fn ls_slope_index(ys: &[f64]) -> f64 {
 /// `window` samples, which is constant for a linear fit. Requires an odd `window`
 /// with `3 <= window <= x.len()` and finite `x`.
 pub(crate) fn savgol_slope(x: &[f64], window: usize, delta: f64) -> Vec<f64> {
-    assert!(window % 2 == 1 && window >= 3 && window <= x.len(), "savgol_slope: bad window");
+    assert!(
+        window % 2 == 1 && window >= 3 && window <= x.len(),
+        "savgol_slope: bad window"
+    );
     let n = x.len();
     let h = window / 2;
     let hf = h as f64;

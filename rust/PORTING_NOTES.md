@@ -38,3 +38,17 @@ Verified against 17,320 generated Python reference cases. Known differences:
   neutral value (`"00:00"`, `0`, `None`) instead.
 - `timearray2index` returns `Option<usize>` instead of -1.
 - `natsort` uses ASCII digits and `to_lowercase` rather than `casefold`.
+
+## Signal (artisan-signal)
+
+Checked against 107 numpy/scipy reference cases at 1e-9 relative tolerance
+(`tests/fixtures/reference.json`). Known differences:
+
+- `smooth_list` drops the `fromIndex`/`toIndex` range. No caller uses it, and
+  in Python any `fromIndex > 0` raises.
+- `smooth_slice`, optimal path (mirrored Python quirk): smoothing uses the
+  un-median-filtered input, so `filter_dropouts` only matters when
+  `window_len <= 2`.
+- Decay smoothing with zero total weight returns NaN. Python raises
+  ZeroDivisionError.
+- The symbolic delta closure cannot fail. The caller must make it total.

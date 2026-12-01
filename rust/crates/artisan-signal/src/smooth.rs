@@ -187,7 +187,11 @@ impl Default for SmoothParams<'_> {
 ///
 /// Panics if `a` and `b` differ in length.
 pub fn smooth_slice(a: &[f64], b: &[f64], params: &SmoothParams<'_>) -> Vec<f64> {
-    assert_eq!(a.len(), b.len(), "smooth_slice: time and value lengths differ");
+    assert_eq!(
+        a.len(),
+        b.len(),
+        "smooth_slice: time and value lengths differ"
+    );
     if a.is_empty() {
         return Vec::new();
     }
@@ -221,7 +225,10 @@ pub fn smooth_slice(a: &[f64], b: &[f64], params: &SmoothParams<'_>) -> Vec<f64>
     if params.window_len > 2 {
         if params.decay_smoothing {
             let (wl, weights): (usize, Vec<f64>) = match params.decay_weights {
-                None => (params.window_len, (1..=params.window_len).map(|v| v as f64).collect()),
+                None => (
+                    params.window_len,
+                    (1..=params.window_len).map(|v| v as f64).collect(),
+                ),
                 Some(w) => (w.len(), w.to_vec()),
             };
             if weights.iter().sum::<f64>() == 0.0 {
@@ -267,20 +274,21 @@ pub fn smooth_list(
     replace_error_values: bool,
 ) -> Vec<f64> {
     let n = aa.len();
-    let mut bb: Vec<f64> = if n > 1 && n == b.len() && (params.filter_dropouts || params.window_len > 2) {
-        let mut out = Vec::with_capacity(n);
-        let runs: Vec<(Range<usize>, bool)> = runs_by_mask(b, |v| v == -1.0);
-        for (range, masked) in runs {
-            if masked {
-                out.extend(std::iter::repeat(f64::NAN).take(range.len()));
-            } else {
-                out.extend(smooth_slice(&aa[range.clone()], &b[range], params));
+    let mut bb: Vec<f64> =
+        if n > 1 && n == b.len() && (params.filter_dropouts || params.window_len > 2) {
+            let mut out = Vec::with_capacity(n);
+            let runs: Vec<(Range<usize>, bool)> = runs_by_mask(b, |v| v == -1.0);
+            for (range, masked) in runs {
+                if masked {
+                    out.extend(std::iter::repeat(f64::NAN).take(range.len()));
+                } else {
+                    out.extend(smooth_slice(&aa[range.clone()], &b[range], params));
+                }
             }
-        }
-        out
-    } else {
-        b.to_vec()
-    };
+            out
+        } else {
+            b.to_vec()
+        };
     for v in &mut bb {
         if replace_error_values {
             if *v == -1.0 {
@@ -307,9 +315,15 @@ mod tests {
     #[test]
     fn windows_match_numpy_definitions() {
         // numpy.hanning(5) = [0, .5, 1, .5, 0]
-        close(&window_weights(Window::Hanning, 5), &[0.0, 0.5, 1.0, 0.5, 0.0]);
+        close(
+            &window_weights(Window::Hanning, 5),
+            &[0.0, 0.5, 1.0, 0.5, 0.0],
+        );
         // numpy.bartlett(5) = [0, .5, 1, .5, 0]
-        close(&window_weights(Window::Bartlett, 5), &[0.0, 0.5, 1.0, 0.5, 0.0]);
+        close(
+            &window_weights(Window::Bartlett, 5),
+            &[0.0, 0.5, 1.0, 0.5, 0.0],
+        );
         // numpy.hamming(3) = [0.08, 1, 0.08]
         close(&window_weights(Window::Hamming, 3), &[0.08, 1.0, 0.08]);
         // numpy.blackman(3) = [-1.4e-17, 1, -1.4e-17]
@@ -365,7 +379,10 @@ mod tests {
     fn smooth_list_marks_dropouts_as_nan_by_default() {
         let aa = [0.0, 1.0, 2.0, 3.0];
         let b = [1.0, -1.0, 1.0, 1.0];
-        let params = SmoothParams { window_len: 3, ..SmoothParams::default() };
+        let params = SmoothParams {
+            window_len: 3,
+            ..SmoothParams::default()
+        };
         let out = smooth_list(&aa, &b, &params, true);
         assert!(out[1].is_nan());
         assert!(!out[0].is_nan() && !out[2].is_nan());
@@ -375,7 +392,10 @@ mod tests {
     fn smooth_list_without_replacement_maps_nan_to_minus_one() {
         let aa = [0.0, 1.0, 2.0];
         let b = [1.0, -1.0, f64::NAN];
-        let params = SmoothParams { window_len: 2, ..SmoothParams::default() };
+        let params = SmoothParams {
+            window_len: 2,
+            ..SmoothParams::default()
+        };
         let out = smooth_list(&aa, &b, &params, false);
         assert_eq!(out[1], -1.0);
         assert_eq!(out[2], -1.0);
