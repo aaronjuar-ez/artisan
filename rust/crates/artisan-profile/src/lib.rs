@@ -4,6 +4,15 @@
 //! unknown or newer fields survive a load/save round trip. Typed accessors cover
 //! the fields the application works with.
 
+mod analysis;
+mod artisan_csv;
+mod computed;
+mod phases;
+mod util;
+
+pub use computed::{AucBegin, ComputedInfo, ComputedOptions};
+pub use phases::RoastPhases;
+
 use artisan_pyliteral::Value;
 use indexmap::IndexMap;
 use std::path::Path;

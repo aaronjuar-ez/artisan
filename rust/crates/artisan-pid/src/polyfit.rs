@@ -5,8 +5,6 @@
 //! truncated-SVD solution, and so returns the minimum-norm least-squares answer
 //! when the schedule points are degenerate (for example two equal x values).
 
-use std::f64::EPSILON;
-
 /// Fits a polynomial of degree `deg` through `(xs, ys)`.
 ///
 /// Returns the coefficients highest power first, matching numpy. Returns `None`
@@ -63,7 +61,7 @@ pub(crate) fn polyfit(xs: &[f64], ys: &[f64], deg: usize) -> Option<Vec<f64>> {
                     beta += row[q] * row[q];
                     gamma += row[p] * row[q];
                 }
-                if gamma == 0.0 || gamma.abs() <= EPSILON * (alpha * beta).sqrt() {
+                if gamma == 0.0 || gamma.abs() <= f64::EPSILON * (alpha * beta).sqrt() {
                     continue;
                 }
                 rotated = true;
@@ -94,7 +92,7 @@ pub(crate) fn polyfit(xs: &[f64], ys: &[f64], deg: usize) -> Option<Vec<f64>> {
         .collect();
     let largest = singular.iter().copied().fold(0.0, f64::max);
     // Same truncation as numpy: rcond = len(x) * eps relative to the largest value.
-    let cutoff = (m as f64) * EPSILON * largest;
+    let cutoff = (m as f64) * f64::EPSILON * largest;
 
     // Minimum-norm solution: sum_j V_j (U_j . y) / s_j, with U_j = column_j / s_j.
     let mut coef = vec![0.0; n];

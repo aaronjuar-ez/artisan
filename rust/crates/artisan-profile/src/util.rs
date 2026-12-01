@@ -107,7 +107,9 @@ pub(crate) fn weight_unit_index(unit: &str) -> Option<usize> {
 
 /// `util.volume_units`: index of a volume unit name.
 pub(crate) fn volume_unit_index(unit: &str) -> Option<usize> {
-    ["l", "gal", "qt", "pt", "cup", "ml"].iter().position(|u| *u == unit)
+    ["l", "gal", "qt", "pt", "cup", "ml"]
+        .iter()
+        .position(|u| *u == unit)
 }
 
 /// `util.convertWeight(v, i, 0)`: converts to grams.
@@ -150,5 +152,45 @@ pub(crate) fn volume_increase(green: f64, roasted: f64) -> f64 {
         0.0
     } else {
         100.0 * ((roasted - green) / green)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stringtoseconds_matches_python() {
+        assert_eq!(stringtoseconds("13:54"), Some(834));
+        assert_eq!(stringtoseconds("-00:05"), Some(-5));
+        assert_eq!(stringtoseconds("1h02"), Some(3720));
+        assert_eq!(stringtoseconds(""), None);
+        assert_eq!(stringtoseconds("ab:cd"), None);
+    }
+
+    #[test]
+    fn timearray2index_matches_python() {
+        let t = [0.0, 1.0, 2.0];
+        assert_eq!(timearray2index(&t, 1.4), 1);
+        assert_eq!(timearray2index(&t, 1.6), 2);
+        assert_eq!(timearray2index(&t, 9.0), 2);
+        assert_eq!(timearray2index(&t, -1.0), -1);
+    }
+
+    #[test]
+    fn rounding_is_half_even_like_python() {
+        assert_eq!(float2float(0.25, 1), 0.2);
+        assert_eq!(float2float(0.35, 1), 0.3);
+        assert_eq!(float2float(14.05, 1), 14.1);
+        assert_eq!(round_even(2.5), 2.0);
+        assert_eq!(round_even(3.5), 4.0);
+    }
+
+    #[test]
+    fn eventtime_string_matches_python_format() {
+        assert_eq!(eventtime2string(0.0), "");
+        assert_eq!(eventtime2string(834.0), "13:54");
+        // Python: divmod(179.9999, 60) gives (2.0, 59.9999), formatted '%02.0f' as "60".
+        assert_eq!(eventtime2string(179.9999), "02:60");
     }
 }

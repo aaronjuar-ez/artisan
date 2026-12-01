@@ -159,7 +159,7 @@ impl RampSoakRunner {
         let mut segment_end_time = 0.0_f64; // end time of the current segment
         let mut prev_segment_end_time = 0.0_f64; // end time of the previous segment
         let mut segment_start_sv = 0.0_f64; // target setpoint of the current segment
-        // target setpoint of the previous segment; the source reading at start for the first one
+                                            // target setpoint of the previous segment; the source reading at start for the first one
         let mut prev_segment_start_sv = self.source_reading_on;
 
         for (i, segment) in self.profile.segments.iter().enumerate() {
@@ -187,8 +187,9 @@ impl RampSoakRunner {
                     };
                 }
             }
-            prev_segment_end_time = segment_end_time;
-            prev_segment_start_sv = segment_start_sv;
+            // The original also copies the segment end and start here. Nothing reads
+            // those values before the soak branch below overwrites or re-derives them,
+            // so the copy is omitted.
 
             // soak
             if segment.soak != 0 {
@@ -299,6 +300,10 @@ impl SvSmoother {
         sv
     }
 }
+
+#[cfg(test)]
+#[path = "ramp_soak/golden.rs"]
+mod golden;
 
 #[cfg(test)]
 mod tests;

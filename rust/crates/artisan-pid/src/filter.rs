@@ -9,6 +9,10 @@
 
 use crate::num::{py_max, py_min};
 
+#[cfg(test)]
+#[path = "filter/golden.rs"]
+mod golden;
+
 /// One second-order section `b0 + b1 z^-1 + b2 z^-2` over `1 + a1 z^-1 + a2 z^-2`.
 ///
 /// The leading denominator coefficient is always 1 and is not stored.
@@ -95,4 +99,69 @@ pub fn output_filter(sampling_rate: f64) -> LiveSosFilter {
 /// Derivative smoothing filter of the PID (cutoff 0.1 Hz at the given sampling rate).
 pub fn derivative_filter(sampling_rate: f64) -> LiveSosFilter {
     lowpass_first_order(sampling_rate, 0.1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn close(actual: f64, expected: f64) -> bool {
+        if actual.is_nan() || expected.is_nan() {
+            return actual.is_nan() && expected.is_nan();
+        }
+        actual == expected || (actual - expected).abs() <= 1e-9 * expected.abs().max(1.0)
+    }
+
+    #[test]
+    fn matches_python_reference_traces() {
+        for (sampling_rate, is_output, xs, ys) in golden::FILTER_CASES {
+            let mut f = if *is_output {
+                output_filter(*sampling_rate)
+            } else {
+                derivative_filter(*sampling_rate)
+            };
+            for (k, (x, y)) in xs.iter().zip(ys.iter()).enumerate() {
+                let actual = f.process(*x);
+                assert!(
+                    close(actual, *y),
+                    "sr {sampling_rate} output {is_output} sample {k}: got {actual}, expected {y}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn first_output_sample_matches_python_value() {
+        // PID.outputFilter(1) on 10.0 gives 6.62459 in the original test suite
+        let mut f = output_filter(1.0);
+        assert!((f.process(10.0) - 6.62459).abs() < 1e-3);
+    }
+
+    #[test]
+    fn nan_sample_passes_through_without_changing_state() {
+        let mut with_nan = output_filter(1.0);
+        let mut without = output_filter(1.0);
+        with_nan.process(10.0);
+        without.process(10.0);
+        assert!(with_nan.process(f64::NAN).is_nan());
+        assert_eq!(with_nan.process(20.0), without.process(20.0));
+    }
+
+    #[test]
+    fn constant_input_converges_to_input() {
+        // unit DC gain
+        let mut f = output_filter(1.0);
+        let mut y = 0.0;
+        for _ in 0..500 {
+            y = f.process(5.0);
+        }
+        assert!((y - 5.0).abs() < 1e-9, "{y}");
+    }
+
+    #[test]
+    fn cutoff_is_clamped_below_nyquist() {
+        // a cutoff above fs/2 must not produce a non-finite filter
+        let mut f = lowpass_first_order(1.0, 10.0);
+        assert!(f.process(1.0).is_finite());
+    }
 }

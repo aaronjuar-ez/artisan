@@ -170,7 +170,11 @@ impl PID {
     /// cannot be designed for a non-positive rate.
     pub fn new(p: f64, i: f64, d: f64, beta: f64, gamma: f64, sampling_rate: f64) -> Self {
         assert!(sampling_rate > 0.0, "sampling_rate must be positive");
-        let base = Gains { kp: p, ki: i, kd: d };
+        let base = Gains {
+            kp: p,
+            ki: i,
+            kd: d,
+        };
         Self {
             sampling_rate,
             out_min: 0.0,
@@ -489,7 +493,11 @@ impl PID {
         let Some(coefficients) = coefficients else {
             return y[0];
         };
-        let x = if self.schedule.on_setpoint { self.target } else { pv };
+        let x = if self.schedule.on_setpoint {
+            self.target
+        } else {
+            pv
+        };
         // Horner evaluation, highest power first, as numpy.poly1d does.
         let mapped = coefficients.iter().fold(0.0, |acc, &c| acc * x + c);
         let (max_param, min_param) = if self.schedule.quadratic {
@@ -513,9 +521,9 @@ impl PID {
     /// `kp * (1 - beta) * target` because a negative proportional term (`beta < 0`)
     /// must be compensated by the integral.
     pub fn apply_integral_limits(&self, pv: f64, iterm: f64) -> f64 {
-        let (mut integral_min, mut integral_max) =
+        let (integral_min, integral_max) =
             integral_limits(self.out_min, self.out_max, self.integral_limit_factor);
-        integral_max += self.kp_at(pv) * (1.0 - self.beta) * self.target;
+        let integral_max = integral_max + self.kp_at(pv) * (1.0 - self.beta) * self.target;
         py_max(integral_min, py_min(integral_max, iterm))
     }
 
@@ -547,7 +555,12 @@ impl PID {
     }
 
     /// Reduces the integral by the clamped excess (back-calculation anti-windup).
-    fn back_calculate_integral(&mut self, pv: f64, output_before_clamp: f64, output_after_clamp: f64) {
+    fn back_calculate_integral(
+        &mut self,
+        pv: f64,
+        output_before_clamp: f64,
+        output_after_clamp: f64,
+    ) {
         if !self.integral_windup_prevention {
             return;
         }

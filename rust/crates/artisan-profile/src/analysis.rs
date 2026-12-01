@@ -94,7 +94,11 @@ impl Roast<'_> {
     pub(crate) fn calc_statistics(&self, tp: i64) -> (i64, [f64; 5]) {
         let zero = [0.0; 5];
         let n = self.len();
-        let dry_end = if self.ti[1] != 0 { self.ti[1] } else { self.find_dry_end(tp) };
+        let dry_end = if self.ti[1] != 0 {
+            self.ti[1]
+        } else {
+            self.find_dry_end(tp)
+        };
         let Some(dry_end_time) = at(self.timex, dry_end) else {
             return (dry_end, zero);
         };
@@ -123,7 +127,13 @@ impl Roast<'_> {
         };
         (
             dry_end,
-            [total, dry_end_time - start_time, t2 - dry_end_time, t6 - t2, cool],
+            [
+                total,
+                dry_end_time - start_time,
+                t2 - dry_end_time,
+                t6 - t2,
+                cool,
+            ],
         )
     }
 
@@ -135,7 +145,11 @@ impl Roast<'_> {
         let mut rc = [0.0_f64; 3];
         let mut dt = [-1.0_f64; 3];
         let n = self.len();
-        let dry_bt = if -1 < dry_end { at(temp, dry_end) } else { None };
+        let dry_bt = if -1 < dry_end {
+            at(temp, dry_end)
+        } else {
+            None
+        };
         let (lp, divisor) = match dry_bt {
             Some(_) if self.greens_temp > 0.0 => {
                 let a = at(self.timex, dry_end)?;
@@ -160,7 +174,9 @@ impl Roast<'_> {
                 rc[1] = ((f2 - b) / mid_s) * 60.0;
                 dt[1] = f2 - b;
             }
-            if let (true, Some(f6), Some(f2)) = (finish_s != 0.0, proper_temp(at(temp, self.ti[6])), fcs_bt) {
+            if let (true, Some(f6), Some(f2)) =
+                (finish_s != 0.0, proper_temp(at(temp, self.ti[6])), fcs_bt)
+            {
                 rc[2] = ((f6 - f2) / finish_s) * 60.0;
                 dt[2] = f6 - f2;
             }
@@ -172,7 +188,13 @@ impl Roast<'_> {
     /// `temp` and `temp2`) over the interval ending at sample `i`.
     fn calc_auc(&self, base: f64, temp: &[f64], i: usize, temp2: Option<&[f64]>) -> f64 {
         let n = self.timex.len().min(temp.len());
-        if self.timex.len() <= 1 || temp.len() <= 1 || i == 0 || i >= n || temp[i] == -1.0 || temp[i - 1] == -1.0 {
+        if self.timex.len() <= 1
+            || temp.len() <= 1
+            || i == 0
+            || i >= n
+            || temp[i] == -1.0
+            || temp[i - 1] == -1.0
+        {
             return 0.0;
         }
         let dt = self.timex[i] - self.timex[i - 1];
@@ -208,7 +230,11 @@ impl Roast<'_> {
         if (start == Some(0) && end == Some(0)) || start.is_some_and(|s| s < 0) || n == 0 {
             return (0, 0, 0, 0);
         }
-        let tp_index = if self.auc.begin == AucBegin::Tp { self.find_tp() } else { -1 };
+        let tp_index = if self.auc.begin == AucBegin::Tp {
+            self.find_tp()
+        } else {
+            -1
+        };
         let begin_idx = match self.auc.begin {
             AucBegin::Charge if self.ti[0] > -1 => self.ti[0],
             AucBegin::Tp if tp_index > -1 => tp_index,
