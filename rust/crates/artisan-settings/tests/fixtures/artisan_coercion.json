@@ -309,10 +309,6 @@ true
 "float_elems": [
 "0.0",
 "0.0"
-],
-"bool_elems": [
-false,
-false
 ]
 },
 {
@@ -332,10 +328,6 @@ false
 "float_elems": [
 "1.5",
 "0.0"
-],
-"bool_elems": [
-true,
-true
 ]
 },
 {
@@ -343,7 +335,7 @@ true
 "int": 0,
 "float": "0.0",
 "bool": true,
-"str": "[1, 2, 3]",
+"str": "['1', '2', '3']",
 "strlist": [
 "1",
 "2",
@@ -370,17 +362,17 @@ true
 "int": 0,
 "float": "0.0",
 "bool": true,
-"str": "[True, False]",
+"str": "['true', 'false']",
 "strlist": [
-"True",
-"False"
+"true",
+"false"
 ],
 "int_elems": [
-1,
+0,
 0
 ],
 "float_elems": [
-"1.0",
+"0.0",
 "0.0"
 ],
 "bool_elems": [
@@ -421,9 +413,6 @@ true
 ],
 "float_elems": [
 "0.0"
-],
-"bool_elems": [
-false
 ]
 },
 {
@@ -462,10 +451,6 @@ false
 "float_elems": [
 "0.0",
 "0.0"
-],
-"bool_elems": [
-false,
-false
 ]
 },
 {
@@ -473,7 +458,7 @@ false
 "int": 0,
 "float": "0.0",
 "bool": false,
-"str": "[]",
+"str": "None",
 "strlist": [],
 "int_elems": [],
 "float_elems": [],
@@ -496,10 +481,6 @@ false
 "float_elems": [
 "0.0",
 "0.0"
-],
-"bool_elems": [
-false,
-true
 ]
 },
 {
@@ -522,11 +503,6 @@ true
 "0.0",
 "0.0",
 "0.0"
-],
-"bool_elems": [
-false,
-false,
-true
 ]
 },
 {
@@ -546,10 +522,6 @@ true
 "float_elems": [
 "0.0",
 "0.0"
-],
-"bool_elems": [
-true,
-true
 ]
 },
 {

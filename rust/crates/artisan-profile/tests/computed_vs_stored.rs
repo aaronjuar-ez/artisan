@@ -133,8 +133,8 @@ fn stored_values_match_with_stored_settings() {
 fn default_settings_use_artisan_defaults() {
     let p = Profile::load(data("profile1.alog")).unwrap();
     let c = p.computed_with(&ComputedOptions::default());
-    // Default AUC begins at TP with the constant base 110 C (profile unit C).
-    assert_eq!(c.auc_base, Some(110.0));
+    // Default AUC begins at TP with base 100 C: Python's 212 F converted to C.
+    assert_eq!(c.auc_base, Some(100.0));
     assert_eq!(c.auc_from_event_flag, Some(0));
     assert!(c.auc.unwrap() > 0);
     assert_eq!(c.tp_idx, Some(884));

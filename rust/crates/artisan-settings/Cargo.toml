@@ -8,3 +8,6 @@ rust-version.workspace = true
 [dependencies]
 artisan-units.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

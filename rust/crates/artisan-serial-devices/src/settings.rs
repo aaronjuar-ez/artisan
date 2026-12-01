@@ -60,6 +60,8 @@ pub fn line_settings(id: u16) -> Option<LineSettings> {
         31 => line(19200, 8, Even, 700),
         // Arduino TC4.
         19 => line(115200, 8, NoParity, 800),
+        // EXTECH 755.
+        57 => line(9600, 8, NoParity, 700),
         // VOLTCRAFT PL-125-T2 and PL-125-T4.
         67 | 77 => line(9600, 8, NoParity, 700),
         // Behmor BT/CT and its extra channel devices.
@@ -107,6 +109,6 @@ mod tests {
     fn unported_ids_have_no_settings() {
         assert_eq!(line_settings(53), None);
         assert_eq!(line_settings(18), None);
-        assert_eq!(line_settings(57), None);
+        assert_eq!(line_settings(58), None);
     }
 }

@@ -34,18 +34,20 @@
 //! | `omega`      | Omega HH806AU, HH802U, Amprobe TMD-56 (1, 16, 31); HH506RA, EXTECH 421509 (2, 15) |
 //! | `multimeter` | Mastech MS6514 (39), Apollo DT301 (56)                                          |
 //! | `voltcraft`  | VOLTCRAFT PL-125-T2 and PL-125-T4 (67, 77)                                      |
+//! | `extech755`  | EXTECH 755 (57)                                                                  |
 //! | `behmor`     | Behmor BT/CT (101) and `+Behmor 34/56/78` (102, 104, 105)                       |
 //! | `settings`   | serial line settings per device id                                              |
 //! | `io`         | pyserial-style reads and conversion helpers                                     |
 //!
 //! Not ported here: Hottop and Santoker (in `artisan-devices`), Phidgets and Yocto (USB libraries),
 //! MODBUS and S7 (the Modbus crate and a separate crate), the Program and external-program devices,
-//! the Shelly, Kaleido, Mugma, Ikawa, ARC, WebSocket and Probat middleware drivers, the EXTECH 755
-//! and Victor 86B meters, the HHM28 multimeter and the TE VA18B, and the HH806W.
+//! the Shelly, Kaleido, Mugma, Ikawa, ARC, WebSocket and Probat middleware drivers, the Victor 86B
+//! meter, the HHM28 multimeter and the TE VA18B, and the HH806W.
 
 pub mod behmor;
 pub mod center;
 pub mod delta;
+pub mod extech755;
 pub mod fuji;
 pub mod io;
 pub mod multimeter;
@@ -83,6 +85,7 @@ pub fn device_for_id(id: u16, transport: Box<dyn Transport>) -> Option<Box<dyn D
         56 => Box::new(multimeter::Dt301Device::new(transport)),
         67 => Box::new(voltcraft::Pl125Device::new(transport, Pl125Model::T2)),
         77 => Box::new(voltcraft::Pl125Device::new(transport, Pl125Model::T4)),
+        57 => Box::new(extech755::Extech755Device::new(transport)),
         101 => Box::new(behmor::BehmorDevice::new(
             transport,
             behmor::BehmorConfig::default(),
@@ -128,6 +131,7 @@ mod tests {
         (39, "Mastech MS6514"),
         (44, "+ArduinoTC4 78"),
         (51, "+CENTER 304 34"),
+        (57, "EXTECH 755"),
         (56, "Apollo DT301"),
         (67, "VOLTCRAFT PL-125-T2"),
         (77, "VOLTCRAFT PL-125-T4"),
@@ -152,7 +156,7 @@ mod tests {
     fn factory_covers_primary_ids_with_settings() {
         for id in [
             1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 19, 30, 31, 39, 56, 67, 77,
-            101, 162, 163,
+            57, 101, 162, 163,
         ] {
             let transport = ScriptedPort::new();
             assert!(device_for_id(id, Box::new(transport)).is_some(), "id {id}");

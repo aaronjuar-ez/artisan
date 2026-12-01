@@ -179,13 +179,13 @@ fn py_repr(v: &Variant) -> String {
             format!("[{}]", parts.join(", "))
         }
         Variant::List(items) => {
-            let parts: Vec<String> = items.iter().map(|x| py_repr_value(&variant_element(x.clone()))).collect();
+            let parts: Vec<String> = items.iter().map(py_repr).collect();
             format!("[{}]", parts.join(", "))
         }
         Variant::Map(entries) => {
             let parts: Vec<String> = entries
                 .iter()
-                .map(|(k, x)| format!("{}: {}", py_quote(k), py_repr_value(&variant_element(x.clone()))))
+                .map(|(k, x)| format!("{}: {}", py_quote(k), py_repr(x)))
                 .collect();
             format!("{{{}}}", parts.join(", "))
         }
