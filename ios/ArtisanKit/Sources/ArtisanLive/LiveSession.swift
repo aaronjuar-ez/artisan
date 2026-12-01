@@ -211,7 +211,10 @@ public final class LiveSession {
 
         source.start() // simulator: restart clock at 0; Bluetooth: no-op while connected
         recordUnit = settings.unit
-        recorder = RoastRecorder(title: "", unit: recordUnit)
+        let newRecorder = RoastRecorder(title: "", unit: recordUnit)
+        // The core engine sizes its RoR windows from the nominal interval.
+        newRecorder.setSampleInterval(seconds: settings.sampleInterval)
+        recorder = newRecorder
         recordBase = source.now
         lastPushedTime = -.infinity
         history = []

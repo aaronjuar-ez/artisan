@@ -38,7 +38,7 @@ pub(crate) fn unit_values(raw: &[f64], src: TempUnit, dst: TempUnit) -> Vec<f64>
 }
 
 /// Converts a rate or a temperature difference. Scale only: 1 °C = 1.8 °F as a difference.
-fn delta_convert(v: f64, src: TempUnit, dst: TempUnit) -> f64 {
+pub(crate) fn delta_convert(v: f64, src: TempUnit, dst: TempUnit) -> f64 {
     match (src, dst) {
         (TempUnit::Celsius, TempUnit::Fahrenheit) => v * 1.8,
         (TempUnit::Fahrenheit, TempUnit::Celsius) => v / 1.8,

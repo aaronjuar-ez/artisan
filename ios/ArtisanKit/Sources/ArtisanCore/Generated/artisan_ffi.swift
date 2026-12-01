@@ -1013,6 +1013,12 @@ public protocol RoastRecorderProtocol: AnyObject, Sendable {
     func sampleCount()  -> UInt32
     
     /**
+     * Nominal sampling interval in seconds (default 1). The live engine sizes its
+     * RoR windows from it; set it before the first sample.
+     */
+    func setSampleInterval(seconds: Double) 
+    
+    /**
      * Builds a profile from everything recorded so far (does not reset).
      */
     func toProfile()  -> RoastProfile
@@ -1149,6 +1155,17 @@ open func sampleCount() -> UInt32  {
     uniffi_artisan_ffi_fn_method_roastrecorder_sample_count(self.uniffiClonePointer(),$0
     )
 })
+}
+    
+    /**
+     * Nominal sampling interval in seconds (default 1). The live engine sizes its
+     * RoR windows from it; set it before the first sample.
+     */
+open func setSampleInterval(seconds: Double)  {try! rustCall() {
+    uniffi_artisan_ffi_fn_method_roastrecorder_set_sample_interval(self.uniffiClonePointer(),
+        FfiConverterDouble.lower(seconds),$0
+    )
+}
 }
     
     /**
@@ -4015,6 +4032,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_artisan_ffi_checksum_method_roastrecorder_sample_count() != 34891) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_artisan_ffi_checksum_method_roastrecorder_set_sample_interval() != 55300) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_artisan_ffi_checksum_method_roastrecorder_to_profile() != 62103) {

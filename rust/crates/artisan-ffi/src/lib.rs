@@ -334,8 +334,14 @@ impl RoastRecorder {
     /// the recorder's unit; NaN allowed) and returns the updated readout.
     pub fn push_sample(&self, time_s: f64, et: f64, bt: f64, settings: AnalysisSettings) -> LiveReadout {
         let mut r = self.inner.lock().unwrap();
-        r.push(time_s, et, bt);
+        r.push(time_s, et, bt, &settings);
         r.readout(&settings)
+    }
+
+    /// Nominal sampling interval in seconds (default 1). The live engine sizes its
+    /// RoR windows from it; set it before the first sample.
+    pub fn set_sample_interval(&self, seconds: f64) {
+        self.inner.lock().unwrap().set_interval(seconds)
     }
 
     /// Marks an event at the latest sample. Returns `None` if there is no sample

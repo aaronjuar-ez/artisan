@@ -14,7 +14,7 @@ only maps types.
 | °C/°F conversion | Delegates to `artisan-units` |
 | Roast simulator | Synthetic curve in `artisan-ffi/src/simulator.rs`, replayed by `artisan_devices::simulator::Simulator` |
 | Bluetooth codecs (Acaia, BlueDOT, ColorTrack, Santoker R, Lebrew) | Delegates to `artisan-ble`; `artisan-ffi/src/protocols/` maps types and UUID strings. Kaleido/Mugma (TCP/WebSocket) are not exposed yet |
-| Live recording | Minimal store in `artisan-ffi/src/recorder.rs`; will switch to `artisan-recorder` when it lands |
+| Live recording | Delegates to `artisan-recorder` (input filters, smoothing, live RoR, profile) fed with `push_sample` on the app's clock. Auto CHARGE/TP/DRY/FCs/DROP detection is off: the UI marks events; surfacing auto events through the FFI is a follow-up |
 
 Findings for the core crates:
 

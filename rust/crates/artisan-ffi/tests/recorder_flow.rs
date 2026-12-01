@@ -54,6 +54,9 @@ fn recorder_rejects_out_of_order_marks_and_resets() {
     let settings = default_analysis_settings();
     assert!(rec.mark_event(EventKind::Charge).is_none(), "no samples yet");
     rec.push_sample(0.0, 200.0, 150.0, settings.clone());
+    // Like Artisan, the engine needs at least two readings before an event can be set.
+    assert!(rec.mark_event(EventKind::Charge).is_none(), "one reading only");
+    rec.push_sample(0.5, 200.0, 150.0, settings.clone());
     assert!(rec.mark_event(EventKind::Drop).is_none(), "DROP before CHARGE");
     assert!(rec.mark_event(EventKind::Charge).is_some());
     rec.push_sample(1.0, 200.0, 149.0, settings.clone());

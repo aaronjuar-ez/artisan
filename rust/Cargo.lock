@@ -210,6 +210,7 @@ dependencies = [
  "artisan-devices",
  "artisan-profile",
  "artisan-pyliteral",
+ "artisan-recorder",
  "artisan-signal",
  "artisan-units",
  "serde_json",
