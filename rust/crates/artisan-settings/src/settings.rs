@@ -178,7 +178,7 @@ impl Settings {
 
     /// Stores a string as plain text.
     pub fn set_str(&mut self, key: &str, value: &str) {
-        self.set_value(key, Value::from_str(value));
+        self.set_value(key, Value::from_text(value));
     }
 
     /// Stores a list of strings, in the way PyQt stores a Python list.

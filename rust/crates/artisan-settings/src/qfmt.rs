@@ -53,7 +53,7 @@ pub fn escape_into(out: &mut Vec<u8>, input: &[u8], mode: EscapeMode) {
                 after_hex = true;
             }
             0x7f if mode == EscapeMode::Text => out.push(b),
-            0x7f | 0x80..=0xff if mode != EscapeMode::Text => {
+            0x7f..=0xff if mode != EscapeMode::Text => {
                 push_hex_escape(out, b);
                 after_hex = true;
             }

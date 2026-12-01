@@ -43,7 +43,7 @@ impl Value {
     }
 
     /// Builds a plain text value.
-    pub fn from_str(s: &str) -> Value {
+    pub fn from_text(s: &str) -> Value {
         Value::Text(s.to_string())
     }
 
@@ -116,24 +116,17 @@ impl Value {
     }
 
     /// Python `toString(x)` (`str(x)`). `None` (an `@Invalid()` value) gives `"None"`.
-    /// Non-text values are approximated.
     pub fn py_str(&self) -> String {
         match self {
-            Value::Text(s) | Value::Typed(Variant::String(s)) => s.clone(),
-            Value::Raw(s) => s.clone(),
+            Value::Text(s) | Value::Typed(Variant::String(s)) | Value::Raw(s) => s.clone(),
             Value::Typed(v) => match v {
-                Variant::Invalid => "None".to_string(),
-                Variant::Bool(b) => if *b { "True" } else { "False" }.to_string(),
-                Variant::Int(i) => i.to_string(),
-                Variant::UInt(i) => i.to_string(),
-                Variant::LongLong(i) => i.to_string(),
-                Variant::ULongLong(i) => i.to_string(),
-                Variant::Double(d) => double_to_text(*d),
-                Variant::ByteArray(b) => String::from_utf8_lossy(b).into_owned(),
-                other => format!("{other:?}"),
+                Variant::ByteArray(_) | Variant::List(_) | Variant::StringList(_) | Variant::Map(_) => {
+                    py_repr(v)
+                }
+                other => py_scalar_str(other),
             },
             Value::List(items) => {
-                let parts: Vec<String> = items.iter().map(|v| format!("'{}'", v.py_str())).collect();
+                let parts: Vec<String> = items.iter().map(py_repr_value).collect();
                 format!("[{}]", parts.join(", "))
             }
             Value::Size(w, h) => format!("PyQt6.QtCore.QSize({w}, {h})"),
@@ -159,6 +152,104 @@ impl Value {
             Value::Text(s) if s.is_empty() => Vec::new(),
             other => vec![other.clone()],
         }
+    }
+}
+
+/// Python `str()` of a scalar variant.
+fn py_scalar_str(v: &Variant) -> String {
+    match v {
+        Variant::Invalid => "None".to_string(),
+        Variant::Bool(b) => if *b { "True" } else { "False" }.to_string(),
+        Variant::Int(i) => i.to_string(),
+        Variant::UInt(i) => i.to_string(),
+        Variant::LongLong(i) => i.to_string(),
+        Variant::ULongLong(i) => i.to_string(),
+        Variant::Double(d) => py_float_repr(*d),
+        Variant::String(s) => s.clone(),
+        other => py_repr(other),
+    }
+}
+
+/// Python `repr()` of a variant, for use inside containers.
+fn py_repr(v: &Variant) -> String {
+    match v {
+        Variant::String(s) => py_quote(s),
+        Variant::StringList(items) => {
+            let parts: Vec<String> = items.iter().map(|s| py_quote(s)).collect();
+            format!("[{}]", parts.join(", "))
+        }
+        Variant::List(items) => {
+            let parts: Vec<String> = items.iter().map(|x| py_repr_value(&variant_element(x.clone()))).collect();
+            format!("[{}]", parts.join(", "))
+        }
+        Variant::Map(entries) => {
+            let parts: Vec<String> = entries
+                .iter()
+                .map(|(k, x)| format!("{}: {}", py_quote(k), py_repr_value(&variant_element(x.clone()))))
+                .collect();
+            format!("{{{}}}", parts.join(", "))
+        }
+        Variant::ByteArray(b) => py_bytes_repr(b),
+        other => py_scalar_str(other),
+    }
+}
+
+/// Python `repr()` of one list element value.
+fn py_repr_value(v: &Value) -> String {
+    match v {
+        Value::Text(s) => py_quote(s),
+        other => other.py_str(),
+    }
+}
+
+/// Python `repr()` of a str (single quotes unless the text has a quote and no double quote).
+fn py_quote(s: &str) -> String {
+    let quote = if s.contains('\'') && !s.contains('"') { '"' } else { '\'' };
+    let mut out = String::new();
+    out.push(quote);
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c == quote => {
+                out.push('\\');
+                out.push(c);
+            }
+            c if (c as u32) < 0x20 || c as u32 == 0x7f => out.push_str(&format!("\\x{:02x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push(quote);
+    out
+}
+
+/// Python `repr()` of bytes.
+fn py_bytes_repr(b: &[u8]) -> String {
+    let mut out = String::from("b'");
+    for &c in b {
+        match c {
+            b'\\' => out.push_str("\\\\"),
+            b'\'' => out.push_str("\\'"),
+            b'\n' => out.push_str("\\n"),
+            b'\r' => out.push_str("\\r"),
+            b'\t' => out.push_str("\\t"),
+            0x20..=0x7e => out.push(c as char),
+            _ => out.push_str(&format!("\\x{c:02x}")),
+        }
+    }
+    out.push('\'');
+    out
+}
+
+/// Python `str()` of a float: Qt's shortest form, with `.0` added to whole numbers.
+fn py_float_repr(f: f64) -> String {
+    let s = double_to_text(f);
+    if s.chars().all(|c| c.is_ascii_digit() || c == '-') {
+        format!("{s}.0")
+    } else {
+        s
     }
 }
 
