@@ -1,0 +1,246 @@
+//! View model: turns a loaded [`Profile`] into the series, event markers and
+//! readouts the UI draws. Everything here is plain data and is unit-tested.
+
+use crate::format::temp_unit;
+use crate::ror::ror_per_min;
+use artisan_profile::{Profile, RoastEvent};
+
+/// A roast event placed on the time axis.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EventMark {
+    pub event: RoastEvent,
+    pub label: &'static str,
+    /// Seconds relative to CHARGE.
+    pub t: f64,
+    /// Bean temperature at the event, if available.
+    pub bt: Option<f64>,
+}
+
+/// Values at one point in time. `None` means no finite value is available.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Readout {
+    pub et: Option<f64>,
+    pub bt: Option<f64>,
+    pub ror: Option<f64>,
+    /// Seconds relative to CHARGE.
+    pub elapsed: Option<f64>,
+}
+
+/// Everything needed to draw one roast.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RoastView {
+    pub title: String,
+    /// Degree unit label, e.g. `°C`.
+    pub unit: &'static str,
+    /// Sample times in seconds relative to CHARGE (ascending).
+    pub t: Vec<f64>,
+    pub et: Vec<f64>,
+    pub bt: Vec<f64>,
+    /// BT rate of rise in degrees per minute (NaN where undefined).
+    pub ror: Vec<f64>,
+    pub events: Vec<EventMark>,
+}
+
+fn finite(v: f64) -> Option<f64> {
+    v.is_finite().then_some(v)
+}
+
+impl RoastView {
+    /// Builds the view. `fallback_title` is used when the profile has no title.
+    /// Time is taken relative to CHARGE, or to the first sample if CHARGE is unset.
+    pub fn from_profile(profile: &Profile, fallback_title: &str) -> Self {
+        let timex = profile.timex();
+        let et_raw = profile.temp1();
+        let bt_raw = profile.temp2();
+        let n = timex.len().min(et_raw.len()).min(bt_raw.len());
+
+        let charge = profile
+            .event_index(RoastEvent::Charge)
+            .filter(|&i| i < n)
+            .map(|i| timex[i])
+            .unwrap_or_else(|| timex.first().copied().unwrap_or(0.0));
+
+        let t: Vec<f64> = timex[..n].iter().map(|x| x - charge).collect();
+        let et = et_raw[..n].to_vec();
+        let bt = bt_raw[..n].to_vec();
+        let ror = ror_per_min(&t, &bt);
+
+        let events = RoastEvent::ALL
+            .iter()
+            .filter_map(|&event| {
+                let i = profile.event_index(event).filter(|&i| i < n)?;
+                Some(EventMark {
+                    event,
+                    label: event.label(),
+                    t: t[i],
+                    bt: finite(bt[i]),
+                })
+            })
+            .collect();
+
+        let title = match profile.title().trim() {
+            "" => fallback_title.to_owned(),
+            s => s.to_owned(),
+        };
+
+        RoastView {
+            title,
+            unit: temp_unit(profile.mode()),
+            t,
+            et,
+            bt,
+            ror,
+            events,
+        }
+    }
+
+    /// Index of the sample whose time is closest to `t`.
+    fn nearest_index(&self, t: f64) -> Option<usize> {
+        if self.t.is_empty() {
+            return None;
+        }
+        let k = self.t.partition_point(|&x| x < t);
+        let candidates = [k.checked_sub(1), (k < self.t.len()).then_some(k)];
+        candidates
+            .into_iter()
+            .flatten()
+            .min_by(|&a, &b| {
+                (self.t[a] - t)
+                    .abs()
+                    .total_cmp(&(self.t[b] - t).abs())
+            })
+    }
+
+    /// Values at the sample nearest to `t` (seconds relative to CHARGE).
+    pub fn readout_at(&self, t: f64) -> Readout {
+        match self.nearest_index(t) {
+            Some(i) => Readout {
+                et: finite(self.et[i]),
+                bt: finite(self.bt[i]),
+                ror: finite(self.ror[i]),
+                elapsed: finite(self.t[i]),
+            },
+            None => Readout::default(),
+        }
+    }
+
+    /// Values at the final sample of the roast.
+    pub fn final_readout(&self) -> Readout {
+        self.t.last().map_or(Readout::default(), |&t| self.readout_at(t))
+    }
+
+    /// Lowest and highest finite temperature across ET and BT.
+    pub fn temp_range(&self) -> Option<(f64, f64)> {
+        range(self.et.iter().chain(self.bt.iter()).copied())
+    }
+
+    /// Lowest and highest finite RoR value.
+    pub fn ror_range(&self) -> Option<(f64, f64)> {
+        range(self.ror.iter().copied())
+    }
+}
+
+fn range(values: impl Iterator<Item = f64>) -> Option<(f64, f64)> {
+    values
+        .filter(|v| v.is_finite())
+        .fold(None, |acc, v| match acc {
+            None => Some((v, v)),
+            Some((lo, hi)) => Some((lo.min(v), hi.max(v))),
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    /// Seven samples, 10 s apart, CHARGE at index 2 (t=20 s), DROP at index 5 (t=50 s).
+    fn sample_profile() -> Profile {
+        Profile::from_json_str(
+            r#"{
+                "title": "Test roast",
+                "mode": "F",
+                "timex": [0, 10, 20, 30, 40, 50, 60],
+                "temp1": [200, 210, 220, 230, 240, 250, 260],
+                "temp2": [100, 110, 120, 130, 140, 150, 160],
+                "timeindex": [2, 0, 0, 0, 0, 5, 0, 0]
+            }"#,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn times_are_relative_to_charge() {
+        let v = RoastView::from_profile(&sample_profile(), "x");
+        assert_eq!(v.t, vec![-20.0, -10.0, 0.0, 10.0, 20.0, 30.0, 40.0]);
+        assert_eq!(v.unit, "\u{00b0}F");
+        assert_eq!(v.title, "Test roast");
+    }
+
+    #[test]
+    fn events_are_placed_and_labelled() {
+        let v = RoastView::from_profile(&sample_profile(), "x");
+        let labels: Vec<(&str, f64)> = v.events.iter().map(|e| (e.label, e.t)).collect();
+        assert_eq!(labels, vec![("CHARGE", 0.0), ("DROP", 30.0)]);
+        assert_eq!(v.events[1].bt, Some(150.0));
+    }
+
+    #[test]
+    fn readout_picks_nearest_sample() {
+        let v = RoastView::from_profile(&sample_profile(), "x");
+        let r = v.readout_at(12.0);
+        assert_eq!(r.elapsed, Some(10.0));
+        assert_eq!(r.et, Some(230.0));
+        assert_eq!(r.bt, Some(130.0));
+        assert_eq!(v.readout_at(-100.0).elapsed, Some(-20.0));
+    }
+
+    #[test]
+    fn final_readout_is_last_sample() {
+        let v = RoastView::from_profile(&sample_profile(), "x");
+        let r = v.final_readout();
+        assert_eq!(r.elapsed, Some(40.0));
+        assert_eq!(r.bt, Some(160.0));
+    }
+
+    #[test]
+    fn ranges_cover_both_curves() {
+        let v = RoastView::from_profile(&sample_profile(), "x");
+        assert_eq!(v.temp_range(), Some((100.0, 260.0)));
+    }
+
+    #[test]
+    fn empty_profile_gives_empty_view() {
+        let p = Profile::from_json_str("{}").unwrap();
+        let v = RoastView::from_profile(&p, "fallback");
+        assert_eq!(v.title, "fallback");
+        assert!(v.t.is_empty() && v.events.is_empty());
+        assert_eq!(v.final_readout(), Readout::default());
+        assert_eq!(v.temp_range(), None);
+    }
+
+    #[test]
+    fn charge_unset_uses_first_sample() {
+        let p = Profile::from_json_str(
+            r#"{"timex":[5,6,7],"temp1":[1,2,3],"temp2":[1,2,3],"timeindex":[-1]}"#,
+        )
+        .unwrap();
+        let v = RoastView::from_profile(&p, "x");
+        assert_eq!(v.t, vec![0.0, 1.0, 2.0]);
+        assert!(v.events.is_empty());
+    }
+
+    #[test]
+    fn loads_sample_alog_when_present() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../src/test/data/profile1.alog");
+        if !Path::new(path).exists() {
+            return;
+        }
+        let p = Profile::load(path).unwrap();
+        let v = RoastView::from_profile(&p, "x");
+        assert_eq!(v.title, "Guji Shakiso");
+        assert_eq!(v.events[0].label, "CHARGE");
+        assert_eq!(v.events[0].t, 0.0);
+        assert_eq!(v.t.len(), p.timex().len());
+    }
+}
