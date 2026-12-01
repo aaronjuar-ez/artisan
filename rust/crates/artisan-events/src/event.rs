@@ -203,7 +203,8 @@ mod tests {
     #[test]
     fn last_value_of_type_uses_list_order() {
         let ev = sample();
-        assert_eq!(ev.last_value_of_type(0), Some(3.0));
+        // list order, not time order: "b" (4.5) comes after "a" in the list
+        assert_eq!(ev.last_value_of_type(0), Some(4.5));
         assert_eq!(ev.last_value_of_type(3), None);
     }
 }

@@ -156,3 +156,15 @@ The evaluation engine is replayed against the real canvas.py alarm loop on
 - **Source mapping (comment vs code, mirrored).** The comment on
   `alarmsource` says extra source 4 reads `extratemp2[1]`. The code reads
   `extratemp1[1]`, and the port follows the code.
+
+## Aillio (artisan-aillio)
+
+R1 and R2 protocol codecs plus drivers over a `UsbLink` trait. A `rusb`
+implementation sits behind the `usb` feature; it type-checks but has not
+been run (no hardware or libusb here).
+
+- No worker thread: the caller drives `poll()`. Python's `time.sleep`
+  pacing is dropped.
+- Before the first valid frame, readings are `None` (Python returned 0).
+- Out-of-range JSON commands and wrong-state actions return errors. Python
+  ignored them or only printed a message.

@@ -278,10 +278,11 @@ mod tests {
 
     #[test]
     fn percent_press_uses_rounded_percentage_of_base() {
-        let b = button(11, 1.1, 1, "p{}"); // +1 percent of base 50 -> 50 + round(0.5) = 50
+        // type 10 is +/- percent on slider 0; type 11 would be slider 1
+        let b = button(10, 1.1, 1, "p{}"); // +1 percent of base 50 -> 50 + round(0.5) = 50
         let press = b.press(&sliders(), &[Some(50), None, None, None], None).unwrap();
         assert_eq!(press.slider_move.unwrap().new_value, 50.0);
-        let b2 = button(11, 2.1, 1, "p{}"); // external 11 -> 50 + round(5.5) = 56 (ties to even)
+        let b2 = button(10, 2.1, 1, "p{}"); // external 11 -> 50 + round(5.5) = 56 (ties to even)
         let press2 = b2.press(&sliders(), &[Some(50), None, None, None], None).unwrap();
         assert_eq!(press2.slider_move.unwrap().new_value, 56.0);
     }

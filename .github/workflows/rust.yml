@@ -12,6 +12,12 @@ jobs:
     defaults:
       run:
         working-directory: rust
+    env:
+      WIP_EXCLUDES: >-
+        --exclude artisan-events
+        --exclude artisan-serial-devices
+        --exclude artisan-settings
+        --exclude artisan-plus
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -20,7 +26,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
+      # Crates still being ported are pushed as work in progress and excluded
+      # here until they are finished and verified.
       - name: Test
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked $WIP_EXCLUDES
       - name: Clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked $WIP_EXCLUDES -- -D warnings

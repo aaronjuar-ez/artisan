@@ -470,6 +470,18 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_command_write_is_reported_by_poll() {
+        let (mut r2, link) = connected();
+        r2.prs();
+        push(&link, &frame(0xA3));
+        link.set_write_error(Some(UsbError::Disconnected));
+        assert!(matches!(
+            r2.poll(),
+            Err(DeviceError::Transport(TransportError::Closed))
+        ));
+    }
+
+    #[test]
     fn a_failed_read_skips_the_queued_command_for_that_cycle() {
         let (mut r2, link) = connected();
         r2.prs();

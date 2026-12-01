@@ -375,7 +375,7 @@ mod tests {
     fn crc_is_sent_low_byte_first_and_always_two_bytes() {
         // Some frame CRC has a zero low byte. The Python code would send only one byte. We send both.
         let mut found = None;
-        for register in 31_001_u32..31_200 {
+        for register in 10_001_u32..20_000 {
             let f = message2send(1, 4, register, 1).unwrap();
             if f[f.len() - 2] == 0 {
                 found = Some(f);
@@ -474,14 +474,11 @@ mod tests {
 
     #[test]
     fn select_sv_ignores_out_of_range() {
-        let port = ScriptedPort::new();
-        let mut dev = device(&port, unit(PidModel::Pxg4));
-        dev.select_sv(0);
-        dev.select_sv(8);
-        // Still SV1, so the write goes to 41241.
+        // Out-of-range selections are ignored, so the write still goes to SV1 at 41241.
         let request = message2send(1, 6, 41241, 500).unwrap();
         let port = ScriptedPort::new().expect(&request, Some(&request));
         let mut dev = device(&port, unit(PidModel::Pxg4));
+        dev.select_sv(0);
         dev.select_sv(8);
         assert!(dev.set_sv(50.0).unwrap());
     }
@@ -490,8 +487,11 @@ mod tests {
     fn pxr_writes_sv0_regardless_of_selection() {
         let request = message2send(3, 6, 41003, 1575).unwrap();
         let port = ScriptedPort::new().expect(&request, Some(&request));
-        let mut dev = device(&port, unit(PidModel::Pxr));
-        dev.control_station_for_test(3);
+        let pxr = PidUnit {
+            model: PidModel::Pxr,
+            station: 3,
+        };
+        let mut dev = device(&port, pxr);
         dev.select_sv(5);
         assert!(dev.set_sv(157.5).unwrap());
     }

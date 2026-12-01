@@ -415,9 +415,15 @@ mod tests {
         assert!(st.sample(0, &cfg, &range, &grid, &th, Some(50.0), &events).unwrap().is_none());
         assert_eq!(st.block_ticks, 2);
         cfg.active = true;
+        // block 2 -> 1: still blocked in PV mode
         assert!(st.sample(0, &cfg, &range, &grid, &th, Some(50.0), &events).unwrap().is_none());
         assert_eq!(st.block_ticks, 1);
-        assert!(st.sample(0, &cfg, &range, &grid, &th, Some(50.0), &events).unwrap().is_none());
+        // block 1 -> 0: allowed, fires
         assert!(st.sample(0, &cfg, &range, &grid, &th, Some(50.0), &events).unwrap().is_some());
+        assert_eq!(st.block_ticks, 0);
+        // SV mode is never blocked
+        let sv = QuantifierConfig { sv_mode: true, ..cfg.clone() };
+        let mut st2 = QuantifierState { block_ticks: 9, ..QuantifierState::default() };
+        assert!(st2.sample(0, &sv, &range, &grid, &th, Some(50.0), &events).unwrap().is_some());
     }
 }
