@@ -143,6 +143,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
+name = "artisan-aillio"
+version = "0.1.0"
+
+[[package]]
+name = "artisan-alarms"
+version = "0.1.0"
+
+[[package]]
+name = "artisan-ble"
+version = "0.1.0"
+
+[[package]]
 name = "artisan-cli"
 version = "0.1.0"
 dependencies = [
@@ -157,6 +169,10 @@ dependencies = [
  "serialport",
  "thiserror 1.0.69",
 ]
+
+[[package]]
+name = "artisan-events"
+version = "0.1.0"
 
 [[package]]
 name = "artisan-gui"
@@ -195,6 +211,10 @@ name = "artisan-pid"
 version = "0.1.0"
 
 [[package]]
+name = "artisan-plus"
+version = "0.1.0"
+
+[[package]]
 name = "artisan-profile"
 version = "0.1.0"
 dependencies = [
@@ -213,6 +233,18 @@ dependencies = [
  "serde_json",
  "thiserror 1.0.69",
 ]
+
+[[package]]
+name = "artisan-recorder"
+version = "0.1.0"
+
+[[package]]
+name = "artisan-serial-devices"
+version = "0.1.0"
+
+[[package]]
+name = "artisan-settings"
+version = "0.1.0"
 
 [[package]]
 name = "artisan-signal"
