@@ -249,6 +249,24 @@ pub fn recorded_event_value(v: f64) -> f64 {
     float2float((v + 10.0) / 10.0, 1)
 }
 
+/// Seconds a PV quantifier stays blocked after a slider or button move (`sampling_seconds_to_block_quantifiction`).
+pub const BLOCK_SECONDS: f64 = 45.0;
+
+/// Sampling ticks a PV quantifier stays blocked after a move (`blockTicks`).
+///
+/// `max(1, round(45 / (delay_ms / 1000)) + 1)`, with ties rounded to even.
+///
+/// ```
+/// use artisan_events::quantifier::block_ticks;
+/// assert_eq!(block_ticks(1000), 46);
+/// assert_eq!(block_ticks(2000), 23);
+/// ```
+pub fn block_ticks(delay_ms: i64) -> i64 {
+    let seconds_per_tick = delay_ms as f64 / 1000.0;
+    let ticks = (BLOCK_SECONDS / seconds_per_tick).round_ties_even() as i64;
+    1.max(ticks + 1)
+}
+
 /// Mutable per-channel quantifier state.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct QuantifierState {
@@ -407,6 +425,14 @@ mod tests {
         assert_eq!(quantize(250.0, &grid, &range, 0), 10.0);
         let coarse_grid = linspace(0.0, 100.0, 11);
         assert_eq!(quantize(37.4, &coarse_grid, &range, 1), 3.0);
+    }
+
+    #[test]
+    fn block_ticks_follow_the_sampling_rate() {
+        assert_eq!(block_ticks(1000), 46);
+        assert_eq!(block_ticks(2000), 23);
+        assert_eq!(block_ticks(250), 181);
+        assert_eq!(block_ticks(60_000), 1);
     }
 
     #[test]

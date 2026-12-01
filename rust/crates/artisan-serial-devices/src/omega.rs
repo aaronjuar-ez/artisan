@@ -8,8 +8,6 @@
 //!   `%000R`, and keep the first three bytes of the reply. Each reading is `#<id>N`, answered by
 //!   14 ASCII bytes with channel 1 at 1-4 and channel 2 at 7-10 in hex tenths. Spaces read as `0`.
 
-use std::time::Duration;
-
 use artisan_devices::transport::{Transport, TransportError};
 use artisan_devices::{from_error_value, Device, DeviceError, Sample};
 
@@ -229,10 +227,6 @@ impl Device for Hh506raDevice {
     }
 }
 
-/// Default pause that the Python drivers insert before a retry. The Rust drivers do not sleep,
-/// so this is exported for callers that want to pace their own polling.
-pub const RETRY_PAUSE: Duration = Duration::from_millis(50);
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -332,15 +326,16 @@ mod tests {
 
     #[test]
     fn hh506ra_without_id_gives_sentinel_and_no_reading() {
-        let port = ScriptedPort::new().expect(b"\r\n", None);
-        let mut dev = Hh506raDevice::new(Box::new(port.clone()));
-        let mut results = Vec::new();
-        // Each sync attempt is one write; after the attempts run out, the read gives up.
+        // Every sync attempt is silent, so the device gives up after the attempts and sends no reading.
+        let mut port = ScriptedPort::new();
         for _ in 0..HH506RA_SYNC_ATTEMPTS {
-            results.push(dev.read());
+            port = port.expect(b"\r\n", None);
         }
-        assert!(results.iter().all(|r| matches!(r, Ok(s) if s.et.is_none())));
+        let mut dev = Hh506raDevice::new(Box::new(port.clone()));
+        let s = dev.read().unwrap();
+        assert_eq!((s.et, s.bt), (None, None));
         assert_eq!(dev.id(), None);
+        assert_eq!(port.remaining(), 0);
     }
 
     #[test]
