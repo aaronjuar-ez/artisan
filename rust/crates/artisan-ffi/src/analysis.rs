@@ -52,7 +52,7 @@ pub(crate) fn window_samples(time_s: &[f64], window_s: f64) -> usize {
         return 1;
     };
     let span = last - first;
-    if time_s.len() < 2 || !(span > 0.0) || !(window_s > 0.0) {
+    if time_s.len() < 2 || span.is_nan() || span <= 0.0 || window_s.is_nan() || window_s <= 0.0 {
         return 1;
     }
     let dt = span / (time_s.len() - 1) as f64;
@@ -107,13 +107,14 @@ fn empty_statistics() -> RoastStatistics {
     }
 }
 
-/// A phase between two event indices, with BT change and mean BT RoR over it.
-fn phase(name: &str, a: usize, b: usize, time_s: &[f64], bt: &[f64], total_s: f64) -> Option<Phase> {
+/// A phase between two event indices. `temp_rise` and `mean_ror` come from the core's
+/// per-phase values, which Artisan measures from the turning point (drying) or from the
+/// previous boundary; the durations and shares are from this profile's event times.
+fn phase(name: &str, a: usize, b: usize, time_s: &[f64], total_s: f64, temp_rise: f64, mean_ror: f64) -> Option<Phase> {
     if b <= a {
         return None;
     }
     let duration_s = time_s[b] - time_s[a];
-    let temp_rise = bt[b] - bt[a];
     Some(Phase {
         name: name.to_string(),
         start_s: time_s[a],
@@ -121,7 +122,7 @@ fn phase(name: &str, a: usize, b: usize, time_s: &[f64], bt: &[f64], total_s: f6
         duration_s,
         percent: duration_s / total_s * 100.0,
         temp_rise,
-        mean_ror: temp_rise / duration_s * 60.0,
+        mean_ror,
     })
 }
 
@@ -223,13 +224,17 @@ pub(crate) fn analyze(p: &Profile, settings: &AnalysisSettings) -> RoastAnalysis
     let mut phases = Vec::new();
     if let Some((c, d)) = cd {
         let total = time_s[d] - time_s[c];
-        let drying = dry.filter(|&x| x > c).and_then(|x| phase("Drying", c, x, &time_s, &bt_s, total));
+        let dl = |v: Option<f64>| v.map_or(f64::NAN, |v| delta_convert(v, src, dst));
+        let rr = |v: Option<f64>| v.map_or(f64::NAN, |v| delta_convert(v, src, dst));
+        let drying = dry
+            .filter(|&x| x > c)
+            .and_then(|x| phase("Drying", c, x, &time_s, total, dl(computed.dry_phase_delta_temp), rr(computed.dry_phase_ror)));
         let maillard = dry
             .zip(fcs)
-            .and_then(|(x, f)| phase("Maillard", x, f, &time_s, &bt_s, total));
+            .and_then(|(x, f)| phase("Maillard", x, f, &time_s, total, dl(computed.mid_phase_delta_temp), rr(computed.mid_phase_ror)));
         let development = fcs
             .filter(|&f| f < d)
-            .and_then(|f| phase("Development", f, d, &time_s, &bt_s, total));
+            .and_then(|f| phase("Development", f, d, &time_s, total, dl(computed.finish_phase_delta_temp), rr(computed.finish_phase_ror)));
         phases.extend([drying, maillard, development].into_iter().flatten());
     }
 

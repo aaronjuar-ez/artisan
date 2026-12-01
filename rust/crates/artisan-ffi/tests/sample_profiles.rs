@@ -96,8 +96,8 @@ fn export_import_round_trips() {
     let base = original.analyze(default_analysis_settings());
 
     for format in [FileFormat::Alog, FileFormat::Json] {
-        let bytes = original.export(format.clone()).unwrap();
-        let back = RoastProfile::from_bytes(bytes, format.clone()).unwrap();
+        let bytes = original.export(format).unwrap();
+        let back = RoastProfile::from_bytes(bytes, format).unwrap();
         let a = back.analyze(default_analysis_settings());
         assert_eq!(back.summary().title, "Guji Shakiso");
         assert_eq!(a.series.bt.len(), base.series.bt.len(), "{format:?}");
