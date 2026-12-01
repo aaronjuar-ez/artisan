@@ -31,7 +31,7 @@ echo "==> Building artisan-ffi for the host"
 
 echo "==> Generating Swift bindings from $LIB_NAME"
 (cd "$RUST_DIR" && cargo run -q -p artisan-ffi --features bindgen --bin uniffi-bindgen -- \
-    generate --library "$TARGET_DIR/debug/$LIB_NAME" --language swift --out-dir "$WORK_DIR")
+    generate --no-format --library "$TARGET_DIR/debug/$LIB_NAME" --language swift --out-dir "$WORK_DIR")
 
 mkdir -p "$SWIFT_OUT" "$HEADER_OUT"
 cp "$WORK_DIR/artisan_ffi.swift" "$SWIFT_OUT/artisan_ffi.swift"
