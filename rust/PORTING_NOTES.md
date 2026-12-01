@@ -126,3 +126,20 @@ Kaleido (WebSocket text) message codecs.
 - JSON numbers round-trip bit-exactly (serde_json `float_roundtrip`).
 - The `.alog` parser limits nesting to 200 levels and returns an error
   instead of overflowing the stack.
+
+## Recorder (artisan-recorder)
+
+Live sampling, filtering and auto-event engine. Replaying profile1.json, auto
+CHARGE, TP and DROP land on 834, 884 and 1451, the same as the Python logic
+on the same readings. About 3000 BTbreak cases match a numpy reference.
+External readings can be fed with `push_sample` (used by the iOS app).
+
+- **Drop-spikes filter never fires (Python bug, mirrored).** canvas.py:4347
+  tests `(pRoR + limit) < RoR < (pRoR - limit)`, which is never true for a
+  positive limit. The intent was probably `abs(RoR - pRoR) > limit`. A test
+  pins the current behaviour.
+- **Unset CHARGE in phase LCDs (Python quirk, mirrored).** `if timeindex[0]:`
+  treats -1 as set, so an unset CHARGE reads `timex[-1]`.
+- Not ported yet: math expressions on ET/BT, polyfit RoR, PID/alarms
+  integration, background profile, projections, quantifiers.
+- Extra devices share the main sample time (Python keeps one per device).
