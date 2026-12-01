@@ -314,6 +314,7 @@ name = "artisan-settings"
 version = "0.1.0"
 dependencies = [
  "artisan-units",
+ "serde_json",
  "thiserror 1.0.69",
 ]
 

@@ -1,0 +1,666 @@
+[
+{
+"key": "c000",
+"int": 42,
+"float": "42.0",
+"bool": true,
+"str": "42"
+},
+{
+"key": "c001",
+"int": 42,
+"float": "42.5",
+"bool": true,
+"str": "42.5"
+},
+{
+"key": "c002",
+"int": -42,
+"float": "-42.5",
+"bool": true,
+"str": "-42.5"
+},
+{
+"key": "c003",
+"int": 0,
+"float": "0.5",
+"bool": true,
+"str": "0.5"
+},
+{
+"key": "c004",
+"int": 1000,
+"float": "1000.0",
+"bool": true,
+"str": "1e3"
+},
+{
+"key": "c005",
+"int": 7,
+"float": "7.0",
+"bool": true,
+"str": " 7 "
+},
+{
+"key": "c006",
+"int": 0,
+"float": "0.0",
+"bool": false,
+"str": "abc"
+},
+{
+"key": "c007",
+"int": 0,
+"float": "0.0",
+"bool": false,
+"str": "",
+"strlist": [],
+"int_elems": [],
+"float_elems": [],
+"bool_elems": []
+},
+{
+"key": "c008",
+"int": 0,
+"float": "inf",
+"bool": false,
+"str": "inf"
+},
+{
+"key": "c009",
+"int": 0,
+"float": "-inf",
+"bool": false,
+"str": "-inf"
+},
+{
+"key": "c010",
+"int": 0,
+"float": "nan",
+"bool": false,
+"str": "nan"
+},
+{
+"key": "c011",
+"int": 0,
+"float": "0.0",
+"bool": true,
+"str": "true"
+},
+{
+"key": "c012",
+"int": 0,
+"float": "0.0",
+"bool": false,
+"str": "False"
+},
+{
+"key": "c013",
+"int": 0,
+"float": "0.0",
+"bool": true,
+"str": "yes"
+},
+{
+"key": "c014",
+"int": 0,
+"float": "0.0",
+"bool": false,
+"str": "NO"
+},
+{
+"key": "c015",
+"int": 0,
+"float": "0.0",
+"bool": false,
+"str": "f"
+},
+{
+"key": "c016",
+"int": 0,
+"float": "0.0",
+"bool": true,
+"str": "t"
+},
+{
+"key": "c017",
+"int": 1,
+"float": "1.0",
+"bool": true,
+"str": "1"
+},
+{
+"key": "c018",
+"int": 0,
+"float": "0.0",
+"bool": false,
+"str": "0"
+},
+{
+"key": "c019",
+"int": 2,
+"float": "2.5",
+"bool": true,
+"str": "2.5"
+},
+{
+"key": "c020",
+"int": 0,
+"float": "0.0",
+"bool": false,
+"str": "0.0"
+},
+{
+"key": "c021",
+"int": 0,
+"float": "0.0",
+"bool": false,
+"str": "x y"
+},
+{
+"key": "c022",
+"int": 0,
+"float": "-0.0",
+"bool": false,
+"str": "  -0  "
+},
+{
+"key": "c023",
+"int": 0,
+"float": "0.0",
+"bool": false,
+"str": "None"
+},
+{
+"key": "c024",
+"int": 0,
+"float": "0.0",
+"bool": false,
+"str": "@x"
+},
+{
+"key": "c025",
+"int": 0,
+"float": "0.0",
+"bool": false,
+"str": "#c"
+},
+{
+"key": "c026",
+"int": 0,
+"float": "0.0",
+"bool": false,
+"str": "yes;no"
+},
+{
+"key": "c027",
+"int": 0,
+"float": "0.0",
+"bool": false,
+"str": "a=b"
+},
+{
+"key": "c028",
+"int": 3,
+"float": "3.0",
+"bool": true,
+"str": "+3"
+},
+{
+"key": "c029",
+"int": 3,
+"float": "3.0",
+"bool": true,
+"str": "3."
+},
+{
+"key": "c030",
+"int": 0,
+"float": "0.5",
+"bool": true,
+"str": ".5"
+},
+{
+"key": "c031",
+"int": 0,
+"float": "0.5",
+"bool": true,
+"str": "5e-1"
+},
+{
+"key": "c032",
+"int": 250,
+"float": "250.0",
+"bool": true,
+"str": "2.5e2"
+},
+{
+"key": "c033",
+"int": 0,
+"float": "0.5",
+"bool": true,
+"str": "0.5 "
+},
+{
+"key": "c034",
+"int": 2,
+"float": "1.5",
+"bool": true,
+"str": "  1.5"
+},
+{
+"key": "c035",
+"int": 8,
+"float": "7.5",
+"bool": true,
+"str": "7.5"
+},
+{
+"key": "c036",
+"int": 0,
+"float": "-0.5",
+"bool": true,
+"str": "-0.5"
+},
+{
+"key": "c037",
+"int": 0,
+"float": "0.0",
+"bool": false,
+"str": "1e-400"
+},
+{
+"key": "c038",
+"int": 0,
+"float": "0.0",
+"bool": true,
+"str": "['1', '2']",
+"strlist": [
+"1",
+"2"
+],
+"int_elems": [
+1,
+2
+],
+"float_elems": [
+"1.0",
+"2.0"
+],
+"bool_elems": [
+true,
+true
+]
+},
+{
+"key": "c039",
+"int": 0,
+"float": "0.0",
+"bool": true,
+"str": "['a', 'b c']",
+"strlist": [
+"a",
+"b c"
+],
+"int_elems": [
+0,
+0
+],
+"float_elems": [
+"0.0",
+"0.0"
+]
+},
+{
+"key": "c040",
+"int": 0,
+"float": "0.0",
+"bool": true,
+"str": "['1.5', 'x']",
+"strlist": [
+"1.5",
+"x"
+],
+"int_elems": [
+2,
+0
+],
+"float_elems": [
+"1.5",
+"0.0"
+]
+},
+{
+"key": "c041",
+"int": 0,
+"float": "0.0",
+"bool": true,
+"str": "['1', '2', '3']",
+"strlist": [
+"1",
+"2",
+"3"
+],
+"int_elems": [
+1,
+2,
+3
+],
+"float_elems": [
+"1.0",
+"2.0",
+"3.0"
+],
+"bool_elems": [
+true,
+true,
+true
+]
+},
+{
+"key": "c042",
+"int": 0,
+"float": "0.0",
+"bool": true,
+"str": "['true', 'false']",
+"strlist": [
+"true",
+"false"
+],
+"int_elems": [
+0,
+0
+],
+"float_elems": [
+"0.0",
+"0.0"
+],
+"bool_elems": [
+true,
+false
+]
+},
+{
+"key": "c043",
+"int": 0,
+"float": "0.0",
+"bool": true,
+"str": "[2.5]",
+"strlist": [
+"2.5"
+],
+"int_elems": [
+2
+],
+"float_elems": [
+"2.5"
+],
+"bool_elems": [
+true
+]
+},
+{
+"key": "c044",
+"int": 0,
+"float": "0.0",
+"bool": true,
+"str": "['only']",
+"strlist": [
+"only"
+],
+"int_elems": [
+0
+],
+"float_elems": [
+"0.0"
+]
+},
+{
+"key": "c045",
+"int": 0,
+"float": "0.0",
+"bool": true,
+"str": "[None]",
+"strlist": [
+"None"
+],
+"int_elems": [
+0
+],
+"float_elems": [
+"0.0"
+],
+"bool_elems": [
+false
+]
+},
+{
+"key": "c046",
+"int": 0,
+"float": "0.0",
+"bool": true,
+"str": "['a', None]",
+"strlist": [
+"a",
+"None"
+],
+"int_elems": [
+0,
+0
+],
+"float_elems": [
+"0.0",
+"0.0"
+]
+},
+{
+"key": "c047",
+"int": 0,
+"float": "0.0",
+"bool": false,
+"str": "None",
+"strlist": [],
+"int_elems": [],
+"float_elems": [],
+"bool_elems": []
+},
+{
+"key": "c048",
+"int": 0,
+"float": "0.0",
+"bool": true,
+"str": "['', 'x']",
+"strlist": [
+"",
+"x"
+],
+"int_elems": [
+0,
+0
+],
+"float_elems": [
+"0.0",
+"0.0"
+]
+},
+{
+"key": "c049",
+"int": 0,
+"float": "0.0",
+"bool": true,
+"str": "['0', '', 'x']",
+"strlist": [
+"0",
+"",
+"x"
+],
+"int_elems": [
+0,
+0,
+0
+],
+"float_elems": [
+"0.0",
+"0.0",
+"0.0"
+]
+},
+{
+"key": "c050",
+"int": 0,
+"float": "0.0",
+"bool": true,
+"str": "[[1, 2], 'x']",
+"strlist": [
+"[1, 2]",
+"x"
+],
+"int_elems": [
+0,
+0
+],
+"float_elems": [
+"0.0",
+"0.0"
+]
+},
+{
+"key": "c051",
+"int": 0,
+"float": "0.0",
+"bool": true,
+"str": "['yes', 'no']",
+"strlist": [
+"yes",
+"no"
+],
+"int_elems": [
+0,
+0
+],
+"float_elems": [
+"0.0",
+"0.0"
+],
+"bool_elems": [
+true,
+false
+]
+},
+{
+"key": "c052",
+"int": 0,
+"float": "0.0",
+"bool": true,
+"str": "['2.5', ' 3']",
+"strlist": [
+"2.5",
+" 3"
+],
+"int_elems": [
+2,
+3
+],
+"float_elems": [
+"2.5",
+"3.0"
+],
+"bool_elems": [
+true,
+true
+]
+},
+{
+"key": "c053",
+"int": 0,
+"float": "0.0",
+"bool": true,
+"str": "[7]",
+"strlist": [
+"7"
+],
+"int_elems": [
+7
+],
+"float_elems": [
+"7.0"
+],
+"bool_elems": [
+true
+]
+},
+{
+"key": "c054",
+"int": 0,
+"float": "0.0",
+"bool": true,
+"str": "[True]",
+"strlist": [
+"True"
+],
+"int_elems": [
+1
+],
+"float_elems": [
+"1.0"
+],
+"bool_elems": [
+true
+]
+},
+{
+"key": "c055",
+"int": 0,
+"float": "0.0",
+"bool": true,
+"str": "['1e3', '-2']",
+"strlist": [
+"1e3",
+"-2"
+],
+"int_elems": [
+1000,
+-2
+],
+"float_elems": [
+"1000.0",
+"-2.0"
+],
+"bool_elems": [
+true,
+true
+]
+},
+{
+"key": "c056",
+"int": 0,
+"float": "0.0",
+"bool": false,
+"str": "None",
+"strlist": [],
+"int_elems": [],
+"float_elems": [],
+"bool_elems": []
+},
+{
+"key": "c057",
+"int": 0,
+"float": "0.0",
+"bool": true,
+"str": "b'bytes'"
+},
+{
+"key": "c058",
+"int": 8,
+"float": "7.5",
+"bool": true,
+"str": "7.5"
+},
+{
+"key": "c059",
+"int": 0,
+"float": "0.0",
+"bool": true,
+"str": "{'k': 1}"
+}
+]

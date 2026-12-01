@@ -68,9 +68,7 @@ pub fn decode_value(reply: &[u8]) -> Option<f64> {
         return None;
     }
     let digits = std::str::from_utf8(&reply[7..11]).ok()?;
-    i64::from_str_radix(digits, 16)
-        .ok()
-        .map(|v| v as f64 * 0.1)
+    i64::from_str_radix(digits, 16).ok().map(|v| v as f64 * 0.1)
 }
 
 /// A Delta DTA controller through a [`Transport`]. Reads SV and PV of `station`, and BT from
@@ -121,9 +119,15 @@ impl DeltaDevice {
     }
 
     /// Reads a register of `station` (function 3, one word).
-    pub fn read_register(&mut self, station: u8, address: &str) -> Result<Option<f64>, TransportError> {
+    pub fn read_register(
+        &mut self,
+        station: u8,
+        address: &str,
+    ) -> Result<Option<f64>, TransportError> {
         let request = message2send(station, 3, address, "1");
-        Ok(self.exchange(&request)?.and_then(|reply| decode_value(&reply)))
+        Ok(self
+            .exchange(&request)?
+            .and_then(|reply| decode_value(&reply)))
     }
 
     /// Writes a set point to `station` (function 6) (Python `writeDTE`). The value is truncated
@@ -189,7 +193,10 @@ mod tests {
     fn frames_match_python() {
         assert_eq!(message2send(1, 3, PV_ADDRESS, "1"), ":010347000001B4\r\n");
         assert_eq!(message2send(1, 3, SV_ADDRESS, "1"), ":010347010001B3\r\n");
-        assert_eq!(message2send(1, 6, SV_ADDRESS, "00C8"), ":0106470100C8E9\r\n");
+        assert_eq!(
+            message2send(1, 6, SV_ADDRESS, "00C8"),
+            ":0106470100C8E9\r\n"
+        );
         assert_eq!(message2send(12, 3, PV_ADDRESS, "1"), ":120347000001A3\r\n");
     }
 

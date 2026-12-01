@@ -31,7 +31,8 @@ pub struct ComputedOptions {
     /// Take the AUC base temperature from BT at the begin event (`AUCbaseFlag`).
     pub auc_base_from_bt: bool,
     /// Constant AUC base in the profile's temperature unit (`AUCbase`).
-    /// `None` uses Artisan's default for the unit: 212 for F, 110 for C (`canvas.py`).
+    /// `None` uses Artisan's default for the unit: 212 for F, 100 for C. canvas.py stores
+    /// 212 F and converts it with `fromFtoCstrict` (its comment saying "110C" is wrong).
     pub auc_base: Option<f64>,
     /// Decimals for percentage values such as weight loss (`percent_decimals`). Artisan's default is 1.
     pub percent_decimals: usize,
@@ -190,7 +191,7 @@ pub(crate) fn default_auc_base(mode: char) -> f64 {
     if mode == 'F' {
         212.0
     } else {
-        110.0
+        100.0
     }
 }
 

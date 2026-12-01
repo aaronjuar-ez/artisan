@@ -263,10 +263,8 @@ fn smooth_and_delta(
     };
     ch.smooth.push(st);
 
-    let mut rate;
-    let plot_before_limits;
-    if timex.len() > 1 {
-        rate = compute_ror(t_final, timex, &ch.smooth, &ch.unfiltered, ds);
+    let plot_before_limits = if timex.len() > 1 {
+        let mut rate = compute_ror(t_final, timex, &ch.smooth, &ch.unfiltered, ds);
         ch.unfiltered.push(rate);
         let uf = round_half_even(delta_filter as f64 / 2.0) as usize;
         if delta_filter != 0 && uf != 0 && timex.len() > uf && ch.unfiltered.len() > uf {
@@ -274,11 +272,11 @@ fn smooth_and_delta(
             let w: Vec<f64> = (1..=uf).map(|x| x as f64).collect();
             rate = decay_average(timex, &temp, &w, interval);
         }
-        plot_before_limits = rate;
+        rate
     } else {
         ch.unfiltered.push(0.0);
-        plot_before_limits = 0.0;
-    }
+        0.0
+    };
     let plot = match limits {
         Some((lo, hi)) if !(lo < plot_before_limits && plot_before_limits < hi) => None,
         _ => Some(plot_before_limits),

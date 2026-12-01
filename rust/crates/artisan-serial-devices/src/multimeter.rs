@@ -325,7 +325,9 @@ mod tests {
     #[test]
     fn dt301_decodes_nibbles_as_decimal_digits() {
         // Digits 1, 2, 3, 4 give 0x1234 = 4660, so 466.0.
-        let reply = [0xFC, 0x13, 0x01, 0x02, 0x03, 0x04, 0x00, 0x00, 0x00, 0x00, 0xF3];
+        let reply = [
+            0xFC, 0x13, 0x01, 0x02, 0x03, 0x04, 0x00, 0x00, 0x00, 0x00, 0xF3,
+        ];
         assert_eq!(decode_dt301(&reply), Some(466.0));
     }
 
@@ -354,6 +356,10 @@ mod tests {
         let good = vec![0xFC, 0x13, 0x00, 0x00, 0x01, 0x00, 0, 0, 0, 0, 0xF3];
         let port = ScriptedPort::new()
             .expect(&DT301_REQUEST, Some(&good))
+            .expect(&DT301_REQUEST, None)
+            .expect(&DT301_REQUEST, None)
+            .expect(&DT301_REQUEST, None)
+            .expect(&DT301_REQUEST, None)
             .expect(&DT301_REQUEST, None)
             .expect(&DT301_REQUEST, None)
             .expect(&DT301_REQUEST, None);

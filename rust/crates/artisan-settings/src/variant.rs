@@ -53,7 +53,11 @@ fn push_qstring(out: &mut Vec<u8>, s: &str) {
 /// Serialises a variant with its type id, as `QDataStream << QVariant` does.
 pub fn encode(v: &Variant, out: &mut Vec<u8>) {
     match v {
-        Variant::Invalid => out.extend_from_slice(&T_INVALID.to_be_bytes()),
+        Variant::Invalid => {
+            // Qt follows the null type id with a 0xFFFFFFFF marker.
+            out.extend_from_slice(&T_INVALID.to_be_bytes());
+            out.extend_from_slice(&u32::MAX.to_be_bytes());
+        }
         Variant::Bool(b) => {
             out.extend_from_slice(&T_BOOL.to_be_bytes());
             out.push(u8::from(*b));
@@ -158,7 +162,12 @@ impl Reader<'_> {
         }
         let ty = self.u32()?;
         Some(match ty {
-            T_INVALID => Variant::Invalid,
+            T_INVALID => {
+                if self.data.get(self.pos..self.pos + 4) == Some(&u32::MAX.to_be_bytes()[..]) {
+                    self.pos += 4;
+                }
+                Variant::Invalid
+            }
             T_BOOL => Variant::Bool(self.take(1)?[0] != 0),
             T_INT => Variant::Int(i32::from_be_bytes(self.take(4)?.try_into().ok()?)),
             T_UINT => Variant::UInt(self.u32()?),

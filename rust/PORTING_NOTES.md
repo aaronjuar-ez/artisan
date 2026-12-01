@@ -168,3 +168,41 @@ been run (no hardware or libusb here).
 - Before the first valid frame, readings are `None` (Python returned 0).
 - Out-of-range JSON commands and wrong-state actions return errors. Python
   ignored them or only printed a message.
+
+## Events (artisan-events)
+
+Special events, buttons, sliders, quantifiers and .apal palettes. Quantifier
+grids, digitize, quantifier runs, clustering and calcEventValue are compared
+exactly with the real main.py/canvas.py methods (Qt stubbed).
+
+- **clusterEvents unit mismatch (likely Python bug, mirrored).** The gap is
+  measured in sample indices but compared with a minimum span in seconds.
+- **paletteValid (Python bug, not mirrored).** It never checks column 22
+  and checks column 23 twice. The Rust loader validates every column.
+- Action execution (serial, Modbus, IO, Hottop and so on) is not ported:
+  buttons and sliders return the command to run.
+
+## Toolchain
+
+`rust/rust-toolchain.toml` pins Rust 1.100.1 so local and CI clippy agree.
+Newer stable releases add lints that broke CI.
+- **Default AUC base is 100 °C, not 110.** canvas.py stores 212 °F and
+  converts it with `fromFtoCstrict`, which gives exactly 100 °C. Its comment
+  says "212F/110C", which is wrong. (The iOS port spotted this.)
+
+## Serial devices (artisan-serial-devices)
+
+TC4 and its extra channels, Fuji PXG4/PXR/PXF, Delta DTA, the CENTER
+302/303/306/309 families, Omega HH806AU/HH802U/HH506RA, Amprobe TMD-56,
+Mastech MS6514, Apollo DT301, Voltcraft PL-125, Behmor and Extech 755.
+Fuji and DTA frames match golden output from the real Python code.
+
+- **MS6514 status cases 10 and 138 (likely Python bug, mirrored).** They
+  read values that Python has just overwritten.
+- **Fuji CRC (deliberate change).** Python drops a zero CRC low byte and
+  sends one byte. Rust always sends two.
+- **Failed reads (deliberate change).** Fuji and DTA return `None`. Python
+  returned -0.1 or the last value.
+- Serial line settings (7E1/8E1/8O1) come from `line_settings(id)`.
+  `artisan_devices::serial::SerialSettings` has no parity or stop-bit fields
+  yet.

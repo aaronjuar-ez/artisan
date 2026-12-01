@@ -35,6 +35,10 @@ const fn line(baud_rate: u32, data_bits: u8, parity: Parity, timeout_ms: u64) ->
     }
 }
 
+/// The defaults of Python's `serialport.__init__` before any device is selected:
+/// 9600 baud, 8 data bits, odd parity, one stop bit and a 0.4 s timeout.
+pub const SERIALPORT_DEFAULT: LineSettings = line(9600, 8, Parity::Odd, 400);
+
 /// Settings for a device id from the registry, or `None` if this crate has no driver for the id
 /// or Python gives no fixed settings for it.
 pub fn line_settings(id: u16) -> Option<LineSettings> {
@@ -56,6 +60,8 @@ pub fn line_settings(id: u16) -> Option<LineSettings> {
         31 => line(19200, 8, Even, 700),
         // Arduino TC4.
         19 => line(115200, 8, NoParity, 800),
+        // EXTECH 755.
+        57 => line(9600, 8, NoParity, 700),
         // VOLTCRAFT PL-125-T2 and PL-125-T4.
         67 | 77 => line(9600, 8, NoParity, 700),
         // Behmor BT/CT and its extra channel devices.
@@ -90,9 +96,19 @@ mod tests {
     }
 
     #[test]
+    fn serialport_defaults_match_python_init() {
+        // test_comm.py::test_serialport_initialization
+        assert_eq!(SERIALPORT_DEFAULT.baud_rate, 9600);
+        assert_eq!(SERIALPORT_DEFAULT.data_bits, 8);
+        assert_eq!(SERIALPORT_DEFAULT.parity, Parity::Odd);
+        assert_eq!(SERIALPORT_DEFAULT.stop_bits, 1);
+        assert_eq!(SERIALPORT_DEFAULT.timeout, Duration::from_millis(400));
+    }
+
+    #[test]
     fn unported_ids_have_no_settings() {
         assert_eq!(line_settings(53), None);
         assert_eq!(line_settings(18), None);
-        assert_eq!(line_settings(57), None);
+        assert_eq!(line_settings(58), None);
     }
 }

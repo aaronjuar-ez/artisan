@@ -325,7 +325,7 @@ mod tests {
     fn short_reply_is_retried() {
         let port = ScriptedPort::new()
             .expect(&REQUEST, Some(&[0x00, 0x00]))
-            .expect(&REQUEST, Some(&r302(0x04, 0x00, 0x32)));
+            .expect(&REQUEST, Some(&r302(0x04, 0x00, 0x50)));
         let mut dev = CenterDevice::new(Box::new(port.clone()), CenterModel::C302);
         let s = dev.read().unwrap();
         assert_eq!(s.et, Some(50.0));
@@ -347,7 +347,7 @@ mod tests {
     #[test]
     fn decode_failure_closes_the_port_and_next_read_reopens_it() {
         let bad = r302(0x00, 0xFA, 0xBC);
-        let good = r302(0x04, 0x00, 0x32);
+        let good = r302(0x04, 0x00, 0x50);
         let port = ScriptedPort::new()
             .expect(&REQUEST, Some(&bad))
             .expect(&REQUEST, Some(&good));

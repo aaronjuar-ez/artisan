@@ -17,12 +17,19 @@
 //! * [`weight`]: weight item model and weighing thresholds (`weight.py`).
 
 pub mod account;
+pub mod blend;
 pub mod config;
 pub mod connection;
 pub mod error;
+pub mod queue;
+pub mod roast;
+pub mod schedule;
+pub mod stock;
+pub mod sync;
 pub(crate) mod py;
 pub(crate) mod storage;
 pub mod util;
+pub mod weight;
 #[cfg(test)]
 pub(crate) mod testutil;
 

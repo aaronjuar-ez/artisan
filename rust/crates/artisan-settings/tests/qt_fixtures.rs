@@ -1,6 +1,6 @@
 //! Byte-for-byte checks against files written by Qt 6.12 (PyQt6 QSettings, IniFormat).
 
-use artisan_settings::{double_to_text, escape_key, Settings, Theme, Value};
+use artisan_settings::{double_to_text, Settings, Theme, Value};
 
 const FIX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/");
 
@@ -107,6 +107,7 @@ fn qt_written_mixed_files_round_trip() {
         "qt_mixed_types.ini",
         "qt_groups_escapes.ini",
         "qt_floats_lists.ini",
+        "qt_typed.ini",
     ] {
         let original = fixture(name);
         let parsed = Settings::from_ini_bytes(&original);
