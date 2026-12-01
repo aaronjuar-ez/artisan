@@ -6,3 +6,10 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+artisan-devices = { path = "../artisan-devices" }
+artisan-profile = { path = "../artisan-profile" }
+artisan-pyliteral = { path = "../artisan-pyliteral" }
+artisan-units = { path = "../artisan-units" }
+
+[dev-dependencies]
+serde_json.workspace = true

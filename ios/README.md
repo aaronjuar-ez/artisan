@@ -67,6 +67,6 @@ Do not edit the generated Swift file by hand.
 
 ## Device protocols
 
-Byte-level codecs for Acaia scales, BlueDOT and Kaleido are not in `artisan-ffi` yet.
-`rust/crates/artisan-ffi/src/protocols/` is a placeholder until `rust/crates/artisan-ble`
-lands; then its codecs are mapped there.
+Bluetooth codecs come from `rust/crates/artisan-ble` (Acaia scales, BlueDOT,
+ColorTrack, Santoker R, Lebrew) and are exposed as `DeviceProtocol`; CoreBluetooth
+scanning, connections and GATT writes live in `ArtisanLive/BLEManager.swift`.

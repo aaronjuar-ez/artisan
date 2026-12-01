@@ -13,7 +13,7 @@ only maps types.
 | CSV import/export | Delegates to `artisan-profile` (`from_artisan_csv`, `to_artisan_csv`) |
 | °C/°F conversion | Delegates to `artisan-units` |
 | Roast simulator | Synthetic curve in `artisan-ffi/src/simulator.rs`, replayed by `artisan_devices::simulator::Simulator` |
-| Acaia / BlueDOT / Kaleido codecs | Placeholder in `artisan-ffi/src/protocols/`; will map `artisan-ble` when it lands |
+| Bluetooth codecs (Acaia, BlueDOT, ColorTrack, Santoker R, Lebrew) | Delegates to `artisan-ble`; `artisan-ffi/src/protocols/` maps types and UUID strings. Kaleido/Mugma (TCP/WebSocket) are not exposed yet |
 | Live recording | Minimal store in `artisan-ffi/src/recorder.rs`; will switch to `artisan-recorder` when it lands |
 
 Findings for the core crates:
@@ -21,7 +21,6 @@ Findings for the core crates:
 - `artisan_signal::compute_deltas` treats a missing BT (`None`) as 0.0, so RoR spikes next to dropouts.
 - `compute_deltas` takes its window in samples; the iOS settings use seconds, so artisan-ffi converts with the mean sampling interval.
 - `ComputedInfo` rounds values (AUC to an integer); the core default AUC base is 110 °C while the FFI documents 100 °C / 212 °F and passes it explicitly.
-- `artisan-ble` should take the characteristic with the bytes; `DeviceProtocol.feed` will gain a characteristic argument then (FFI API change).
 
 Core API wishes:
 

@@ -24,6 +24,7 @@ artisan-pyliteral = { path = "../artisan-pyliteral" }
 artisan-signal = { path = "../artisan-signal" }
 artisan-units = { path = "../artisan-units" }
 artisan-devices = { path = "../artisan-devices" }
+artisan-ble = { path = "../artisan-ble" }
 serde_json.workspace = true
 thiserror.workspace = true
 uniffi = "0.29"

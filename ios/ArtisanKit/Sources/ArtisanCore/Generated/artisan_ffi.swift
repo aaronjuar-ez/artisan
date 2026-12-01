@@ -564,35 +564,46 @@ fileprivate struct FfiConverterData: FfiConverterRustBuffer {
 
 
 /**
- * Stateful byte-stream decoder/encoder for one connected device.
+ * Stateful codec for one connected device. Drive it as documented in artisan-ble:
+ * `bind_connection` after matching, subscribe to the notify characteristics, perform
+ * the writes from `on_connected`, then `feed` every notification (performing `Send`
+ * readings in order) and call `heartbeat` every `heartbeat_interval_s` seconds.
  */
 public protocol DeviceProtocolProtocol: AnyObject, Sendable {
     
     /**
-     * Messages to write right after connecting (handshake, enable notifications).
+     * Call once connected, before `on_connected`. `service_uuid` is the matched
+     * service (`None` for name-only matches), `device_name` the advertised name.
      */
-    func connectMessages()  -> [Data]
+    func bindConnection(serviceUuid: String?, deviceName: String?) 
     
     /**
-     * Feeds received bytes (one notification or a chunk of a stream) and returns decoded readings.
+     * Decodes one notification from `characteristic`.
      */
-    func feed(data: Data)  -> [DeviceReading]
+    func feed(characteristic: String, data: Data)  -> [DeviceReading]
+    
+    func heartbeat()  -> [BleWrite]
     
     /**
-     * Seconds between heartbeat writes, 0 if none is needed.
+     * Seconds between `heartbeat` calls, 0 if none is needed.
      */
     func heartbeatIntervalS()  -> Double
     
-    /**
-     * Messages to write on each heartbeat (and for polling devices, the poll request).
-     */
-    func heartbeatMessages()  -> [Data]
-    
     func kind()  -> DeviceProtocolKind
+    
+    /**
+     * Initial writes, after notifications are subscribed. Call it even for name-only matches.
+     */
+    func onConnected()  -> [BleWrite]
+    
+    func onDisconnected() 
     
 }
 /**
- * Stateful byte-stream decoder/encoder for one connected device.
+ * Stateful codec for one connected device. Drive it as documented in artisan-ble:
+ * `bind_connection` after matching, subscribe to the notify characteristics, perform
+ * the writes from `on_connected`, then `feed` every notification (performing `Send`
+ * readings in order) and call `heartbeat` every `heartbeat_interval_s` seconds.
  */
 open class DeviceProtocol: DeviceProtocolProtocol, @unchecked Sendable {
     fileprivate let pointer: UnsafeMutableRawPointer!
@@ -655,42 +666,42 @@ public convenience init(kind: DeviceProtocolKind) {
 
     
     /**
-     * Messages to write right after connecting (handshake, enable notifications).
+     * Call once connected, before `on_connected`. `service_uuid` is the matched
+     * service (`None` for name-only matches), `device_name` the advertised name.
      */
-open func connectMessages() -> [Data]  {
-    return try!  FfiConverterSequenceData.lift(try! rustCall() {
-    uniffi_artisan_ffi_fn_method_deviceprotocol_connect_messages(self.uniffiClonePointer(),$0
+open func bindConnection(serviceUuid: String?, deviceName: String?)  {try! rustCall() {
+    uniffi_artisan_ffi_fn_method_deviceprotocol_bind_connection(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(serviceUuid),
+        FfiConverterOptionString.lower(deviceName),$0
     )
-})
+}
 }
     
     /**
-     * Feeds received bytes (one notification or a chunk of a stream) and returns decoded readings.
+     * Decodes one notification from `characteristic`.
      */
-open func feed(data: Data) -> [DeviceReading]  {
+open func feed(characteristic: String, data: Data) -> [DeviceReading]  {
     return try!  FfiConverterSequenceTypeDeviceReading.lift(try! rustCall() {
     uniffi_artisan_ffi_fn_method_deviceprotocol_feed(self.uniffiClonePointer(),
+        FfiConverterString.lower(characteristic),
         FfiConverterData.lower(data),$0
     )
 })
 }
     
-    /**
-     * Seconds between heartbeat writes, 0 if none is needed.
-     */
-open func heartbeatIntervalS() -> Double  {
-    return try!  FfiConverterDouble.lift(try! rustCall() {
-    uniffi_artisan_ffi_fn_method_deviceprotocol_heartbeat_interval_s(self.uniffiClonePointer(),$0
+open func heartbeat() -> [BleWrite]  {
+    return try!  FfiConverterSequenceTypeBleWrite.lift(try! rustCall() {
+    uniffi_artisan_ffi_fn_method_deviceprotocol_heartbeat(self.uniffiClonePointer(),$0
     )
 })
 }
     
     /**
-     * Messages to write on each heartbeat (and for polling devices, the poll request).
+     * Seconds between `heartbeat` calls, 0 if none is needed.
      */
-open func heartbeatMessages() -> [Data]  {
-    return try!  FfiConverterSequenceData.lift(try! rustCall() {
-    uniffi_artisan_ffi_fn_method_deviceprotocol_heartbeat_messages(self.uniffiClonePointer(),$0
+open func heartbeatIntervalS() -> Double  {
+    return try!  FfiConverterDouble.lift(try! rustCall() {
+    uniffi_artisan_ffi_fn_method_deviceprotocol_heartbeat_interval_s(self.uniffiClonePointer(),$0
     )
 })
 }
@@ -700,6 +711,22 @@ open func kind() -> DeviceProtocolKind  {
     uniffi_artisan_ffi_fn_method_deviceprotocol_kind(self.uniffiClonePointer(),$0
     )
 })
+}
+    
+    /**
+     * Initial writes, after notifications are subscribed. Call it even for name-only matches.
+     */
+open func onConnected() -> [BleWrite]  {
+    return try!  FfiConverterSequenceTypeBleWrite.lift(try! rustCall() {
+    uniffi_artisan_ffi_fn_method_deviceprotocol_on_connected(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func onDisconnected()  {try! rustCall() {
+    uniffi_artisan_ffi_fn_method_deviceprotocol_on_disconnected(self.uniffiClonePointer(),$0
+    )
+}
 }
     
 
@@ -1465,23 +1492,300 @@ public func FfiConverterTypeAnalysisSettings_lower(_ value: AnalysisSettings) ->
 }
 
 
+/**
+ * Result of matching an advertisement: the device kind and the service to use.
+ */
+public struct BleMatch {
+    public var kind: DeviceProtocolKind
+    public var service: BleServiceSpec
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(kind: DeviceProtocolKind, service: BleServiceSpec) {
+        self.kind = kind
+        self.service = service
+    }
+}
+
+#if compiler(>=6)
+extension BleMatch: Sendable {}
+#endif
+
+
+extension BleMatch: Equatable, Hashable {
+    public static func ==(lhs: BleMatch, rhs: BleMatch) -> Bool {
+        if lhs.kind != rhs.kind {
+            return false
+        }
+        if lhs.service != rhs.service {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(kind)
+        hasher.combine(service)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeBleMatch: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> BleMatch {
+        return
+            try BleMatch(
+                kind: FfiConverterTypeDeviceProtocolKind.read(from: &buf), 
+                service: FfiConverterTypeBleServiceSpec.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: BleMatch, into buf: inout [UInt8]) {
+        FfiConverterTypeDeviceProtocolKind.write(value.kind, into: &buf)
+        FfiConverterTypeBleServiceSpec.write(value.service, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBleMatch_lift(_ buf: RustBuffer) throws -> BleMatch {
+    return try FfiConverterTypeBleMatch.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBleMatch_lower(_ value: BleMatch) -> RustBuffer {
+    return FfiConverterTypeBleMatch.lower(value)
+}
+
+
+/**
+ * One GATT service a device can be reached through.
+ */
+public struct BleServiceSpec {
+    /**
+     * Advertised service UUID, `None` if the device matches by name only (BlueDOT).
+     */
+    public var serviceUuid: String?
+    /**
+     * Advertised name prefixes (case-sensitive, as in Artisan).
+     */
+    public var namePrefixes: [String]
+    /**
+     * Characteristics to subscribe to.
+     */
+    public var notifyCharacteristics: [String]
+    /**
+     * Characteristics the codec may write to (writes name their characteristic).
+     */
+    public var writeCharacteristics: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Advertised service UUID, `None` if the device matches by name only (BlueDOT).
+         */serviceUuid: String?, 
+        /**
+         * Advertised name prefixes (case-sensitive, as in Artisan).
+         */namePrefixes: [String], 
+        /**
+         * Characteristics to subscribe to.
+         */notifyCharacteristics: [String], 
+        /**
+         * Characteristics the codec may write to (writes name their characteristic).
+         */writeCharacteristics: [String]) {
+        self.serviceUuid = serviceUuid
+        self.namePrefixes = namePrefixes
+        self.notifyCharacteristics = notifyCharacteristics
+        self.writeCharacteristics = writeCharacteristics
+    }
+}
+
+#if compiler(>=6)
+extension BleServiceSpec: Sendable {}
+#endif
+
+
+extension BleServiceSpec: Equatable, Hashable {
+    public static func ==(lhs: BleServiceSpec, rhs: BleServiceSpec) -> Bool {
+        if lhs.serviceUuid != rhs.serviceUuid {
+            return false
+        }
+        if lhs.namePrefixes != rhs.namePrefixes {
+            return false
+        }
+        if lhs.notifyCharacteristics != rhs.notifyCharacteristics {
+            return false
+        }
+        if lhs.writeCharacteristics != rhs.writeCharacteristics {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(serviceUuid)
+        hasher.combine(namePrefixes)
+        hasher.combine(notifyCharacteristics)
+        hasher.combine(writeCharacteristics)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeBleServiceSpec: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> BleServiceSpec {
+        return
+            try BleServiceSpec(
+                serviceUuid: FfiConverterOptionString.read(from: &buf), 
+                namePrefixes: FfiConverterSequenceString.read(from: &buf), 
+                notifyCharacteristics: FfiConverterSequenceString.read(from: &buf), 
+                writeCharacteristics: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: BleServiceSpec, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.serviceUuid, into: &buf)
+        FfiConverterSequenceString.write(value.namePrefixes, into: &buf)
+        FfiConverterSequenceString.write(value.notifyCharacteristics, into: &buf)
+        FfiConverterSequenceString.write(value.writeCharacteristics, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBleServiceSpec_lift(_ buf: RustBuffer) throws -> BleServiceSpec {
+    return try FfiConverterTypeBleServiceSpec.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBleServiceSpec_lower(_ value: BleServiceSpec) -> RustBuffer {
+    return FfiConverterTypeBleServiceSpec.lower(value)
+}
+
+
+/**
+ * A GATT write the host must perform, in order.
+ */
+public struct BleWrite {
+    public var characteristic: String
+    public var data: Data
+    public var withResponse: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(characteristic: String, data: Data, withResponse: Bool) {
+        self.characteristic = characteristic
+        self.data = data
+        self.withResponse = withResponse
+    }
+}
+
+#if compiler(>=6)
+extension BleWrite: Sendable {}
+#endif
+
+
+extension BleWrite: Equatable, Hashable {
+    public static func ==(lhs: BleWrite, rhs: BleWrite) -> Bool {
+        if lhs.characteristic != rhs.characteristic {
+            return false
+        }
+        if lhs.data != rhs.data {
+            return false
+        }
+        if lhs.withResponse != rhs.withResponse {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(characteristic)
+        hasher.combine(data)
+        hasher.combine(withResponse)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeBleWrite: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> BleWrite {
+        return
+            try BleWrite(
+                characteristic: FfiConverterString.read(from: &buf), 
+                data: FfiConverterData.read(from: &buf), 
+                withResponse: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: BleWrite, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.characteristic, into: &buf)
+        FfiConverterData.write(value.data, into: &buf)
+        FfiConverterBool.write(value.withResponse, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBleWrite_lift(_ buf: RustBuffer) throws -> BleWrite {
+    return try FfiConverterTypeBleWrite.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBleWrite_lower(_ value: BleWrite) -> RustBuffer {
+    return FfiConverterTypeBleWrite.lower(value)
+}
+
+
 public struct DeviceDescriptor {
     public var kind: DeviceProtocolKind
     /**
      * Display name, e.g. "Acaia scale".
      */
     public var name: String
-    public var transports: [Transport]
+    public var services: [BleServiceSpec]
+    /**
+     * Produces bean and/or environment temperatures usable for logging.
+     */
+    public var providesTemperature: Bool
+    public var providesWeight: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
     public init(kind: DeviceProtocolKind, 
         /**
          * Display name, e.g. "Acaia scale".
-         */name: String, transports: [Transport]) {
+         */name: String, services: [BleServiceSpec], 
+        /**
+         * Produces bean and/or environment temperatures usable for logging.
+         */providesTemperature: Bool, providesWeight: Bool) {
         self.kind = kind
         self.name = name
-        self.transports = transports
+        self.services = services
+        self.providesTemperature = providesTemperature
+        self.providesWeight = providesWeight
     }
 }
 
@@ -1498,7 +1802,13 @@ extension DeviceDescriptor: Equatable, Hashable {
         if lhs.name != rhs.name {
             return false
         }
-        if lhs.transports != rhs.transports {
+        if lhs.services != rhs.services {
+            return false
+        }
+        if lhs.providesTemperature != rhs.providesTemperature {
+            return false
+        }
+        if lhs.providesWeight != rhs.providesWeight {
             return false
         }
         return true
@@ -1507,7 +1817,9 @@ extension DeviceDescriptor: Equatable, Hashable {
     public func hash(into hasher: inout Hasher) {
         hasher.combine(kind)
         hasher.combine(name)
-        hasher.combine(transports)
+        hasher.combine(services)
+        hasher.combine(providesTemperature)
+        hasher.combine(providesWeight)
     }
 }
 
@@ -1522,14 +1834,18 @@ public struct FfiConverterTypeDeviceDescriptor: FfiConverterRustBuffer {
             try DeviceDescriptor(
                 kind: FfiConverterTypeDeviceProtocolKind.read(from: &buf), 
                 name: FfiConverterString.read(from: &buf), 
-                transports: FfiConverterSequenceTypeTransport.read(from: &buf)
+                services: FfiConverterSequenceTypeBleServiceSpec.read(from: &buf), 
+                providesTemperature: FfiConverterBool.read(from: &buf), 
+                providesWeight: FfiConverterBool.read(from: &buf)
         )
     }
 
     public static func write(_ value: DeviceDescriptor, into buf: inout [UInt8]) {
         FfiConverterTypeDeviceProtocolKind.write(value.kind, into: &buf)
         FfiConverterString.write(value.name, into: &buf)
-        FfiConverterSequenceTypeTransport.write(value.transports, into: &buf)
+        FfiConverterSequenceTypeBleServiceSpec.write(value.services, into: &buf)
+        FfiConverterBool.write(value.providesTemperature, into: &buf)
+        FfiConverterBool.write(value.providesWeight, into: &buf)
     }
 }
 
@@ -2693,7 +3009,7 @@ extension ArtisanError: Foundation.LocalizedError {
 public enum DeviceProtocolKind {
     
     /**
-     * Acaia scales (Lunar, Pearl S, Pyxis, ...; new and legacy protocol).
+     * Acaia scales (all variants, legacy, modern and relay protocols).
      */
     case acaiaScale
     /**
@@ -2701,9 +3017,17 @@ public enum DeviceProtocolKind {
      */
     case blueDot
     /**
-     * Kaleido roasters (text protocol over WebSocket or serial).
+     * ColorTrack bean colour meter.
      */
-    case kaleido
+    case colorTrack
+    /**
+     * Santoker R roaster.
+     */
+    case santokerR
+    /**
+     * Lebrew RoastSee NEXT colour meter.
+     */
+    case lebrew
 }
 
 
@@ -2725,7 +3049,11 @@ public struct FfiConverterTypeDeviceProtocolKind: FfiConverterRustBuffer {
         
         case 2: return .blueDot
         
-        case 3: return .kaleido
+        case 3: return .colorTrack
+        
+        case 4: return .santokerR
+        
+        case 5: return .lebrew
         
         default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -2743,8 +3071,16 @@ public struct FfiConverterTypeDeviceProtocolKind: FfiConverterRustBuffer {
             writeInt(&buf, Int32(2))
         
         
-        case .kaleido:
+        case .colorTrack:
             writeInt(&buf, Int32(3))
+        
+        
+        case .santokerR:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .lebrew:
+            writeInt(&buf, Int32(5))
         
         }
     }
@@ -2779,18 +3115,31 @@ extension DeviceProtocolKind: Equatable, Hashable {}
 public enum DeviceReading {
     
     /**
-     * ET and/or BT (NaN if the device does not provide one), in °C unless `fahrenheit`.
+     * Bean temperature (BT) in °C.
      */
-    case temperature(et: Double, bt: Double, fahrenheit: Bool
+    case beanTemperature(celsius: Double
+    )
+    /**
+     * Environment temperature (ET) in °C.
+     */
+    case environmentTemperature(celsius: Double
     )
     case weight(grams: Double, stable: Bool
     )
     case battery(percent: UInt8
     )
+    case timer(seconds: Double
+    )
     /**
-     * Free-form device state, e.g. Kaleido variables.
+     * Bean colour, 0-100 (ColorTrack) or Agtron (Lebrew).
      */
-    case state(key: String, value: String
+    case color(value: Double
+    )
+    case tareButton
+    /**
+     * A write the host must perform before handling later readings.
+     */
+    case send(write: BleWrite
     )
 }
 
@@ -2809,16 +3158,27 @@ public struct FfiConverterTypeDeviceReading: FfiConverterRustBuffer {
         let variant: Int32 = try readInt(&buf)
         switch variant {
         
-        case 1: return .temperature(et: try FfiConverterDouble.read(from: &buf), bt: try FfiConverterDouble.read(from: &buf), fahrenheit: try FfiConverterBool.read(from: &buf)
+        case 1: return .beanTemperature(celsius: try FfiConverterDouble.read(from: &buf)
         )
         
-        case 2: return .weight(grams: try FfiConverterDouble.read(from: &buf), stable: try FfiConverterBool.read(from: &buf)
+        case 2: return .environmentTemperature(celsius: try FfiConverterDouble.read(from: &buf)
         )
         
-        case 3: return .battery(percent: try FfiConverterUInt8.read(from: &buf)
+        case 3: return .weight(grams: try FfiConverterDouble.read(from: &buf), stable: try FfiConverterBool.read(from: &buf)
         )
         
-        case 4: return .state(key: try FfiConverterString.read(from: &buf), value: try FfiConverterString.read(from: &buf)
+        case 4: return .battery(percent: try FfiConverterUInt8.read(from: &buf)
+        )
+        
+        case 5: return .timer(seconds: try FfiConverterDouble.read(from: &buf)
+        )
+        
+        case 6: return .color(value: try FfiConverterDouble.read(from: &buf)
+        )
+        
+        case 7: return .tareButton
+        
+        case 8: return .send(write: try FfiConverterTypeBleWrite.read(from: &buf)
         )
         
         default: throw UniffiInternalError.unexpectedEnumCase
@@ -2829,28 +3189,44 @@ public struct FfiConverterTypeDeviceReading: FfiConverterRustBuffer {
         switch value {
         
         
-        case let .temperature(et,bt,fahrenheit):
+        case let .beanTemperature(celsius):
             writeInt(&buf, Int32(1))
-            FfiConverterDouble.write(et, into: &buf)
-            FfiConverterDouble.write(bt, into: &buf)
-            FfiConverterBool.write(fahrenheit, into: &buf)
+            FfiConverterDouble.write(celsius, into: &buf)
+            
+        
+        case let .environmentTemperature(celsius):
+            writeInt(&buf, Int32(2))
+            FfiConverterDouble.write(celsius, into: &buf)
             
         
         case let .weight(grams,stable):
-            writeInt(&buf, Int32(2))
+            writeInt(&buf, Int32(3))
             FfiConverterDouble.write(grams, into: &buf)
             FfiConverterBool.write(stable, into: &buf)
             
         
         case let .battery(percent):
-            writeInt(&buf, Int32(3))
+            writeInt(&buf, Int32(4))
             FfiConverterUInt8.write(percent, into: &buf)
             
         
-        case let .state(key,value):
-            writeInt(&buf, Int32(4))
-            FfiConverterString.write(key, into: &buf)
-            FfiConverterString.write(value, into: &buf)
+        case let .timer(seconds):
+            writeInt(&buf, Int32(5))
+            FfiConverterDouble.write(seconds, into: &buf)
+            
+        
+        case let .color(value):
+            writeInt(&buf, Int32(6))
+            FfiConverterDouble.write(value, into: &buf)
+            
+        
+        case .tareButton:
+            writeInt(&buf, Int32(7))
+        
+        
+        case let .send(write):
+            writeInt(&buf, Int32(8))
+            FfiConverterTypeBleWrite.write(write, into: &buf)
             
         }
     }
@@ -3150,101 +3526,6 @@ extension TempUnit: Equatable, Hashable {}
 
 
 
-// Note that we don't yet support `indirect` for enums.
-// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
-
-public enum Transport {
-    
-    /**
-     * Bluetooth LE. UUIDs are uppercase 128-bit strings as CoreBluetooth prints them.
-     */
-    case ble(
-        /**
-         * Service UUIDs to scan for (empty = scan all and match by name).
-         */serviceUuids: [String], 
-        /**
-         * Advertised name prefixes that identify the device.
-         */namePrefixes: [String], notifyCharacteristic: String, 
-        /**
-         * `None` if the device needs no writes.
-         */writeCharacteristic: String?
-    )
-    /**
-     * WebSocket at ws://host:port/path; the user supplies the host.
-     */
-    case webSocket(defaultPort: UInt16, path: String
-    )
-}
-
-
-#if compiler(>=6)
-extension Transport: Sendable {}
-#endif
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeTransport: FfiConverterRustBuffer {
-    typealias SwiftType = Transport
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Transport {
-        let variant: Int32 = try readInt(&buf)
-        switch variant {
-        
-        case 1: return .ble(serviceUuids: try FfiConverterSequenceString.read(from: &buf), namePrefixes: try FfiConverterSequenceString.read(from: &buf), notifyCharacteristic: try FfiConverterString.read(from: &buf), writeCharacteristic: try FfiConverterOptionString.read(from: &buf)
-        )
-        
-        case 2: return .webSocket(defaultPort: try FfiConverterUInt16.read(from: &buf), path: try FfiConverterString.read(from: &buf)
-        )
-        
-        default: throw UniffiInternalError.unexpectedEnumCase
-        }
-    }
-
-    public static func write(_ value: Transport, into buf: inout [UInt8]) {
-        switch value {
-        
-        
-        case let .ble(serviceUuids,namePrefixes,notifyCharacteristic,writeCharacteristic):
-            writeInt(&buf, Int32(1))
-            FfiConverterSequenceString.write(serviceUuids, into: &buf)
-            FfiConverterSequenceString.write(namePrefixes, into: &buf)
-            FfiConverterString.write(notifyCharacteristic, into: &buf)
-            FfiConverterOptionString.write(writeCharacteristic, into: &buf)
-            
-        
-        case let .webSocket(defaultPort,path):
-            writeInt(&buf, Int32(2))
-            FfiConverterUInt16.write(defaultPort, into: &buf)
-            FfiConverterString.write(path, into: &buf)
-            
-        }
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeTransport_lift(_ buf: RustBuffer) throws -> Transport {
-    return try FfiConverterTypeTransport.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeTransport_lower(_ value: Transport) -> RustBuffer {
-    return FfiConverterTypeTransport.lower(value)
-}
-
-
-extension Transport: Equatable, Hashable {}
-
-
-
-
-
-
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
@@ -3264,6 +3545,30 @@ fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterString.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeBleMatch: FfiConverterRustBuffer {
+    typealias SwiftType = BleMatch?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeBleMatch.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeBleMatch.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -3296,30 +3601,6 @@ fileprivate struct FfiConverterOptionTypeRoastEventMark: FfiConverterRustBuffer 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-fileprivate struct FfiConverterOptionTypeDeviceProtocolKind: FfiConverterRustBuffer {
-    typealias SwiftType = DeviceProtocolKind?
-
-    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
-        guard let value = value else {
-            writeInt(&buf, Int8(0))
-            return
-        }
-        writeInt(&buf, Int8(1))
-        FfiConverterTypeDeviceProtocolKind.write(value, into: &buf)
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
-        switch try readInt(&buf) as Int8 {
-        case 0: return nil
-        case 1: return try FfiConverterTypeDeviceProtocolKind.read(from: &buf)
-        default: throw UniffiInternalError.unexpectedOptionalTag
-        }
-    }
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
 fileprivate struct FfiConverterOptionTypeFileFormat: FfiConverterRustBuffer {
     typealias SwiftType = FileFormat?
 
@@ -3338,6 +3619,31 @@ fileprivate struct FfiConverterOptionTypeFileFormat: FfiConverterRustBuffer {
         case 1: return try FfiConverterTypeFileFormat.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceUInt16: FfiConverterRustBuffer {
+    typealias SwiftType = [UInt16]
+
+    public static func write(_ value: [UInt16], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterUInt16.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [UInt16] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [UInt16]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterUInt16.read(from: &buf))
+        }
+        return seq
     }
 }
 
@@ -3394,23 +3700,48 @@ fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-fileprivate struct FfiConverterSequenceData: FfiConverterRustBuffer {
-    typealias SwiftType = [Data]
+fileprivate struct FfiConverterSequenceTypeBleServiceSpec: FfiConverterRustBuffer {
+    typealias SwiftType = [BleServiceSpec]
 
-    public static func write(_ value: [Data], into buf: inout [UInt8]) {
+    public static func write(_ value: [BleServiceSpec], into buf: inout [UInt8]) {
         let len = Int32(value.count)
         writeInt(&buf, len)
         for item in value {
-            FfiConverterData.write(item, into: &buf)
+            FfiConverterTypeBleServiceSpec.write(item, into: &buf)
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Data] {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [BleServiceSpec] {
         let len: Int32 = try readInt(&buf)
-        var seq = [Data]()
+        var seq = [BleServiceSpec]()
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
-            seq.append(try FfiConverterData.read(from: &buf))
+            seq.append(try FfiConverterTypeBleServiceSpec.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeBleWrite: FfiConverterRustBuffer {
+    typealias SwiftType = [BleWrite]
+
+    public static func write(_ value: [BleWrite], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeBleWrite.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [BleWrite] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [BleWrite]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeBleWrite.read(from: &buf))
         }
         return seq
     }
@@ -3515,31 +3846,6 @@ fileprivate struct FfiConverterSequenceTypeDeviceReading: FfiConverterRustBuffer
         return seq
     }
 }
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-fileprivate struct FfiConverterSequenceTypeTransport: FfiConverterRustBuffer {
-    typealias SwiftType = [Transport]
-
-    public static func write(_ value: [Transport], into buf: inout [UInt8]) {
-        let len = Int32(value.count)
-        writeInt(&buf, len)
-        for item in value {
-            FfiConverterTypeTransport.write(item, into: &buf)
-        }
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Transport] {
-        let len: Int32 = try readInt(&buf)
-        var seq = [Transport]()
-        seq.reserveCapacity(Int(len))
-        for _ in 0 ..< len {
-            seq.append(try FfiConverterTypeTransport.read(from: &buf))
-        }
-        return seq
-    }
-}
 public func convertTemperature(value: Double, from: TempUnit, to: TempUnit) -> Double  {
     return try!  FfiConverterDouble.lift(try! rustCall() {
     uniffi_artisan_ffi_fn_func_convert_temperature(
@@ -3596,13 +3902,15 @@ public func formatDuration(seconds: Double) -> String  {
 })
 }
 /**
- * Matches a BLE advertisement (local name and advertised service UUIDs) to a protocol.
+ * Matches an advertisement (local name or device name, advertised service UUIDs,
+ * manufacturer data keys) against all supported devices, in table order.
  */
-public func matchBleDevice(advertisedName: String, serviceUuids: [String]) -> DeviceProtocolKind?  {
-    return try!  FfiConverterOptionTypeDeviceProtocolKind.lift(try! rustCall() {
+public func matchBleDevice(advertisedName: String?, serviceUuids: [String], manufacturerKeys: [UInt16]) -> BleMatch?  {
+    return try!  FfiConverterOptionTypeBleMatch.lift(try! rustCall() {
     uniffi_artisan_ffi_fn_func_match_ble_device(
-        FfiConverterString.lower(advertisedName),
-        FfiConverterSequenceString.lower(serviceUuids),$0
+        FfiConverterOptionString.lower(advertisedName),
+        FfiConverterSequenceString.lower(serviceUuids),
+        FfiConverterSequenceUInt16.lower(manufacturerKeys),$0
     )
 })
 }
@@ -3646,25 +3954,31 @@ private let initializationResult: InitializationResult = {
     if (uniffi_artisan_ffi_checksum_func_format_duration() != 58536) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_artisan_ffi_checksum_func_match_ble_device() != 55838) {
+    if (uniffi_artisan_ffi_checksum_func_match_ble_device() != 34470) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_artisan_ffi_checksum_func_supported_devices() != 30740) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_artisan_ffi_checksum_method_deviceprotocol_connect_messages() != 16308) {
+    if (uniffi_artisan_ffi_checksum_method_deviceprotocol_bind_connection() != 47163) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_artisan_ffi_checksum_method_deviceprotocol_feed() != 64744) {
+    if (uniffi_artisan_ffi_checksum_method_deviceprotocol_feed() != 52349) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_artisan_ffi_checksum_method_deviceprotocol_heartbeat_interval_s() != 28409) {
+    if (uniffi_artisan_ffi_checksum_method_deviceprotocol_heartbeat() != 7406) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_artisan_ffi_checksum_method_deviceprotocol_heartbeat_messages() != 41914) {
+    if (uniffi_artisan_ffi_checksum_method_deviceprotocol_heartbeat_interval_s() != 61825) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_artisan_ffi_checksum_method_deviceprotocol_kind() != 36909) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_artisan_ffi_checksum_method_deviceprotocol_on_connected() != 7536) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_artisan_ffi_checksum_method_deviceprotocol_on_disconnected() != 7202) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_artisan_ffi_checksum_method_roastprofile_analyze() != 16091) {

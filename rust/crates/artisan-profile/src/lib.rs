@@ -200,3 +200,23 @@ mod tests {
         assert_eq!(p.event_index(RoastEvent::Drop), Some(1451));
     }
 }
+
+#[cfg(test)]
+mod json_float_tests {
+    use super::*;
+
+    #[test]
+    fn json_floats_round_trip_bit_exact() {
+        // 2 lb in grams as Artisan computes it; serde_json without
+        // `float_roundtrip` parses this one ulp off.
+        let w = 907.1847399994963_f64;
+        let p = Profile::from_json_str(r#"{"weight": [907.1847399994963, 0.0, "g"]}"#).unwrap();
+        let first = |p: &Profile| p.get("weight").unwrap().as_seq().unwrap()[0].as_f64().unwrap();
+        let got = first(&p);
+        assert_eq!(got.to_bits(), w.to_bits());
+        let alog = p.to_alog_string();
+        assert!(alog.contains("907.1847399994963"), "{alog}");
+        let back = Profile::from_json_str(&p.to_json_string()).unwrap();
+        assert_eq!(first(&back).to_bits(), w.to_bits());
+    }
+}

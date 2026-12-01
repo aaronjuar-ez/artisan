@@ -14,5 +14,5 @@ artisan-units = { path = "crates/artisan-units" }
 artisan-signal = { path = "crates/artisan-signal" }
 artisan-profile = { path = "crates/artisan-profile" }
 indexmap = "2"
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 thiserror = "1"

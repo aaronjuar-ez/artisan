@@ -6,3 +6,10 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+artisan-units = { path = "../artisan-units" }
+artisan-pyliteral = { path = "../artisan-pyliteral" }
+indexmap.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json = { workspace = true, features = ["float_roundtrip"] }

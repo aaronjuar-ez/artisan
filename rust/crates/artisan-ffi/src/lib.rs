@@ -401,32 +401,37 @@ impl SimulatorDevice {
 }
 
 // ---------------------------------------------------------------------------
-// Device protocols (byte-level parsing; transport lives in Swift)
+// Bluetooth LE devices (codecs from artisan-ble; CoreBluetooth lives in Swift)
+//
+// UUIDs cross the boundary as uppercase, hyphenated 128-bit strings
+// ("49535343-FE7D-4AE5-8FA9-9FAFD205E455"). 16- and 32-bit short forms passed in
+// from Swift are expanded with the Bluetooth base UUID.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
 pub enum DeviceProtocolKind {
-    /// Acaia scales (Lunar, Pearl S, Pyxis, ...; new and legacy protocol).
+    /// Acaia scales (all variants, legacy, modern and relay protocols).
     AcaiaScale,
     /// Thermoworks BlueDOT thermometer.
     BlueDot,
-    /// Kaleido roasters (text protocol over WebSocket or serial).
-    Kaleido,
+    /// ColorTrack bean colour meter.
+    ColorTrack,
+    /// Santoker R roaster.
+    SantokerR,
+    /// Lebrew RoastSee NEXT colour meter.
+    Lebrew,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, uniffi::Enum)]
-pub enum Transport {
-    /// Bluetooth LE. UUIDs are uppercase 128-bit strings as CoreBluetooth prints them.
-    Ble {
-        /// Service UUIDs to scan for (empty = scan all and match by name).
-        service_uuids: Vec<String>,
-        /// Advertised name prefixes that identify the device.
-        name_prefixes: Vec<String>,
-        notify_characteristic: String,
-        /// `None` if the device needs no writes.
-        write_characteristic: Option<String>,
-    },
-    /// WebSocket at ws://host:port/path; the user supplies the host.
-    WebSocket { default_port: u16, path: String },
+/// One GATT service a device can be reached through.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, uniffi::Record)]
+pub struct BleServiceSpec {
+    /// Advertised service UUID, `None` if the device matches by name only (BlueDOT).
+    pub service_uuid: Option<String>,
+    /// Advertised name prefixes (case-sensitive, as in Artisan).
+    pub name_prefixes: Vec<String>,
+    /// Characteristics to subscribe to.
+    pub notify_characteristics: Vec<String>,
+    /// Characteristics the codec may write to (writes name their characteristic).
+    pub write_characteristics: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, uniffi::Record)]
@@ -434,17 +439,41 @@ pub struct DeviceDescriptor {
     pub kind: DeviceProtocolKind,
     /// Display name, e.g. "Acaia scale".
     pub name: String,
-    pub transports: Vec<Transport>,
+    pub services: Vec<BleServiceSpec>,
+    /// Produces bean and/or environment temperatures usable for logging.
+    pub provides_temperature: bool,
+    pub provides_weight: bool,
+}
+
+/// Result of matching an advertisement: the device kind and the service to use.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, uniffi::Record)]
+pub struct BleMatch {
+    pub kind: DeviceProtocolKind,
+    pub service: BleServiceSpec,
+}
+
+/// A GATT write the host must perform, in order.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, uniffi::Record)]
+pub struct BleWrite {
+    pub characteristic: String,
+    pub data: Vec<u8>,
+    pub with_response: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum DeviceReading {
-    /// ET and/or BT (NaN if the device does not provide one), in °C unless `fahrenheit`.
-    Temperature { et: f64, bt: f64, fahrenheit: bool },
+    /// Bean temperature (BT) in °C.
+    BeanTemperature { celsius: f64 },
+    /// Environment temperature (ET) in °C.
+    EnvironmentTemperature { celsius: f64 },
     Weight { grams: f64, stable: bool },
     Battery { percent: u8 },
-    /// Free-form device state, e.g. Kaleido variables.
-    State { key: String, value: String },
+    Timer { seconds: f64 },
+    /// Bean colour, 0-100 (ColorTrack) or Agtron (Lebrew).
+    Color { value: f64 },
+    TareButton,
+    /// A write the host must perform before handling later readings.
+    Send { write: BleWrite },
 }
 
 #[uniffi::export]
@@ -452,46 +481,63 @@ pub fn supported_devices() -> Vec<DeviceDescriptor> {
     protocols::supported_devices()
 }
 
-/// Matches a BLE advertisement (local name and advertised service UUIDs) to a protocol.
+/// Matches an advertisement (local name or device name, advertised service UUIDs,
+/// manufacturer data keys) against all supported devices, in table order.
 #[uniffi::export]
-pub fn match_ble_device(advertised_name: String, service_uuids: Vec<String>) -> Option<DeviceProtocolKind> {
-    protocols::match_ble_device(&advertised_name, &service_uuids)
+pub fn match_ble_device(
+    advertised_name: Option<String>,
+    service_uuids: Vec<String>,
+    manufacturer_keys: Vec<u16>,
+) -> Option<BleMatch> {
+    protocols::match_ble_device(advertised_name.as_deref(), &service_uuids, &manufacturer_keys)
 }
 
-/// Stateful byte-stream decoder/encoder for one connected device.
+/// Stateful codec for one connected device. Drive it as documented in artisan-ble:
+/// `bind_connection` after matching, subscribe to the notify characteristics, perform
+/// the writes from `on_connected`, then `feed` every notification (performing `Send`
+/// readings in order) and call `heartbeat` every `heartbeat_interval_s` seconds.
 #[derive(uniffi::Object)]
 pub struct DeviceProtocol {
-    pub(crate) inner: Mutex<Box<dyn protocols::Codec>>,
+    pub(crate) inner: Mutex<protocols::Codec>,
 }
 
 #[uniffi::export]
 impl DeviceProtocol {
     #[uniffi::constructor]
     pub fn new(kind: DeviceProtocolKind) -> Arc<Self> {
-        Arc::new(DeviceProtocol { inner: Mutex::new(protocols::codec_for(kind)) })
+        Arc::new(DeviceProtocol { inner: Mutex::new(protocols::Codec::new(kind)) })
     }
 
     pub fn kind(&self) -> DeviceProtocolKind {
-        self.inner.lock().unwrap().kind()
+        self.inner.lock().unwrap().kind
     }
 
-    /// Messages to write right after connecting (handshake, enable notifications).
-    pub fn connect_messages(&self) -> Vec<Vec<u8>> {
-        self.inner.lock().unwrap().connect_messages()
+    /// Call once connected, before `on_connected`. `service_uuid` is the matched
+    /// service (`None` for name-only matches), `device_name` the advertised name.
+    pub fn bind_connection(&self, service_uuid: Option<String>, device_name: Option<String>) {
+        self.inner.lock().unwrap().bind_connection(service_uuid.as_deref(), device_name.as_deref())
     }
 
-    /// Feeds received bytes (one notification or a chunk of a stream) and returns decoded readings.
-    pub fn feed(&self, data: Vec<u8>) -> Vec<DeviceReading> {
-        self.inner.lock().unwrap().feed(&data)
+    /// Initial writes, after notifications are subscribed. Call it even for name-only matches.
+    pub fn on_connected(&self) -> Vec<BleWrite> {
+        self.inner.lock().unwrap().on_connected()
     }
 
-    /// Seconds between heartbeat writes, 0 if none is needed.
+    pub fn on_disconnected(&self) {
+        self.inner.lock().unwrap().on_disconnected()
+    }
+
+    /// Decodes one notification from `characteristic`.
+    pub fn feed(&self, characteristic: String, data: Vec<u8>) -> Vec<DeviceReading> {
+        self.inner.lock().unwrap().feed(&characteristic, &data)
+    }
+
+    /// Seconds between `heartbeat` calls, 0 if none is needed.
     pub fn heartbeat_interval_s(&self) -> f64 {
         self.inner.lock().unwrap().heartbeat_interval_s()
     }
 
-    /// Messages to write on each heartbeat (and for polling devices, the poll request).
-    pub fn heartbeat_messages(&self) -> Vec<Vec<u8>> {
-        self.inner.lock().unwrap().heartbeat_messages()
+    pub fn heartbeat(&self) -> Vec<BleWrite> {
+        self.inner.lock().unwrap().heartbeat()
     }
 }

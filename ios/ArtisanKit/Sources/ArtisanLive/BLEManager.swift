@@ -21,6 +21,12 @@ public struct DiscoveredDevice: Identifiable, Hashable, Sendable {
     public var kind: DeviceProtocolKind
     /// Device family from the core, e.g. "Acaia scale".
     public var kindName: String
+    /// The matched GATT service (UUIDs as full uppercase strings).
+    public var service: BleServiceSpec
+    /// Advertised name as matched, nil if the device advertised none.
+    public var advertisedName: String?
+    /// Whether the device family delivers ET/BT for logging.
+    public var providesTemperature: Bool
 }
 
 @MainActor
@@ -49,10 +55,13 @@ public final class BLEManager: NSObject, CBCentralManagerDelegate, CBPeripheralD
     @ObservationIgnored private var central: CBCentralManager?
     @ObservationIgnored private var peripherals: [UUID: CBPeripheral] = [:]
     @ObservationIgnored private var activePeripheral: CBPeripheral?
-    @ObservationIgnored private var link: BLETransport?
+    @ObservationIgnored private var link: DiscoveredDevice?
     @ObservationIgnored private var proto: DeviceProtocol?
-    @ObservationIgnored private var notifyChar: CBCharacteristic?
-    @ObservationIgnored private var writeChar: CBCharacteristic?
+    /// Notify characteristics found and still waiting for notifications to turn on.
+    @ObservationIgnored private var notifyChars: [CBUUID: CBCharacteristic] = [:]
+    @ObservationIgnored private var pendingNotify: Set<CBUUID> = []
+    /// Every characteristic of the connected peripheral, for writes by UUID.
+    @ObservationIgnored private var characteristics: [CBUUID: CBCharacteristic] = [:]
     @ObservationIgnored private var pendingServices = 0
     @ObservationIgnored private var scanRequested = false
     @ObservationIgnored private var heartbeat: Task<Void, Never>?
@@ -60,12 +69,6 @@ public final class BLEManager: NSObject, CBCentralManagerDelegate, CBPeripheralD
     /// Start of the connection clock; `LiveSample.timeS` values count from here.
     @ObservationIgnored private var epoch = ContinuousClock.now
     @ObservationIgnored private var lastTempTime: Double?
-
-    private struct BLETransport {
-        let services: [String]
-        let notify: String
-        let write: String?
-    }
 
     override public init() {
         super.init()
@@ -88,10 +91,10 @@ public final class BLEManager: NSObject, CBCentralManagerDelegate, CBPeripheralD
         scanRequested = true
         ensureCentral()
         guard let c = central, c.state == .poweredOn, !isScanning else { return }
-        // Scan for the service UUIDs of all supported BLE devices. With none
-        // declared, scan everything and filter by name in handleDiscovery.
+        // Scan everything: some devices (BlueDOT) advertise no service and match by
+        // name only, so a service filter would hide them. handleDiscovery filters.
         c.scanForPeripherals(
-            withServices: scanServiceFilter(),
+            withServices: nil,
             options: [CBCentralManagerScanOptionAllowDuplicatesKey: true]
         )
         isScanning = true
@@ -119,18 +122,12 @@ public final class BLEManager: NSObject, CBCentralManagerDelegate, CBPeripheralD
             connection = .failed("The device is out of range. Scan again.")
             return
         }
-        guard let linkInfo = transport(for: device.kind) else {
-            connectedID = id
-            connection = .failed("\(device.kindName) is not supported yet.")
-            return
-        }
-
         disconnect()
         stopScan()
 
         connectedID = id
         activePeripheral = peripheral
-        link = linkInfo
+        link = device
         proto = DeviceProtocol(kind: device.kind)
         peripheral.delegate = self
         epoch = ContinuousClock.now
@@ -164,29 +161,6 @@ public final class BLEManager: NSObject, CBCentralManagerDelegate, CBPeripheralD
         }
     }
 
-    private func scanServiceFilter() -> [CBUUID]? {
-        var uuids: [CBUUID] = []
-        for device in supportedDevices() {
-            for item in device.transports {
-                if case let .ble(services, _, _, _) = item {
-                    uuids += services.map { CBUUID(string: fullUUID($0)) }
-                }
-            }
-        }
-        return uuids.isEmpty ? nil : uuids
-    }
-
-    private func transport(for kind: DeviceProtocolKind) -> BLETransport? {
-        for device in supportedDevices() where device.kind == kind {
-            for item in device.transports {
-                if case let .ble(services, _, notify, write) = item {
-                    return BLETransport(services: services, notify: notify, write: write)
-                }
-            }
-        }
-        return nil
-    }
-
     private func handleState() {
         guard let c = central else { return }
         switch c.state {
@@ -211,19 +185,31 @@ public final class BLEManager: NSObject, CBCentralManagerDelegate, CBPeripheralD
 
     private func handleDiscovery(_ peripheral: CBPeripheral, advertisementData: [String: Any], rssi: Int) {
         guard rssi != 127 else { return } // 127 means "unavailable" in CoreBluetooth
-        let advertisedName = (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? peripheral.name ?? ""
+        let localName = (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? peripheral.name
+        let advertisedName = (localName?.isEmpty ?? true) ? nil : localName
         let serviceUUIDs = ((advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID]) ?? [])
             .map { fullUUID($0.uuidString) }
-        guard let kind = matchBleDevice(advertisedName: advertisedName, serviceUuids: serviceUUIDs) else { return }
+        // Manufacturer data starts with the 16-bit company identifier, little endian.
+        var manufacturerKeys: [UInt16] = []
+        if let data = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data, data.count >= 2 {
+            manufacturerKeys.append(UInt16(data[data.startIndex]) | (UInt16(data[data.startIndex + 1]) << 8))
+        }
+        guard let match = matchBleDevice(
+            advertisedName: advertisedName, serviceUuids: serviceUUIDs, manufacturerKeys: manufacturerKeys
+        ) else { return }
 
-        let kindName = supportedDevices().first(where: { $0.kind == kind })?.name ?? "Device"
+        let descriptor = Self.descriptors.first(where: { $0.kind == match.kind })
+        let kindName = descriptor?.name ?? "Device"
         peripherals[peripheral.identifier] = peripheral
         let device = DiscoveredDevice(
             id: peripheral.identifier,
-            name: advertisedName.isEmpty ? kindName : advertisedName,
+            name: advertisedName ?? kindName,
             rssi: rssi,
-            kind: kind,
-            kindName: kindName
+            kind: match.kind,
+            kindName: kindName,
+            service: match.service,
+            advertisedName: advertisedName,
+            providesTemperature: descriptor?.providesTemperature ?? false
         )
         if let index = discovered.firstIndex(where: { $0.id == device.id }) {
             discovered[index] = device
@@ -240,10 +226,14 @@ public final class BLEManager: NSObject, CBCentralManagerDelegate, CBPeripheralD
         p.identifier == activePeripheral?.identifier
     }
 
+    /// Supported device families from the core (static table, read once).
+    private static let descriptors = supportedDevices()
+
     private func handleConnected(_ p: CBPeripheral) {
         guard isCurrent(p), let link else { return }
-        let services = link.services.map { CBUUID(string: fullUUID($0)) }
-        p.discoverServices(services.isEmpty ? nil : services)
+        proto?.bindConnection(serviceUuid: link.service.serviceUuid, deviceName: link.advertisedName)
+        // Name-only devices (no service UUID) need a full service discovery.
+        p.discoverServices(link.service.serviceUuid.map { [CBUUID(string: $0)] })
     }
 
     private func handleServices(_ p: CBPeripheral, error: Error?) {
@@ -270,29 +260,27 @@ public final class BLEManager: NSObject, CBCentralManagerDelegate, CBPeripheralD
             return
         }
         guard let link else { return }
-        let notifyID = CBUUID(string: fullUUID(link.notify))
-        let writeID = link.write.map { CBUUID(string: fullUUID($0)) }
+        let wanted = Set(link.service.notifyCharacteristics.map { CBUUID(string: $0) })
         for characteristic in service.characteristics ?? [] {
-            if characteristic.uuid == notifyID { notifyChar = characteristic }
-            if let writeID, characteristic.uuid == writeID { writeChar = characteristic }
+            characteristics[characteristic.uuid] = characteristic
+            if wanted.contains(characteristic.uuid) { notifyChars[characteristic.uuid] = characteristic }
         }
         pendingServices -= 1
         guard pendingServices <= 0 else { return }
 
-        guard let notify = notifyChar else {
+        guard !notifyChars.isEmpty else {
             fail("This device did not offer the expected data channel.")
             return
         }
-        if writeID != nil, writeChar == nil {
-            fail("This device did not accept commands.")
-            return
+        // The codec's initial writes happen once all notifications are on.
+        pendingNotify = Set(notifyChars.keys)
+        for characteristic in notifyChars.values {
+            p.setNotifyValue(true, for: characteristic)
         }
-        // Writes of the connect messages happen once notifications are on.
-        p.setNotifyValue(true, for: notify)
     }
 
     private func handleNotificationState(_ p: CBPeripheral, _ characteristic: CBCharacteristic, error: Error?) {
-        guard isCurrent(p), characteristic.uuid == notifyChar?.uuid else { return }
+        guard isCurrent(p), pendingNotify.contains(characteristic.uuid) else { return }
         if let error {
             fail("Could not listen to the device: \(error.localizedDescription)")
             return
@@ -301,7 +289,10 @@ public final class BLEManager: NSObject, CBCentralManagerDelegate, CBPeripheralD
             fail("Could not listen to the device.")
             return
         }
-        for message in proto.connectMessages() {
+        pendingNotify.remove(characteristic.uuid)
+        guard pendingNotify.isEmpty else { return }
+        // Called for name-only matches too (Artisan's Python forgot this for BlueDOT).
+        for message in proto.onConnected() {
             write(message)
         }
         timeout?.cancel()
@@ -318,7 +309,7 @@ public final class BLEManager: NSObject, CBCentralManagerDelegate, CBPeripheralD
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(interval))
                 guard !Task.isCancelled, let self else { return }
-                for message in self.proto?.heartbeatMessages() ?? [] {
+                for message in self.proto?.heartbeat() ?? [] {
                     self.write(message)
                 }
             }
@@ -326,48 +317,45 @@ public final class BLEManager: NSObject, CBCentralManagerDelegate, CBPeripheralD
     }
 
     private func handleValue(_ p: CBPeripheral, _ characteristic: CBCharacteristic, error: Error?) {
-        guard isCurrent(p), error == nil, characteristic.uuid == notifyChar?.uuid,
+        guard isCurrent(p), error == nil, notifyChars[characteristic.uuid] != nil,
               let data = characteristic.value, let proto else { return }
-        for reading in proto.feed(data: data) {
+        // Readings (including writes the codec asks for) are handled in order.
+        for reading in proto.feed(characteristic: fullUUID(characteristic.uuid.uuidString), data: data) {
             apply(reading)
         }
     }
 
     private func apply(_ reading: DeviceReading) {
         switch reading {
-        case let .temperature(et, bt, fahrenheit):
-            let e = fahrenheit ? toCelsius(et) : et
-            let b = fahrenheit ? toCelsius(bt) : bt
-            var gotTemperature = false
-            if !e.isNaN {
-                latestET = e
-                gotTemperature = true
-            }
-            if !b.isNaN {
-                latestBT = b
-                gotTemperature = true
-            }
-            if gotTemperature {
-                lastTempTime = now
-            }
+        case let .beanTemperature(celsius):
+            guard !celsius.isNaN else { return }
+            latestBT = celsius
+            lastTempTime = now
+        case let .environmentTemperature(celsius):
+            guard !celsius.isNaN else { return }
+            latestET = celsius
+            lastTempTime = now
         case let .weight(grams, stable):
             weightGrams = grams
             stableWeight = stable
         case let .battery(percent):
             batteryPercent = Int(percent)
-        case .state:
+        case let .send(message):
+            write(message)
+        case .timer, .color, .tareButton:
             break
         }
     }
 
-    private func toCelsius(_ value: Double) -> Double {
-        value.isNaN ? value : convertTemperature(value: value, from: .fahrenheit, to: .celsius)
-    }
-
-    private func write(_ data: Data) {
-        guard let p = activePeripheral, let c = writeChar else { return }
-        let type: CBCharacteristicWriteType = c.properties.contains(.write) ? .withResponse : .withoutResponse
-        p.writeValue(data, for: c, type: type)
+    /// Performs a write the codec asked for, on the characteristic it names.
+    private func write(_ message: BleWrite) {
+        guard let p = activePeripheral,
+              let c = characteristics[CBUUID(string: message.characteristic)] else { return }
+        let canRespond = c.properties.contains(.write)
+        let canSkip = c.properties.contains(.writeWithoutResponse)
+        let type: CBCharacteristicWriteType =
+            (message.withResponse && canRespond) || !canSkip ? .withResponse : .withoutResponse
+        p.writeValue(message.data, for: c, type: type)
     }
 
     /// Ends a failed connection with a readable reason. The source reports it, and
@@ -385,8 +373,10 @@ public final class BLEManager: NSObject, CBCentralManagerDelegate, CBPeripheralD
         heartbeat = nil
         timeout?.cancel()
         timeout = nil
-        notifyChar = nil
-        writeChar = nil
+        notifyChars = [:]
+        pendingNotify = []
+        characteristics = [:]
+        proto?.onDisconnected()
         proto = nil
         pendingServices = 0
         lastTempTime = nil

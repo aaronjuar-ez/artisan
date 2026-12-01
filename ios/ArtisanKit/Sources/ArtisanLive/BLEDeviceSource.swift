@@ -9,22 +9,18 @@ public final class BLEDeviceSource: LiveDataSource {
     public let name: String
     private let manager: BLEManager
     private let deviceID: UUID
-    private let kind: DeviceProtocolKind
+    /// Whether this device family delivers ET/BT (scales and colour meters do not).
+    public let providesTemperature: Bool
 
     public init(manager: BLEManager, device: DiscoveredDevice) {
         self.manager = manager
         self.deviceID = device.id
-        self.kind = device.kind
+        self.providesTemperature = device.providesTemperature
         self.name = device.name
     }
 
     public var state: LiveSourceState {
         manager.connectedID == deviceID ? manager.connection : .idle
-    }
-
-    /// Weight-only protocols (Acaia scales) carry no ET/BT.
-    public var providesTemperature: Bool {
-        kind != .acaiaScale
     }
 
     public var weightGrams: Double? {

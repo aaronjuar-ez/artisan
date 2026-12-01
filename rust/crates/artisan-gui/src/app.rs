@@ -35,7 +35,16 @@ impl ArtisanApp {
     pub fn new(cc: &eframe::CreationContext<'_>, initial: Option<PathBuf>) -> Self {
         theme::install_fonts(&cc.egui_ctx);
         theme::apply(&cc.egui_ctx, false);
-        let mut app = ArtisanApp {
+        let mut app = ArtisanApp::empty();
+        if let Some(path) = initial {
+            app.load(&path);
+        }
+        app
+    }
+
+    /// App state with nothing loaded.
+    fn empty() -> Self {
+        ArtisanApp {
             view: None,
             generation: 0,
             dark: false,
@@ -44,11 +53,7 @@ impl ArtisanApp {
             path_input: String::new(),
             error: None,
             hover: None,
-        };
-        if let Some(path) = initial {
-            app.load(&path);
         }
-        app
     }
 
     fn load(&mut self, path: &Path) {
@@ -272,7 +277,9 @@ impl eframe::App for ArtisanApp {
             .inner_margin(Margin::symmetric(16, 8));
 
         // Take the view out for this frame so panels can borrow it while the
-        // chart needs `&mut self` for the hover state. Put it back at the end.
+        // chart needs `&mut self` for the hover state. Put it back at the end,
+        // unless the Open form loaded a new profile during this frame.
+        let generation = self.generation;
         let view = self.view.take();
 
         egui::Panel::top("top_bar")
@@ -310,13 +317,47 @@ impl eframe::App for ArtisanApp {
                 None => self.empty_state(ui),
             });
 
-        self.view = view;
+        self.restore_view(view, generation);
+    }
+}
+
+impl ArtisanApp {
+    /// Puts back the view taken at the start of a frame, unless a profile was
+    /// loaded during the frame (`load` bumps `generation` and sets a new view).
+    fn restore_view(&mut self, view: Option<RoastView>, generation_at_start: u64) {
+        if self.generation == generation_at_start {
+            self.view = view;
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn open_during_frame_keeps_the_loaded_profile() {
+        let path = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../src/test/data/profile1.alog"));
+        let mut app = ArtisanApp::empty();
+        // Frame start: the (empty) view is taken out.
+        let generation = app.generation;
+        let taken = app.view.take();
+        // The Open form loads a profile mid-frame.
+        app.load(&path);
+        assert!(app.view.is_some());
+        // Frame end must not put the stale view back.
+        app.restore_view(taken, generation);
+        assert!(app.view.is_some(), "loaded profile was discarded");
+    }
+
+    #[test]
+    fn frame_without_load_restores_view() {
+        let mut app = ArtisanApp::empty();
+        let generation = app.generation;
+        let taken = app.view.take();
+        app.restore_view(taken, generation);
+        assert!(app.view.is_none());
+    }
 
     #[test]
     fn strings_match_spec() {
