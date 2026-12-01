@@ -163,6 +163,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "artisan-background"
+version = "0.1.0"
+
+[[package]]
 name = "artisan-ble"
 version = "0.1.0"
 dependencies = [
@@ -176,6 +180,14 @@ dependencies = [
  "artisan-profile",
  "clap",
 ]
+
+[[package]]
+name = "artisan-comparator"
+version = "0.1.0"
+
+[[package]]
+name = "artisan-designer"
+version = "0.1.0"
 
 [[package]]
 name = "artisan-devices"
@@ -229,6 +241,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "artisan-mqtt"
+version = "0.1.0"
+
+[[package]]
 name = "artisan-pid"
 version = "0.1.0"
 
@@ -279,6 +295,14 @@ dependencies = [
  "artisan-units",
  "serde_json",
 ]
+
+[[package]]
+name = "artisan-roast-properties"
+version = "0.1.0"
+
+[[package]]
+name = "artisan-s7"
+version = "0.1.0"
 
 [[package]]
 name = "artisan-serial-devices"
