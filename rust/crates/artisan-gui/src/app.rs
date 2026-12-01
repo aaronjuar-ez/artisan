@@ -33,6 +33,7 @@ pub struct ArtisanApp {
 
 impl ArtisanApp {
     pub fn new(cc: &eframe::CreationContext<'_>, initial: Option<PathBuf>) -> Self {
+        theme::install_fonts(&cc.egui_ctx);
         theme::apply(&cc.egui_ctx, false);
         let mut app = ArtisanApp {
             view: None,

@@ -90,6 +90,27 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
     });
 }
 
+/// Liberation Sans: metric-compatible with Arial (derived from Arimo), per DESIGN.md.
+const SANS: &[u8] = include_bytes!("../assets/fonts/LiberationSans-Regular.ttf");
+/// Liberation Mono, for tabular readout digits.
+const MONO: &[u8] = include_bytes!("../assets/fonts/LiberationMono-Regular.ttf");
+
+/// Font set with the bundled Arial-metric sans first and egui's defaults as
+/// fallbacks (for symbols and scripts Liberation lacks).
+pub fn fonts() -> egui::FontDefinitions {
+    let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.insert("sans".into(), std::sync::Arc::new(egui::FontData::from_static(SANS)));
+    fonts.font_data.insert("mono".into(), std::sync::Arc::new(egui::FontData::from_static(MONO)));
+    fonts.families.entry(FontFamily::Proportional).or_default().insert(0, "sans".into());
+    fonts.families.entry(FontFamily::Monospace).or_default().insert(0, "mono".into());
+    fonts
+}
+
+/// Installs the bundled fonts. Call once at startup.
+pub fn install_fonts(ctx: &egui::Context) {
+    ctx.set_fonts(fonts());
+}
+
 /// Complete egui style for light or dark mode.
 pub fn style(dark: bool) -> Style {
     let p = palette(dark);
@@ -157,6 +178,19 @@ fn set_widget(w: &mut WidgetVisuals, fill: Color32, stroke: Stroke, fg: Stroke) 
     w.fg_stroke = fg;
     w.corner_radius = CornerRadius::ZERO;
     w.expansion = 0.0;
+}
+
+#[cfg(test)]
+mod font_tests {
+    use super::*;
+
+    #[test]
+    fn bundled_sans_is_first_choice() {
+        let f = fonts();
+        assert_eq!(f.families[&FontFamily::Proportional][0], "sans");
+        assert_eq!(f.families[&FontFamily::Monospace][0], "mono");
+        assert!(f.families[&FontFamily::Proportional].len() > 1, "keeps egui fallbacks");
+    }
 }
 
 #[cfg(test)]
