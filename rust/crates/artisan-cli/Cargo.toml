@@ -6,3 +6,9 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+artisan-profile = { path = "../artisan-profile" }
+clap = { version = "4", features = ["derive"] }
+
+[[bin]]
+name = "artisan"
+path = "src/main.rs"
