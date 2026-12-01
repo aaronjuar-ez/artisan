@@ -21,6 +21,9 @@ bindgen = ["uniffi/cli"]
 [dependencies]
 artisan-profile = { path = "../artisan-profile" }
 artisan-pyliteral = { path = "../artisan-pyliteral" }
+artisan-signal = { path = "../artisan-signal" }
+artisan-units = { path = "../artisan-units" }
+artisan-devices = { path = "../artisan-devices" }
 serde_json.workspace = true
 thiserror.workspace = true
 uniffi = "0.29"
