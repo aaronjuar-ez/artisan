@@ -23,5 +23,7 @@ pub mod error;
 pub(crate) mod py;
 pub(crate) mod storage;
 pub mod util;
+#[cfg(test)]
+pub(crate) mod testutil;
 
 pub use error::PlusError;

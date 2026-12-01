@@ -100,7 +100,9 @@ pub(crate) fn input_filter(
 
     // a) duplicates: equal to the previous reading (or to the one before a dropout)
     if cfg.drop_duplicates
-        && ((n_t > 1 && tempx[n_t - 1] == DROPOUT && (temp - tempx[n_t - 2]).abs() <= cfg.dup_limit)
+        && ((n_t > 1
+            && tempx[n_t - 1] == DROPOUT
+            && (temp - tempx[n_t - 2]).abs() <= cfg.dup_limit)
             || (n_t > 0 && (temp - tempx[n_t - 1]).abs() <= cfg.dup_limit))
     {
         wrong = 2; // replaced by the previous reading, not by -1
@@ -141,7 +143,10 @@ pub(crate) fn input_filter(
     if wrong != 0 {
         if n_t > 0 && tempx[n_t - 1] != DROPOUT {
             // repeat the last good reading unless that was already repeated
-            if n_t == 1 || (n_t > 3 && (tempx[n_t - 1] != tempx[n_t - 2] || tempx[n_t - 2] != tempx[n_t - 3])) {
+            if n_t == 1
+                || (n_t > 3
+                    && (tempx[n_t - 1] != tempx[n_t - 2] || tempx[n_t - 2] != tempx[n_t - 3]))
+            {
                 return tempx[n_t - 1];
             }
             if wrong == 1 {
@@ -182,7 +187,12 @@ pub(crate) fn input_filter(
 /// Port of `decay_average`. `weights` empty means Python's `None`. Dropouts (`None` or
 /// `-1`) are skipped, and the trail is resampled to a linear time base of `interval`
 /// seconds before the weighted average. Returns `-1` when there is no valid value.
-pub(crate) fn decay_average(tx_in: &[f64], temp_in: &[Option<f64>], weights: &[f64], interval: f64) -> f64 {
+pub(crate) fn decay_average(
+    tx_in: &[f64],
+    temp_in: &[Option<f64>],
+    weights: &[f64],
+    interval: f64,
+) -> f64 {
     if weights.len() < 2 || tx_in.len() != temp_in.len() {
         return match temp_in.last() {
             Some(Some(v)) => *v,
@@ -207,8 +217,13 @@ pub(crate) fn decay_average(tx_in: &[f64], temp_in: &[Option<f64>], weights: &[f
     let l = trail.len();
     let last = tx_org[l - 1];
     // numpy.flip(numpy.arange(last, last - l*d, -d)): l points ending at `last`
-    let tx_lin: Vec<f64> = (0..l).map(|k| last - (l - 1 - k) as f64 * interval).collect();
-    let resampled: Vec<f64> = tx_lin.iter().map(|&x| np_interp(x, &tx_org, &trail)).collect();
+    let tx_lin: Vec<f64> = (0..l)
+        .map(|k| last - (l - 1 - k) as f64 * interval)
+        .collect();
+    let resampled: Vec<f64> = tx_lin
+        .iter()
+        .map(|&x| np_interp(x, &tx_org, &trail))
+        .collect();
     let w_start = weights.len().saturating_sub(l);
     let w = &weights[w_start..];
     let r_start = resampled.len().saturating_sub(weights.len());
@@ -222,7 +237,13 @@ pub(crate) fn decay_average(tx_in: &[f64], temp_in: &[Option<f64>], weights: &[f
 
 /// Port of `compute_ror_simple`, with `compute_ror`'s guards. `temp` is the smoothed series
 /// (with `-1` meaning no value), `unfiltered` the previous RoR values.
-pub(crate) fn compute_ror(t_final: f64, timex: &[f64], temp: &[f64], unfiltered: &[f64], ds: usize) -> f64 {
+pub(crate) fn compute_ror(
+    t_final: f64,
+    timex: &[f64],
+    temp: &[f64],
+    unfiltered: &[f64],
+    ds: usize,
+) -> f64 {
     if t_final == DROPOUT || timex.len() < 2 {
         return unfiltered.last().copied().unwrap_or(0.0);
     }
@@ -285,7 +306,10 @@ mod tests {
 
     #[test]
     fn filter_passes_through_when_disabled() {
-        let c = FilterCfg { skip: false, ..cfg() };
+        let c = FilterCfg {
+            skip: false,
+            ..cfg()
+        };
         let mut t = vec![100.0, 101.0];
         let out = input_filter(&c, &[0.0, 1.0], &mut t, 2.0, 500.0, false, -1);
         assert_eq!(out, 500.0);
@@ -293,7 +317,11 @@ mod tests {
 
     #[test]
     fn min_max_rejects_overflow_and_repeats_last_good() {
-        let c = FilterCfg { min_max: true, tmax: 700.0, ..cfg() };
+        let c = FilterCfg {
+            min_max: true,
+            tmax: 700.0,
+            ..cfg()
+        };
         let mut t = vec![100.0, 101.0, 102.0, 103.0];
         let out = input_filter(&c, &[0.0, 1.0, 2.0, 3.0], &mut t, 4.0, 900.0, false, -1);
         assert_eq!(out, 103.0, "wrong reading replaced by last good one");
@@ -301,7 +329,11 @@ mod tests {
 
     #[test]
     fn min_max_rejects_short_history_with_dropout() {
-        let c = FilterCfg { min_max: true, tmax: 700.0, ..cfg() };
+        let c = FilterCfg {
+            min_max: true,
+            tmax: 700.0,
+            ..cfg()
+        };
         let mut t = vec![100.0, 101.0];
         // len 2: neither the repeat branch nor the >3 branch applies, so -1 for overflow
         let out = input_filter(&c, &[0.0, 1.0], &mut t, 2.0, 900.0, false, -1);
@@ -310,15 +342,26 @@ mod tests {
 
     #[test]
     fn duplicate_is_replaced_by_previous_reading() {
-        let c = FilterCfg { drop_duplicates: true, dup_limit: 0.54, ..cfg() };
+        let c = FilterCfg {
+            drop_duplicates: true,
+            dup_limit: 0.54,
+            ..cfg()
+        };
         let mut t = vec![100.0, 110.0, 120.0, 130.0];
         let out = input_filter(&c, &[0.0, 1.0, 2.0, 3.0], &mut t, 4.0, 130.2, false, -1);
-        assert_eq!(out, 130.0, "repeat of last reading is treated as wrong_reading 2");
+        assert_eq!(
+            out, 130.0,
+            "repeat of last reading is treated as wrong_reading 2"
+        );
     }
 
     #[test]
     fn duplicate_with_one_reading_of_history_keeps_value() {
-        let c = FilterCfg { drop_duplicates: true, dup_limit: 0.54, ..cfg() };
+        let c = FilterCfg {
+            drop_duplicates: true,
+            dup_limit: 0.54,
+            ..cfg()
+        };
         let mut t = vec![100.0];
         let out = input_filter(&c, &[0.0], &mut t, 1.0, 100.3, false, -1);
         assert_eq!(out, 100.0);
@@ -327,7 +370,11 @@ mod tests {
     #[test]
     fn spike_detector_never_fires_for_positive_limit() {
         // Documents the Python behaviour: (pRoR + limit) < RoR < (pRoR - limit) is impossible.
-        let c = FilterCfg { drop_spikes: true, spike_limit: 4.2, ..cfg() };
+        let c = FilterCfg {
+            drop_spikes: true,
+            spike_limit: 4.2,
+            ..cfg()
+        };
         let mut t = vec![100.0, 101.0, 102.0];
         let ts = [0.0, 1.0, 2.0];
         let out = input_filter(&c, &ts, &mut t, 3.0, 150.0, false, -1);
@@ -336,7 +383,11 @@ mod tests {
 
     #[test]
     fn repaired_reading_is_refined_by_next_reading() {
-        let c = FilterCfg { drop_duplicates: true, dup_limit: 0.54, ..cfg() };
+        let c = FilterCfg {
+            drop_duplicates: true,
+            dup_limit: 0.54,
+            ..cfg()
+        };
         // last two stored readings are equal, so the next call adjusts them
         let mut t = vec![100.0, 100.0, 100.0, 100.0];
         let ts = [0.0, 1.0, 2.0, 3.0];
@@ -413,18 +464,31 @@ mod python_reference_tests {
             if case["kind"] != "decay" {
                 continue;
             }
-            let tx: Vec<f64> = case["tx"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+            let tx: Vec<f64> = case["tx"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_f64().unwrap())
+                .collect();
             let temp: Vec<Option<f64>> = case["temp"]
                 .as_array()
                 .unwrap()
                 .iter()
                 .map(|v| v.as_f64())
                 .collect();
-            let weights: Vec<f64> = case["weights"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+            let weights: Vec<f64> = case["weights"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_f64().unwrap())
+                .collect();
             let interval = case["delay_ms"].as_f64().unwrap() / 1000.0;
             let want = case["expected"].as_f64().unwrap();
             let got = decay_average(&tx, &temp, &weights, interval);
-            assert!((got - want).abs() < 1e-9 * want.abs().max(1.0), "got {got}, python {want}, case {case}");
+            assert!(
+                (got - want).abs() < 1e-9 * want.abs().max(1.0),
+                "got {got}, python {want}, case {case}"
+            );
             checked += 1;
         }
         assert_eq!(checked, 8);

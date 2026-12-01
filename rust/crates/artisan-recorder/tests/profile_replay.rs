@@ -4,14 +4,16 @@
 use std::time::Duration;
 
 use artisan_devices::simulator::SimulatorDevice;
-use artisan_devices::ManualClock;
 use artisan_devices::simulator::SimulatorProfile;
+use artisan_devices::ManualClock;
 use artisan_profile::{Profile, RoastEvent};
 use artisan_recorder::{Recorder, RecorderEvent, RecorderSettings, TempMode};
-use artisan_units::find_tp_index;
 
 fn profile() -> Profile {
-    let path = format!("{}/../../../src/test/data/profile1.json", env!("CARGO_MANIFEST_DIR"));
+    let path = format!(
+        "{}/../../../src/test/data/profile1.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
     Profile::load(path).expect("profile1.json loads")
 }
 
@@ -30,8 +32,10 @@ fn replay(settings: RecorderSettings) -> (Recorder, Vec<(usize, RecorderEvent)>)
     rec.start_recording().unwrap();
     let mut events = Vec::new();
     let steps = p.timex().len();
-    for _ in 0..steps {
-        clock.advance(Duration::from_secs(1));
+    for k in 0..steps {
+        if k > 0 {
+            clock.advance(Duration::from_secs(1));
+        }
         let out = rec.tick().unwrap();
         for e in out.events {
             events.push((out.index, e));
@@ -42,7 +46,11 @@ fn replay(settings: RecorderSettings) -> (Recorder, Vec<(usize, RecorderEvent)>)
 
 fn set_index(events: &[(usize, RecorderEvent)], ev: RoastEvent) -> Option<(usize, usize)> {
     events.iter().find_map(|(at, e)| match e {
-        RecorderEvent::Set { event, index, auto: true } if *event == ev => Some((*at, *index)),
+        RecorderEvent::Set {
+            event,
+            index,
+            auto: true,
+        } if *event == ev => Some((*at, *index)),
         _ => None,
     })
 }
@@ -67,17 +75,36 @@ fn auto_charge_drop_and_tp_land_near_stored_indices() {
     let drop = set_index(&events, RoastEvent::Drop).expect("DROP detected");
     let tp = tp_event(&events).expect("TP detected");
     println!("stored timeindex: {stored:?}");
-    println!("TP in stored profile: {}", find_tp_index(&stored, &p.timex(), &p.temp2()));
-    println!("auto CHARGE at {:?}, DROP at {:?}, TP at {tp}", charge, drop);
-    println!("auto DRY/FCs: {:?} / {:?}", set_index(&events, RoastEvent::DryEnd), set_index(&events, RoastEvent::FcStart));
+    println!(
+        "auto CHARGE at {:?}, DROP at {:?}, TP at {tp}",
+        charge, drop
+    );
+    println!(
+        "auto DRY/FCs: {:?} / {:?}",
+        set_index(&events, RoastEvent::DryEnd),
+        set_index(&events, RoastEvent::FcStart)
+    );
     println!("final timeindex: {:?}", rec.timeindex());
 
-    let stored_charge = stored[0];
-    let stored_drop = stored[6];
-    let tp_ref = find_tp_index(&stored, &p.timex(), &p.temp2()) as i64;
-    assert!((charge.1 as i64 - stored_charge).abs() <= 15, "CHARGE {} vs stored {}", charge.1, stored_charge);
-    assert!((drop.1 as i64 - stored_drop).abs() <= 15, "DROP {} vs stored {}", drop.1, stored_drop);
-    assert!((tp as i64 - tp_ref).abs() <= 15, "TP {} vs stored-profile TP {}", tp, tp_ref);
+    // Python reference: the same readings (the simulator interpolation at t = 0, 1, 2, ... s)
+    // through the Python BTbreak and TP logic give CHARGE 834 (detected at L = 837), DROP 1451
+    // and TP 884 (detected at L = 889). See the notes in the test module.
+    assert_eq!(charge.1, 834, "CHARGE matches the Python reference");
+    assert_eq!(drop.1, 1451, "DROP matches the Python reference");
+    assert_eq!(tp, 884, "TP matches the Python reference");
+    // and the stored profile's events, within the usual one-second sampling tolerance
+    assert!(
+        (charge.1 as i64 - stored[0]).abs() <= 2,
+        "CHARGE {} vs stored {}",
+        charge.1,
+        stored[0]
+    );
+    assert!(
+        (drop.1 as i64 - stored[6]).abs() <= 2,
+        "DROP {} vs stored {}",
+        drop.1,
+        stored[6]
+    );
     assert!(charge.1 < tp, "TP follows CHARGE");
     assert!(tp < drop.1, "TP precedes DROP");
 }
@@ -105,7 +132,7 @@ fn push_sample_path_matches_tick_path() {
     );
     rec.start_recording().unwrap();
     let mut push_events = Vec::new();
-    for k in 1..=p.timex().len() {
+    for k in 0..p.timex().len() {
         let t = k as f64;
         let s = simulator.sample(t);
         let out = rec.push_sample(t, s.et, s.bt, &s.extra);

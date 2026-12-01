@@ -358,6 +358,12 @@ impl PlusClient {
         })
     }
 
+    /// Sets the read timeout in seconds, for tests that need a short one.
+    #[cfg(test)]
+    pub(crate) fn set_read_timeout_for_tests(&mut self, secs: u64) {
+        self.read_timeout = secs;
+    }
+
     /// Sets the pause before a retry after re-login (0 in tests).
     pub fn set_relogin_pause(&mut self, pause: Duration) {
         self.relogin_pause = pause;
@@ -897,5 +903,239 @@ mod tests {
         assert_eq!(decode_body("deflate", z.finish().unwrap()).unwrap(), b"world");
         assert_eq!(decode_body("", b"plain".to_vec()).unwrap(), b"plain");
         assert!(decode_body("gzip", b"not gzip".to_vec()).is_err());
+    }
+}
+
+#[cfg(test)]
+mod http_tests {
+    use super::*;
+    use crate::testutil::{MockServer, Scripted};
+
+    fn info() -> ClientInfo {
+        ClientInfo {
+            app_version: "2.8.0".into(),
+            os: "Linux".into(),
+            os_version: "6.1".into(),
+            os_arch: "x86_64".into(),
+            locale: "de_DE".into(),
+        }
+    }
+
+    fn client_for(server: &MockServer) -> PlusClient {
+        let ep = Endpoints {
+            auth_url: format!("{}/auth", server.base),
+            roast_url: format!("{}/aroast", server.base),
+            stock_url: format!("{}/acoffees", server.base),
+            lock_schedule_url: format!("{}/aschedule/lock", server.base),
+            notifications_url: format!("{}/notifications", server.base),
+        };
+        let mut c = PlusClient::new(info(), ep, Box::new(MemoryCredentialStore::default())).unwrap();
+        c.set_relogin_pause(Duration::ZERO);
+        c
+    }
+
+    const LOGIN_OK: &str = r#"{"success":true,"result":{"user":{"token":"tok-1","nickname":"nick","account":{"_id":"acc-1"}}}}"#;
+
+    #[test]
+    fn login_posts_credentials_and_stores_token() {
+        let server = MockServer::start(vec![Scripted::json(200, LOGIN_OK)]);
+        let mut c = client_for(&server);
+        let outcome = c.login("me@example.com", "pw1234", false).unwrap();
+        assert_eq!(outcome.token, "tok-1");
+        assert_eq!(c.token(), Some("tok-1"));
+        assert_eq!(c.session().nickname.as_deref(), Some("nick"));
+        assert_eq!(c.session().account_id.as_deref(), Some("acc-1"));
+
+        let reqs = server.recorded();
+        assert_eq!(reqs.len(), 1);
+        assert_eq!(reqs[0].method, "POST");
+        assert_eq!(reqs[0].target, "/auth");
+        assert!(reqs[0].header("Idempotency-Key").is_some());
+        assert!(reqs[0].header("Authorization").is_none(), "login is unauthenticated");
+        assert_eq!(reqs[0].header("Accept-Language"), Some("de-de"));
+        assert!(reqs[0].header("user-agent").unwrap().starts_with("artisan/2.8.0 (Linux; 6.1; x86_64)"));
+        let body: Json = serde_json::from_slice(&reqs[0].body).unwrap();
+        assert_eq!(body, json!({"email": "me@example.com", "password": "pw1234"}));
+    }
+
+    #[test]
+    fn rejected_login_clears_session_and_reports_message() {
+        let server = MockServer::start(vec![Scripted::json(401, r#"{"success":false,"error":"bad password"}"#)]);
+        let mut c = client_for(&server);
+        let err = c.login("me@example.com", "wrong", false).unwrap_err();
+        assert_eq!(err, PlusError::AuthRejected("bad password".into()));
+        assert_eq!(c.token(), None);
+        assert_eq!(c.session().account, None);
+    }
+
+    #[test]
+    fn authorized_get_sends_bearer_token() {
+        let server = MockServer::start(vec![Scripted::json(200, LOGIN_OK), Scripted::json(200, r#"{"result":{}}"#)]);
+        let mut c = client_for(&server);
+        c.login("me@example.com", "pw1234", false).unwrap();
+        let r = c.get(&format!("{}/aroast/u1", server.base), &[("modified_at", "5")], true).unwrap();
+        assert_eq!(r.status, 200);
+        let reqs = server.recorded();
+        assert_eq!(reqs[1].method, "GET");
+        assert_eq!(reqs[1].target, "/aroast/u1?modified_at=5");
+        assert_eq!(reqs[1].header("Authorization"), Some("Bearer tok-1"));
+        assert!(reqs[1].header("Accept-Encoding").unwrap().contains("gzip"));
+    }
+
+    #[test]
+    fn get_without_token_logs_in_first_from_stored_password() {
+        let server = MockServer::start(vec![
+            Scripted::json(200, LOGIN_OK),
+            Scripted::json(200, LOGIN_OK),
+            Scripted::json(200, "{}"),
+        ]);
+        let mut c = client_for(&server);
+        c.login("me@example.com", "pw1234", false).unwrap();
+        c.disconnect();
+        c.get(&format!("{}/notifications", server.base), &[], true).unwrap();
+        let reqs = server.recorded();
+        assert_eq!(reqs.len(), 3, "login, login again, get");
+        assert_eq!(reqs[2].header("Authorization"), Some("Bearer tok-1"));
+    }
+
+    #[test]
+    fn unauthorized_request_triggers_one_relogin_and_retry() {
+        let server = MockServer::start(vec![
+            Scripted::json(200, LOGIN_OK),
+            Scripted::empty(401),
+            Scripted::json(200, LOGIN_OK),
+            Scripted::json(200, r#"{"ok":true}"#),
+        ]);
+        let mut c = client_for(&server);
+        c.login("me@example.com", "pw1234", false).unwrap();
+        let body = json!({"amount": 1.0});
+        let r = c.send(Verb::Post, &format!("{}/aroast", server.base), &body, true, false).unwrap();
+        assert_eq!(r.status, 200);
+        let reqs = server.recorded();
+        assert_eq!(reqs.len(), 4);
+        assert_eq!(reqs[1].header("Authorization"), Some("Bearer tok-1"));
+        assert_eq!(reqs[3].header("Authorization"), Some("Bearer tok-1"));
+        assert_ne!(reqs[1].header("Idempotency-Key"), reqs[3].header("Idempotency-Key"), "each attempt gets a new key");
+    }
+
+    #[test]
+    fn failed_relogin_returns_the_401_without_retry() {
+        let server = MockServer::start(vec![
+            Scripted::json(200, LOGIN_OK),
+            Scripted::empty(401),
+            Scripted::json(401, r#"{"success":false,"error":"expired"}"#),
+        ]);
+        let mut c = client_for(&server);
+        c.login("me@example.com", "pw1234", false).unwrap();
+        let r = c.send(Verb::Put, &format!("{}/aroast/x", server.base), &json!({}), true, false).unwrap();
+        assert_eq!(r.status, 401);
+        assert_eq!(r.raise_for_status(), Err(PlusError::Unauthorized));
+        assert_eq!(server.recorded().len(), 3);
+        assert_eq!(c.token(), None);
+    }
+
+    #[test]
+    fn unauthorized_send_does_not_relogin() {
+        let server = MockServer::start(vec![Scripted::empty(401)]);
+        let mut c = client_for(&server);
+        let r = c.send(Verb::Post, &format!("{}/x", server.base), &json!({}), false, false).unwrap();
+        assert_eq!(r.status, 401);
+        assert_eq!(server.recorded().len(), 1);
+    }
+
+    #[test]
+    fn rate_limit_status_maps_to_rate_limited() {
+        let server = MockServer::start(vec![Scripted::empty(429)]);
+        let mut c = client_for(&server);
+        let r = c.send(Verb::Post, &format!("{}/x", server.base), &json!({}), false, false).unwrap();
+        assert_eq!(r.raise_for_status(), Err(PlusError::RateLimited));
+    }
+
+    #[test]
+    fn conflict_status_maps_to_status_409() {
+        let server = MockServer::start(vec![Scripted::empty(409)]);
+        let mut c = client_for(&server);
+        let r = c.send(Verb::Post, &format!("{}/x", server.base), &json!({}), false, false).unwrap();
+        assert_eq!(r.raise_for_status(), Err(PlusError::Status { status: 409 }));
+    }
+
+    #[test]
+    fn large_body_is_sent_gzipped_and_decodes_to_the_same_json() {
+        let server = MockServer::start(vec![Scripted::json(200, "{}")]);
+        let mut c = client_for(&server);
+        let data = json!({"notes": "x".repeat(2000)});
+        c.send(Verb::Post, &format!("{}/aroast", server.base), &data, false, true).unwrap();
+        let reqs = server.recorded();
+        assert_eq!(reqs[0].header("Content-Encoding"), Some("gzip"));
+        let mut out = Vec::new();
+        GzDecoder::new(reqs[0].body.as_slice()).read_to_end(&mut out).unwrap();
+        assert_eq!(serde_json::from_slice::<Json>(&out).unwrap(), data);
+    }
+
+    #[test]
+    fn gzipped_response_is_decoded() {
+        use flate2::write::GzEncoder;
+        let payload = br#"{"result":{"label":"gz"}}"#;
+        let mut enc = GzEncoder::new(Vec::new(), Compression::default());
+        std::io::Write::write_all(&mut enc, payload).unwrap();
+        let gz = enc.finish().unwrap();
+        let mut resp = Scripted::json(200, "");
+        resp.body = gz;
+        let server = MockServer::start(vec![resp.with_header("Content-Encoding", "gzip")]);
+        let mut c = client_for(&server);
+        let r = c.send(Verb::Post, &format!("{}/x", server.base), &json!({}), false, false).unwrap();
+        assert_eq!(r.body, payload);
+        assert_eq!(r.json().unwrap()["result"]["label"], "gz");
+    }
+
+    #[test]
+    fn refused_connection_is_offline() {
+        let port = {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            l.local_addr().unwrap().port()
+        };
+        let mut c = PlusClient::new(info(), Endpoints::default(), Box::new(MemoryCredentialStore::default())).unwrap();
+        let err = c.send(Verb::Post, &format!("http://127.0.0.1:{port}/aroast"), &json!({}), false, false).unwrap_err();
+        assert!(matches!(err, PlusError::Offline(_)), "{err:?}");
+    }
+
+    #[test]
+    fn timeout_raises_read_timeout_to_max_and_success_recovers_it() {
+        let slow = Scripted::json(200, "{}").delayed(Duration::from_millis(2500));
+        let server = MockServer::start(vec![slow, Scripted::json(200, "{}")]);
+        let mut c = client_for(&server);
+        c.set_read_timeout_for_tests(1);
+        let err = c.send(Verb::Post, &format!("{}/x", server.base), &json!({}), false, false).unwrap_err();
+        assert!(matches!(err, PlusError::Timeout(_)), "{err:?}");
+        assert_eq!(c.read_timeout(), config::READ_TIMEOUT_MAX);
+        // A success steps the timeout down by 2 s (30 -> 28).
+        c.send(Verb::Post, &format!("{}/x", server.base), &json!({}), false, false).unwrap();
+        assert_eq!(c.read_timeout(), 28);
+    }
+
+    #[test]
+    fn read_timeout_is_floored_at_the_initial_value() {
+        let server = MockServer::start(vec![Scripted::json(200, "{}")]);
+        let mut c = client_for(&server);
+        c.set_read_timeout_for_tests(13);
+        c.send(Verb::Post, &format!("{}/x", server.base), &json!({}), false, false).unwrap();
+        assert_eq!(c.read_timeout(), config::READ_TIMEOUT);
+    }
+
+    #[test]
+    fn read_timeout_steps_down_by_two_per_success() {
+        let server = MockServer::start(vec![Scripted::json(200, "{}")]);
+        let mut c = client_for(&server);
+        c.set_read_timeout_for_tests(30);
+        c.send(Verb::Post, &format!("{}/x", server.base), &json!({}), false, false).unwrap();
+        assert_eq!(c.read_timeout(), 28);
+    }
+
+    #[test]
+    fn empty_json_body_is_invalid_response() {
+        let server = MockServer::start(vec![Scripted::empty(200).with_header("X", "1")]);
+        let mut c = client_for(&server);
+        let r = c.send(Verb::Post, &format!("{}/x", server.base), &json!({}), false, false).unwrap();
+        assert!(matches!(r.json(), Err(PlusError::InvalidResponse(_))));
     }
 }

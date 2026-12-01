@@ -62,7 +62,10 @@ fn secs(ts: f64) -> String {
 }
 
 fn lcd(label: &str, value: String) -> PhaseLcd {
-    PhaseLcd { label: label.to_owned(), value }
+    PhaseLcd {
+        label: label.to_owned(),
+        value,
+    }
 }
 
 /// Computes the TP, DRY and FCs LCDs. With no recorded samples all values are placeholders.
@@ -143,7 +146,11 @@ pub(crate) fn phases_lcd(i: &LcdInput<'_>) -> PhasesLcd {
             PhasesLcdMode::Temp => lcd("DRY»", format!("{}{}", fmt(bt_end - bt(ti[1]), d), unit)),
         }
     } else {
-        let label = if i.lcd_mode == PhasesLcdMode::Temp { "↓DRY" } else { "»DRY" };
+        let label = if i.lcd_mode == PhasesLcdMode::Temp {
+            "↓DRY"
+        } else {
+            "»DRY"
+        };
         let mut value = "--:--".to_owned();
         if ti[0] > -1 && i.tp_alarm.is_some_and(|t| t != 0) {
             if let Some(delta) = i.delta_bt.filter(|&x| x > 0.0) {
