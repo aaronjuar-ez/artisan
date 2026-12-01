@@ -3,7 +3,7 @@
 //! Qt stores plain text for most values (QSettings INI type information is lost), and
 //! Python reads those back as `str`. Only types that need an `@` marker keep their type.
 
-use crate::qfmt::{double_to_text, escape_into, unescape_bytes, unescape_text};
+use crate::qfmt::{double_to_text, escape_into, unescape_bytes, unescape_text, EscapeMode};
 use crate::variant::{self, Variant};
 use artisan_units::{to_bool, to_float, to_int};
 
@@ -367,13 +367,13 @@ fn format_typed(v: &Variant) -> String {
         Variant::Invalid => "@Invalid()".to_string(),
         Variant::ByteArray(bytes) => {
             let mut out = b"@ByteArray(".to_vec();
-            escape_into(&mut out, bytes, true);
+            escape_into(&mut out, bytes, EscapeMode::Bytes);
             out.push(b')');
             String::from_utf8_lossy(&out).into_owned()
         }
         other => {
             let mut out = b"@Variant(".to_vec();
-            escape_into(&mut out, &variant::to_bytes(other), true);
+            escape_into(&mut out, &variant::to_bytes(other), EscapeMode::Payload);
             out.push(b')');
             String::from_utf8_lossy(&out).into_owned()
         }
@@ -385,7 +385,7 @@ fn format_typed(v: &Variant) -> String {
 fn format_text(s: &str) -> String {
     if s.contains('\0') {
         let mut out = b"@String(".to_vec();
-        escape_into(&mut out, s.as_bytes(), false);
+        escape_into(&mut out, s.as_bytes(), EscapeMode::Text);
         out.push(b')');
         return String::from_utf8_lossy(&out).into_owned();
     }
@@ -394,7 +394,7 @@ fn format_text(s: &str) -> String {
     if s.starts_with('@') {
         body.push(b'@');
     }
-    escape_into(&mut body, s.as_bytes(), false);
+    escape_into(&mut body, s.as_bytes(), EscapeMode::Text);
     let escaped = String::from_utf8_lossy(&body).into_owned();
     if quote {
         format!("\"{escaped}\"")

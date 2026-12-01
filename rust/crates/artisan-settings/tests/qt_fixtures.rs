@@ -78,9 +78,7 @@ fn keys_escape_like_qt() {
     let settings = Settings::from_ini_bytes(&fixture("qt_keys.ini"));
     assert_eq!(settings.len(), keys.len());
     for (i, key) in keys.iter().enumerate() {
-        let got = settings.value(&escape_key(key));
-        assert!(got.is_some(), "key {i} missing after escaping");
-        let _ = got;
+        assert!(settings.contains(key), "key {i} ({key:?}) missing after reading");
     }
     let mut written = Settings::new();
     for (i, key) in keys.iter().enumerate() {
@@ -109,7 +107,6 @@ fn qt_written_mixed_files_round_trip() {
         "qt_mixed_types.ini",
         "qt_groups_escapes.ini",
         "qt_floats_lists.ini",
-        "roest_200.aset",
         "default.athm",
         "mocha.athm",
     ] {
@@ -117,6 +114,16 @@ fn qt_written_mixed_files_round_trip() {
         let parsed = Settings::from_ini_bytes(&original);
         assert_same(name, &parsed.to_ini_bytes(), &original);
     }
+}
+
+/// `roest_200.aset` is hand-ordered (not Qt's sorted order), so only its content must survive a round trip.
+#[test]
+fn hand_ordered_machine_file_keeps_content() {
+    let original = fixture("roest_200.aset");
+    let parsed = Settings::from_ini_bytes(&original);
+    let again = Settings::from_ini_bytes(&parsed.to_ini_bytes());
+    assert_eq!(parsed, again);
+    assert_eq!(parsed.get_str("roastertype_setup", ""), "ROEST 200");
 }
 
 #[test]

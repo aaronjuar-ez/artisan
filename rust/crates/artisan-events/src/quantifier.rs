@@ -432,7 +432,7 @@ mod tests {
         assert_eq!(block_ticks(1000), 46);
         assert_eq!(block_ticks(2000), 23);
         assert_eq!(block_ticks(250), 181);
-        assert_eq!(block_ticks(60_000), 1);
+        assert_eq!(block_ticks(60_000), 2); // round(0.75) = 1, plus 1
     }
 
     #[test]

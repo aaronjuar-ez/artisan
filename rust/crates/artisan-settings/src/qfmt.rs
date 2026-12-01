@@ -10,15 +10,23 @@ fn push_hex_escape(out: &mut Vec<u8>, b: u8) {
     out.extend_from_slice(format!("\\x{b:x}").as_bytes());
 }
 
+/// Which of Qt's three escaping rules applies. The rules differ only in how
+/// DEL (0x7f) and bytes from 0x80 up are written (checked against Qt 6.12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EscapeMode {
+    /// `QString` text. Bytes from 0x80 up are UTF-8 and go out unchanged, and so does DEL.
+    Text,
+    /// `QByteArray`. DEL and every byte from 0x80 up are hex escaped.
+    Bytes,
+    /// `@Variant` payloads. Bytes from 0x80 up are hex escaped, and DEL is written raw.
+    Payload,
+}
+
 /// Escapes the bytes of a string or byte array the way Qt's INI writer does.
-///
-/// In `byte_mode` (ByteArray and `@Variant` payloads) every byte at or above
-/// 0x80 is hex escaped. Otherwise (QString rules) those bytes are UTF-8 and are
-/// written unchanged.
 ///
 /// A hex escape makes the next hex-digit character ambiguous, so Qt escapes
 /// that character too. The flag stays set while escaped hex digits follow.
-pub fn escape_into(out: &mut Vec<u8>, input: &[u8], byte_mode: bool) {
+pub fn escape_into(out: &mut Vec<u8>, input: &[u8], mode: EscapeMode) {
     let mut after_hex = false;
     for &b in input {
         if after_hex && b.is_ascii_hexdigit() {
@@ -40,11 +48,12 @@ pub fn escape_into(out: &mut Vec<u8>, input: &[u8], byte_mode: bool) {
                 out.extend_from_slice(b"\\0");
                 after_hex = true;
             }
-            0x01..=0x1f | 0x7f => {
+            0x01..=0x1f => {
                 push_hex_escape(out, b);
                 after_hex = true;
             }
-            0x80..=0xff if byte_mode => {
+            0x7f if mode == EscapeMode::Text => out.push(b),
+            0x7f | 0x80..=0xff if mode != EscapeMode::Text => {
                 push_hex_escape(out, b);
                 after_hex = true;
             }
