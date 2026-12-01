@@ -1,4 +1,4 @@
-//! Device protocol codecs (Acaia, BlueDOT, Kaleido). STUB: to be implemented.
+//! Placeholder until rust/crates/artisan-ble lands; then map its codecs here.
 use crate::{DeviceDescriptor, DeviceProtocolKind, DeviceReading};
 
 mod acaia;
