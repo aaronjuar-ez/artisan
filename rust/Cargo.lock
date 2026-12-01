@@ -7,7 +7,23 @@ name = "artisan-cli"
 version = "0.1.0"
 
 [[package]]
+name = "artisan-devices"
+version = "0.1.0"
+
+[[package]]
 name = "artisan-gui"
+version = "0.1.0"
+
+[[package]]
+name = "artisan-importers"
+version = "0.1.0"
+
+[[package]]
+name = "artisan-modbus"
+version = "0.1.0"
+
+[[package]]
+name = "artisan-pid"
 version = "0.1.0"
 
 [[package]]
