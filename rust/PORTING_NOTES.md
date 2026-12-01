@@ -27,3 +27,14 @@ copies Python behaviour that looks wrong. Each entry should be checked upstream.
   DESIGN.md.
 - RoR is drawn in a band below the temperatures with its own labels. egui_plot
   has no independent second y-axis.
+
+## Units (artisan-units)
+
+Verified against 17,320 generated Python reference cases. Known differences:
+
+- `to_bool` does not `eval()` strings. Expressions like `"2>1"` give false.
+- `to_int` saturates at i64. Underscores and non-ASCII digits are rejected.
+- Inputs where Python raises (NaN, zero base, out-of-range index) return a
+  neutral value (`"00:00"`, `0`, `None`) instead.
+- `timearray2index` returns `Option<usize>` instead of -1.
+- `natsort` uses ASCII digits and `to_lowercase` rather than `casefold`.
