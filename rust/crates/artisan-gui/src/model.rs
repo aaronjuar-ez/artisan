@@ -63,7 +63,9 @@ impl RoastView {
         let t: Vec<f64> = timex[..n].iter().map(|x| x - charge).collect();
         let et = et_raw[..n].to_vec();
         let bt = bt_raw[..n].to_vec();
-        let ror = ror_per_min(&t, &bt);
+        let start = profile.event_index(RoastEvent::Charge).filter(|&i| i < n).unwrap_or(0);
+        let end = profile.event_index(RoastEvent::Drop).filter(|&i| i < n).unwrap_or(n.saturating_sub(1));
+        let ror = ror_per_min(&t, &bt, start..=end, profile.mode() == 'F');
 
         let events = RoastEvent::ALL
             .iter()

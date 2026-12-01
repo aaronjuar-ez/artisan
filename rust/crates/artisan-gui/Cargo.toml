@@ -7,5 +7,6 @@ rust-version.workspace = true
 
 [dependencies]
 artisan-profile = { path = "../artisan-profile" }
+artisan-signal = { path = "../artisan-signal" }
 eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "wayland", "x11", "clipboard", "links"] }
 egui_plot = "0.38.0"
