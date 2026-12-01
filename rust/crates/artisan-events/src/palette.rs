@@ -53,7 +53,11 @@ pub struct Palette {
 impl Default for Palette {
     /// The empty palette: no buttons, four default sliders, no label.
     fn default() -> Self {
-        Self { buttons: Vec::new(), sliders: vec![EventSlider::default(); EVENT_SLIDERS], label: String::new() }
+        Self {
+            buttons: Vec::new(),
+            sliders: vec![EventSlider::default(); EVENT_SLIDERS],
+            label: String::new(),
+        }
     }
 }
 
@@ -101,7 +105,11 @@ impl Palette {
             (8, text_colors.len()),
         ] {
             if len != n {
-                return Err(PaletteError::ColumnLength { column, expected: n, got: len });
+                return Err(PaletteError::ColumnLength {
+                    column,
+                    expected: n,
+                    got: len,
+                });
             }
         }
         let buttons = (0..n)
@@ -137,7 +145,10 @@ impl Palette {
         let sl_bern = int_col_or(items, 24, s, 0)?;
         let label = match items.get(25) {
             None => String::new(),
-            Some(v) => v.as_str().map(str::to_owned).ok_or(PaletteError::WrongType(25))?,
+            Some(v) => v
+                .as_str()
+                .map(str::to_owned)
+                .ok_or(PaletteError::WrongType(25))?,
         };
         let q_action = int_col_or(items, 26, s, 0)?;
         let q_sv = int_col_or(items, 27, s, 0)?;
@@ -149,7 +160,11 @@ impl Palette {
                 command: sl_cmd[i].clone(),
                 offset: sl_off[i],
                 factor: sl_fac[i],
-                range: SliderRange { min: sl_min[i], max: sl_max[i], coarse: sl_coarse[i] },
+                range: SliderRange {
+                    min: sl_min[i],
+                    max: sl_max[i],
+                    coarse: sl_coarse[i],
+                },
                 temp: sl_temp[i] != 0,
                 units: sl_units[i].clone(),
                 bernoulli: sl_bern[i] != 0,
@@ -165,7 +180,11 @@ impl Palette {
             })
             .collect();
 
-        Ok(Self { buttons, sliders, label })
+        Ok(Self {
+            buttons,
+            sliders,
+            label,
+        })
     }
 
     /// The palette as a 28-item list in the column layout (`makePalette`).
@@ -174,12 +193,24 @@ impl Palette {
     pub fn to_value(&self) -> Value {
         let b = &self.buttons;
         let s = &self.sliders;
-        let ints = |f: &dyn Fn(&EventSlider) -> i64| Value::List(s.iter().map(|x| Value::Int(f(x))).collect());
-        let flags = |f: &dyn Fn(&EventSlider) -> bool| Value::List(s.iter().map(|x| Value::Int(f(x) as i64)).collect());
-        let floats = |f: &dyn Fn(&EventSlider) -> f64| Value::List(s.iter().map(|x| Value::Float(f(x))).collect());
-        let strs = |f: &dyn Fn(&EventSlider) -> String| Value::List(s.iter().map(|x| Value::Str(f(x))).collect());
-        let bint = |f: &dyn Fn(&EventButton) -> i64| Value::List(b.iter().map(|x| Value::Int(f(x))).collect());
-        let bstr = |f: &dyn Fn(&EventButton) -> String| Value::List(b.iter().map(|x| Value::Str(f(x))).collect());
+        let ints = |f: &dyn Fn(&EventSlider) -> i64| {
+            Value::List(s.iter().map(|x| Value::Int(f(x))).collect())
+        };
+        let flags = |f: &dyn Fn(&EventSlider) -> bool| {
+            Value::List(s.iter().map(|x| Value::Int(f(x) as i64)).collect())
+        };
+        let floats = |f: &dyn Fn(&EventSlider) -> f64| {
+            Value::List(s.iter().map(|x| Value::Float(f(x))).collect())
+        };
+        let strs = |f: &dyn Fn(&EventSlider) -> String| {
+            Value::List(s.iter().map(|x| Value::Str(f(x))).collect())
+        };
+        let bint = |f: &dyn Fn(&EventButton) -> i64| {
+            Value::List(b.iter().map(|x| Value::Int(f(x))).collect())
+        };
+        let bstr = |f: &dyn Fn(&EventButton) -> String| {
+            Value::List(b.iter().map(|x| Value::Str(f(x))).collect())
+        };
         Value::List(vec![
             bint(&|x| x.event_type),
             Value::List(b.iter().map(|x| Value::Float(x.value)).collect()),
@@ -214,20 +245,38 @@ impl Palette {
 }
 
 fn int_col(items: &[Value], column: usize) -> Result<Vec<i64>, PaletteError> {
-    let seq = items[column].as_seq().ok_or(PaletteError::WrongType(column))?;
+    let seq = items[column]
+        .as_seq()
+        .ok_or(PaletteError::WrongType(column))?;
     seq.iter()
-        .map(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f.trunc() as i64)).ok_or(PaletteError::WrongType(column)))
+        .map(|v| {
+            v.as_i64()
+                .or_else(|| v.as_f64().map(|f| f.trunc() as i64))
+                .ok_or(PaletteError::WrongType(column))
+        })
         .collect()
 }
 
 fn float_col(items: &[Value], column: usize) -> Result<Vec<f64>, PaletteError> {
-    let seq = items[column].as_seq().ok_or(PaletteError::WrongType(column))?;
-    seq.iter().map(|v| v.as_f64().ok_or(PaletteError::WrongType(column))).collect()
+    let seq = items[column]
+        .as_seq()
+        .ok_or(PaletteError::WrongType(column))?;
+    seq.iter()
+        .map(|v| v.as_f64().ok_or(PaletteError::WrongType(column)))
+        .collect()
 }
 
 fn str_col(items: &[Value], column: usize) -> Result<Vec<String>, PaletteError> {
-    let seq = items[column].as_seq().ok_or(PaletteError::WrongType(column))?;
-    seq.iter().map(|v| v.as_str().map(str::to_owned).ok_or(PaletteError::WrongType(column))).collect()
+    let seq = items[column]
+        .as_seq()
+        .ok_or(PaletteError::WrongType(column))?;
+    seq.iter()
+        .map(|v| {
+            v.as_str()
+                .map(str::to_owned)
+                .ok_or(PaletteError::WrongType(column))
+        })
+        .collect()
 }
 
 /// An optional slider column: `default` repeated `n` times if absent, else the column (which must have `n` items).
@@ -243,20 +292,39 @@ fn slider_col<T: Clone>(
     }
     let col = read(items, column)?;
     if col.len() != n {
-        return Err(PaletteError::ColumnLength { column, expected: n, got: col.len() });
+        return Err(PaletteError::ColumnLength {
+            column,
+            expected: n,
+            got: col.len(),
+        });
     }
     Ok(col)
 }
 
-fn int_col_or(items: &[Value], column: usize, n: usize, default: i64) -> Result<Vec<i64>, PaletteError> {
+fn int_col_or(
+    items: &[Value],
+    column: usize,
+    n: usize,
+    default: i64,
+) -> Result<Vec<i64>, PaletteError> {
     slider_col(items, column, n, default, int_col)
 }
 
-fn float_col_or(items: &[Value], column: usize, n: usize, default: f64) -> Result<Vec<f64>, PaletteError> {
+fn float_col_or(
+    items: &[Value],
+    column: usize,
+    n: usize,
+    default: f64,
+) -> Result<Vec<f64>, PaletteError> {
     slider_col(items, column, n, default, float_col)
 }
 
-fn str_col_or(items: &[Value], column: usize, n: usize, default: &str) -> Result<Vec<String>, PaletteError> {
+fn str_col_or(
+    items: &[Value],
+    column: usize,
+    n: usize,
+    default: &str,
+) -> Result<Vec<String>, PaletteError> {
     slider_col(items, column, n, default.to_owned(), str_col)
 }
 
@@ -294,11 +362,23 @@ mod tests {
                     command: "w {}".into(),
                     offset: 1.5,
                     factor: 0.5,
-                    range: SliderRange { min: 10, max: 90, coarse: 1 },
+                    range: SliderRange {
+                        min: 10,
+                        max: 90,
+                        coarse: 1,
+                    },
                     temp: true,
                     units: "C".into(),
                     bernoulli: true,
-                    quantifier: QuantifierConfig { active: true, source: 1, sv_mode: true, min: 20, max: 80, coarse: 2, action: true },
+                    quantifier: QuantifierConfig {
+                        active: true,
+                        source: 1,
+                        sv_mode: true,
+                        min: 20,
+                        max: 80,
+                        coarse: 2,
+                        action: true,
+                    },
                     ..EventSlider::default()
                 },
                 EventSlider::default(),
@@ -337,7 +417,11 @@ mod tests {
         ];
         assert_eq!(
             Palette::from_value(&Value::List(items)),
-            Err(PaletteError::ColumnLength { column: 1, expected: 2, got: 1 })
+            Err(PaletteError::ColumnLength {
+                column: 1,
+                expected: 2,
+                got: 1
+            })
         );
     }
 }

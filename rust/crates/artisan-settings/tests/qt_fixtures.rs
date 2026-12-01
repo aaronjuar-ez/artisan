@@ -107,8 +107,6 @@ fn qt_written_mixed_files_round_trip() {
         "qt_mixed_types.ini",
         "qt_groups_escapes.ini",
         "qt_floats_lists.ini",
-        "default.athm",
-        "mocha.athm",
     ] {
         let original = fixture(name);
         let parsed = Settings::from_ini_bytes(&original);
@@ -116,9 +114,16 @@ fn qt_written_mixed_files_round_trip() {
     }
 }
 
-/// `roest_200.aset` is hand-ordered (not Qt's sorted order), so only its content must survive a round trip.
+/// `roest_200.aset` and the shipped `.athm` themes are hand-ordered (not Qt's sorted
+/// order, and the theme has a duplicate `[Axis]`). Only their content must survive a round trip.
 #[test]
-fn hand_ordered_machine_file_keeps_content() {
+fn hand_ordered_files_keep_content() {
+    for name in ["roest_200.aset", "default.athm", "mocha.athm"] {
+        let original = fixture(name);
+        let parsed = Settings::from_ini_bytes(&original);
+        let again = Settings::from_ini_bytes(&parsed.to_ini_bytes());
+        assert_eq!(parsed, again, "{name}");
+    }
     let original = fixture("roest_200.aset");
     let parsed = Settings::from_ini_bytes(&original);
     let again = Settings::from_ini_bytes(&parsed.to_ini_bytes());

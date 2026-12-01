@@ -44,7 +44,10 @@ pub struct PaletteBook {
 
 impl Default for PaletteBook {
     fn default() -> Self {
-        Self { palettes: vec![Palette::default(); MAX_PALETTES], max_lengths: vec![0; MAX_PALETTES] }
+        Self {
+            palettes: vec![Palette::default(); MAX_PALETTES],
+            max_lengths: vec![0; MAX_PALETTES],
+        }
     }
 }
 
@@ -67,19 +70,29 @@ pub fn parse_apal(src: &str) -> Result<PaletteBook, ApalError> {
     let max_lengths = root
         .get("maxlen")
         .and_then(Value::as_seq)
-        .and_then(|items| items.iter().map(Value::as_i64).collect::<Option<Vec<i64>>>())
+        .and_then(|items| {
+            items
+                .iter()
+                .map(Value::as_i64)
+                .collect::<Option<Vec<i64>>>()
+        })
         .ok_or(ApalError::MaxLen)?;
 
     let mut palettes = vec![Palette::default(); MAX_PALETTES];
     for (i, slot) in palettes.iter_mut().enumerate() {
-        let entry = root.get(&i.to_string()).ok_or(ApalError::MissingPalette(i))?;
+        let entry = root
+            .get(&i.to_string())
+            .ok_or(ApalError::MissingPalette(i))?;
         if matches!(entry, Value::None) {
             continue;
         }
         let decoded = decode_tree(entry);
         *slot = Palette::from_value(&decoded).map_err(|e| ApalError::Palette(i, e))?;
     }
-    Ok(PaletteBook { palettes, max_lengths })
+    Ok(PaletteBook {
+        palettes,
+        max_lengths,
+    })
 }
 
 /// Writes a `.apal` file's text, as Python's `repr` of the palette dict.
@@ -167,7 +180,10 @@ mod tests {
     #[test]
     fn rejects_bad_files() {
         assert!(matches!(parse_apal("[1, 2]"), Err(ApalError::NotADict)));
-        assert!(matches!(parse_apal("{'maxlen': []}"), Err(ApalError::MissingPalette(0))));
+        assert!(matches!(
+            parse_apal("{'maxlen': []}"),
+            Err(ApalError::MissingPalette(0))
+        ));
         assert!(matches!(parse_apal("{'0': 1"), Err(ApalError::Syntax(_))));
     }
 }

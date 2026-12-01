@@ -130,9 +130,13 @@ impl EventButton {
         match self.event_type {
             t @ 0..=3 => ButtonKind::Absolute { etype: t as usize },
             4 => ButtonKind::NoEvent,
-            t @ 5..=8 => ButtonKind::Relative { etype: (t - 5) as usize },
+            t @ 5..=8 => ButtonKind::Relative {
+                etype: (t - 5) as usize,
+            },
             9 => ButtonKind::Untyped,
-            t @ 10..=13 => ButtonKind::RelativePercent { etype: (t - 10) as usize },
+            t @ 10..=13 => ButtonKind::RelativePercent {
+                etype: (t - 10) as usize,
+            },
             other => ButtonKind::Other(other),
         }
     }
@@ -181,7 +185,9 @@ impl EventButton {
                 awaits_response: false,
                 slider_move: None,
             }),
-            ButtonKind::Absolute { etype } | ButtonKind::Relative { etype } | ButtonKind::RelativePercent { etype } => {
+            ButtonKind::Absolute { etype }
+            | ButtonKind::Relative { etype }
+            | ButtonKind::RelativePercent { etype } => {
                 let kind = self.kind();
                 let slider = sliders.get(etype).ok_or(ButtonError::NoSlider(etype))?;
                 let base = last_values.get(etype).copied().flatten();
@@ -193,7 +199,9 @@ impl EventButton {
                     (ButtonKind::Relative { .. }, Some(p)) => (p + cmd_value) as f64,
                     _ => cmd_value as f64,
                 };
-                let new_value = new_value.min(slider.range.max as f64).max(slider.range.min as f64);
+                let new_value = new_value
+                    .min(slider.range.max as f64)
+                    .max(slider.range.min as f64);
 
                 let actual = slider.event_value(new_value)?;
                 let arg = if action == EventAction::VoutCommand {
@@ -205,7 +213,8 @@ impl EventButton {
                     ((new_value.trunc() as i64).to_string(), true)
                 } else {
                     // a failing template leaves the stripped string as it is
-                    let formatted = format_positional(stripped, &arg.to_python_str()).unwrap_or_else(|_| stripped.to_owned());
+                    let formatted = format_positional(stripped, &arg.to_python_str())
+                        .unwrap_or_else(|_| stripped.to_owned());
                     (formatted, true)
                 };
                 let awaits_response = relative && cmd_value == 0;
@@ -235,21 +244,43 @@ mod tests {
 
     fn sliders() -> Vec<EventSlider> {
         (0..4)
-            .map(|_| EventSlider { range: SliderRange { min: 0, max: 100, coarse: 0 }, ..EventSlider::default() })
+            .map(|_| EventSlider {
+                range: SliderRange {
+                    min: 0,
+                    max: 100,
+                    coarse: 0,
+                },
+                ..EventSlider::default()
+            })
             .collect()
     }
 
     fn button(event_type: i64, value: f64, action: i64, text: &str) -> EventButton {
-        EventButton { event_type, value, action, action_string: text.into(), ..EventButton::default() }
+        EventButton {
+            event_type,
+            value,
+            action,
+            action_string: text.into(),
+            ..EventButton::default()
+        }
     }
 
     #[test]
     fn kinds_follow_the_encoding() {
-        assert_eq!(button(2, 0.0, 0, "").kind(), ButtonKind::Absolute { etype: 2 });
+        assert_eq!(
+            button(2, 0.0, 0, "").kind(),
+            ButtonKind::Absolute { etype: 2 }
+        );
         assert_eq!(button(4, 0.0, 0, "").kind(), ButtonKind::NoEvent);
-        assert_eq!(button(7, 0.0, 0, "").kind(), ButtonKind::Relative { etype: 2 });
+        assert_eq!(
+            button(7, 0.0, 0, "").kind(),
+            ButtonKind::Relative { etype: 2 }
+        );
         assert_eq!(button(9, 0.0, 0, "").kind(), ButtonKind::Untyped);
-        assert_eq!(button(13, 0.0, 0, "").kind(), ButtonKind::RelativePercent { etype: 3 });
+        assert_eq!(
+            button(13, 0.0, 0, "").kind(),
+            ButtonKind::RelativePercent { etype: 3 }
+        );
         assert_eq!(button(14, 0.0, 0, "").kind(), ButtonKind::Other(14));
     }
 
@@ -261,15 +292,29 @@ mod tests {
         assert_eq!(press.action, EventAction::ModbusCommand);
         assert_eq!(press.command, "w 91");
         assert!(press.record_event);
-        assert_eq!(press.slider_move, Some(SliderMove { etype: 1, new_value: 91.0 }));
+        assert_eq!(
+            press.slider_move,
+            Some(SliderMove {
+                etype: 1,
+                new_value: 91.0
+            })
+        );
     }
 
     #[test]
     fn relative_press_adds_to_base_and_clamps() {
         let b = button(5, 1.1, 1, "x{}"); // relative to type 0, external +1
-        let press = b.press(&sliders(), &[Some(99), None, None, None], None).unwrap();
+        let press = b
+            .press(&sliders(), &[Some(99), None, None, None], None)
+            .unwrap();
         assert_eq!(press.command, "x100");
-        assert_eq!(press.slider_move, Some(SliderMove { etype: 0, new_value: 100.0 }));
+        assert_eq!(
+            press.slider_move,
+            Some(SliderMove {
+                etype: 0,
+                new_value: 100.0
+            })
+        );
         let zero = button(5, 0.0, 1, "x{}");
         let waiting = zero.press(&sliders(), &[None; 4], Some(0)).unwrap();
         assert!(waiting.awaits_response);
@@ -280,10 +325,14 @@ mod tests {
     fn percent_press_uses_rounded_percentage_of_base() {
         // type 10 is +/- percent on slider 0; type 11 would be slider 1
         let b = button(10, 1.1, 1, "p{}"); // +1 percent of base 50 -> 50 + round(0.5) = 50
-        let press = b.press(&sliders(), &[Some(50), None, None, None], None).unwrap();
+        let press = b
+            .press(&sliders(), &[Some(50), None, None, None], None)
+            .unwrap();
         assert_eq!(press.slider_move.unwrap().new_value, 50.0);
         let b2 = button(10, 2.1, 1, "p{}"); // external 11 -> 50 + round(5.5) = 56 (ties to even)
-        let press2 = b2.press(&sliders(), &[Some(50), None, None, None], None).unwrap();
+        let press2 = b2
+            .press(&sliders(), &[Some(50), None, None, None], None)
+            .unwrap();
         assert_eq!(press2.slider_move.unwrap().new_value, 56.0);
     }
 
@@ -312,6 +361,9 @@ mod tests {
 
     #[test]
     fn unknown_action_is_reported() {
-        assert_eq!(button(4, 0.0, 99, "").press(&sliders(), &[None; 4], None), Err(ButtonError::UnknownAction(99)));
+        assert_eq!(
+            button(4, 0.0, 99, "").press(&sliders(), &[None; 4], None),
+            Err(ButtonError::UnknownAction(99))
+        );
     }
 }

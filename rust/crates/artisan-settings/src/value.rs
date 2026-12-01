@@ -186,27 +186,9 @@ fn variant_element(v: Variant) -> Value {
 pub(crate) fn parse_value(s: &str) -> Value {
     let elems = split_elements(s);
     if elems.len() == 1 {
-        let e = &elems[0];
-        return if e.quoted {
-            Value::Text(quoted_text(&e.raw))
-        } else {
-            classify(&e.raw)
-        };
+        return classify(&elems[0].raw);
     }
-    Value::List(
-        elems
-            .iter()
-            .map(|e| if e.quoted { Value::Text(quoted_text(&e.raw)) } else { classify(&e.raw) })
-            .collect(),
-    )
-}
-
-/// Unescapes a quoted string. Quoted text can still carry a `@@` prefix.
-fn quoted_text(inner: &str) -> String {
-    match inner.strip_prefix("@@") {
-        Some(rest) => unescape_text(&format!("@{rest}")),
-        None => unescape_text(inner),
-    }
+    Value::List(elems.iter().map(|e| classify(&e.raw)).collect())
 }
 
 struct Elem {
@@ -383,18 +365,18 @@ fn format_typed(v: &Variant) -> String {
 /// Formats a plain QString the way Qt does. Text with a NUL becomes `@String(...)`. A leading
 /// `@` is doubled, and text with a leading or trailing space or any of `,` `;` `=` is quoted.
 fn format_text(s: &str) -> String {
-    if s.contains('\0') {
-        let mut out = b"@String(".to_vec();
-        escape_into(&mut out, s.as_bytes(), EscapeMode::Text);
-        out.push(b')');
-        return String::from_utf8_lossy(&out).into_owned();
-    }
     let quote = s.starts_with(' ') || s.ends_with(' ') || s.contains([',', ';', '=']);
     let mut body = Vec::with_capacity(s.len() + 1);
-    if s.starts_with('@') {
-        body.push(b'@');
+    if s.contains('\0') {
+        body.extend_from_slice(b"@String(");
+        escape_into(&mut body, s.as_bytes(), EscapeMode::Text);
+        body.push(b')');
+    } else {
+        if s.starts_with('@') {
+            body.push(b'@');
+        }
+        escape_into(&mut body, s.as_bytes(), EscapeMode::Text);
     }
-    escape_into(&mut body, s.as_bytes(), EscapeMode::Text);
     let escaped = String::from_utf8_lossy(&body).into_owned();
     if quote {
         format!("\"{escaped}\"")

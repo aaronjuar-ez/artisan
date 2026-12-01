@@ -30,7 +30,11 @@ pub struct SliderRange {
 
 impl Default for SliderRange {
     fn default() -> Self {
-        Self { min: 0, max: 100, coarse: 0 }
+        Self {
+            min: 0,
+            max: 100,
+            coarse: 0,
+        }
     }
 }
 
@@ -106,7 +110,10 @@ impl EventSlider {
     /// The argument the action receives for the slider position `slider_value`.
     ///
     /// Returns `None` if the slider fires no action.
-    pub fn argument(&self, slider_value: f64) -> Result<Option<(EventAction, ActionArgument)>, SliderError> {
+    pub fn argument(
+        &self,
+        slider_value: f64,
+    ) -> Result<Option<(EventAction, ActionArgument)>, SliderError> {
         let Some(action) = self.action() else {
             return Ok(None);
         };
@@ -119,7 +126,10 @@ impl EventSlider {
     /// Forwarding actions (Hottop heater or fan, Aillio) send the rounded
     /// integer. Other actions fill the `{}` in [`EventSlider::command`]. The
     /// template may not use named fields, which Python's positional format rejects.
-    pub fn command_for(&self, slider_value: f64) -> Result<Option<(EventAction, String)>, SliderError> {
+    pub fn command_for(
+        &self,
+        slider_value: f64,
+    ) -> Result<Option<(EventAction, String)>, SliderError> {
         let Some((action, arg)) = self.argument(slider_value)? else {
             return Ok(None);
         };
@@ -137,39 +147,95 @@ mod tests {
     use super::*;
 
     fn slider() -> EventSlider {
-        EventSlider { action: 1, command: "set({})".into(), ..EventSlider::default() }
+        EventSlider {
+            action: 1,
+            command: "set({})".into(),
+            ..EventSlider::default()
+        }
     }
 
     #[test]
     fn linear_mapping() {
-        let s = EventSlider { factor: -0.5, offset: 10.0, ..slider() };
+        let s = EventSlider {
+            factor: -0.5,
+            offset: 10.0,
+            ..slider()
+        };
         assert_eq!(s.event_value(20.0), Ok(0.0));
     }
 
     #[test]
     fn bernoulli_mapping() {
-        let s = EventSlider { bernoulli: true, range: SliderRange { min: 10, max: 100, coarse: 0 }, factor: 2.0, offset: -3.0, ..slider() };
+        let s = EventSlider {
+            bernoulli: true,
+            range: SliderRange {
+                min: 10,
+                max: 100,
+                coarse: 0,
+            },
+            factor: 2.0,
+            offset: -3.0,
+            ..slider()
+        };
         // 90 * ((55 - 10) / 90)^2 + 10 = 32.5; 2 * 32.5 - 3 = 62
         assert_eq!(s.event_value(55.0), Ok(62.0));
-        let flat = EventSlider { bernoulli: true, range: SliderRange { min: 5, max: 5, coarse: 0 }, ..slider() };
+        let flat = EventSlider {
+            bernoulli: true,
+            range: SliderRange {
+                min: 5,
+                max: 5,
+                coarse: 0,
+            },
+            ..slider()
+        };
         assert_eq!(flat.event_value(5.0), Err(SliderError::ZeroRange));
     }
 
     #[test]
     fn command_rounds_for_integer_actions() {
-        let s = EventSlider { action: 5, command: "heater={}".into(), ..slider() }; // Hottop Heater, forwards
-        assert_eq!(s.command_for(37.5).unwrap(), Some((EventAction::HottopHeater, "38".to_owned())));
-        let m = EventSlider { action: 2, command: "w {}".into(), ..slider() }; // Modbus, keeps the float
-        assert_eq!(m.command_for(2.5).unwrap(), Some((EventAction::ModbusCommand, "w 2.5".to_owned())));
-        let rounded = EventSlider { action: 1, command: "x{}".into(), ..slider() }; // Serial, rounds 2.5 to 2
-        assert_eq!(rounded.command_for(2.5).unwrap(), Some((EventAction::SerialCommand, "x2".to_owned())));
+        let s = EventSlider {
+            action: 5,
+            command: "heater={}".into(),
+            ..slider()
+        }; // Hottop Heater, forwards
+        assert_eq!(
+            s.command_for(37.5).unwrap(),
+            Some((EventAction::HottopHeater, "38".to_owned()))
+        );
+        let m = EventSlider {
+            action: 2,
+            command: "w {}".into(),
+            ..slider()
+        }; // Modbus, keeps the float
+        assert_eq!(
+            m.command_for(2.5).unwrap(),
+            Some((EventAction::ModbusCommand, "w 2.5".to_owned()))
+        );
+        let rounded = EventSlider {
+            action: 1,
+            command: "x{}".into(),
+            ..slider()
+        }; // Serial, rounds 2.5 to 2
+        assert_eq!(
+            rounded.command_for(2.5).unwrap(),
+            Some((EventAction::SerialCommand, "x2".to_owned()))
+        );
     }
 
     #[test]
     fn no_action_and_bad_templates() {
-        let none = EventSlider { action: 0, ..slider() };
+        let none = EventSlider {
+            action: 0,
+            ..slider()
+        };
         assert_eq!(none.command_for(3.0).unwrap(), None);
-        let named = EventSlider { command: "{BT}".into(), ..slider() };
-        assert!(matches!(named.command_for(3.0), Err(SliderError::Format(_))));
+        let named = EventSlider {
+            command: "{BT}".into(),
+            ..slider()
+        };
+        assert!(matches!(
+            named.command_for(3.0),
+            Err(SliderError::Format(_))
+        ));
     }
 }

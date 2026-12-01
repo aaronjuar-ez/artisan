@@ -155,7 +155,9 @@ impl EventAction {
     /// Index 19 (`Stepper Command`) is the last entry. This is the mapping
     /// `fireslideraction_internal` applies in Python.
     pub fn from_slider_index(index: i64) -> Option<Self> {
-        usize::try_from(index).ok().and_then(|i| SLIDER_ACTION_LIST.get(i).copied())
+        usize::try_from(index)
+            .ok()
+            .and_then(|i| SLIDER_ACTION_LIST.get(i).copied())
     }
 
     /// The label shown in the UI.
@@ -206,7 +208,11 @@ impl EventAction {
     pub fn forwards_value(self) -> bool {
         matches!(
             self,
-            Self::HottopHeater | Self::HottopFan | Self::AillioHeater | Self::AillioFan | Self::AillioDrum
+            Self::HottopHeater
+                | Self::HottopFan
+                | Self::AillioHeater
+                | Self::AillioFan
+                | Self::AillioDrum
         )
     }
 
@@ -245,7 +251,9 @@ impl EventAction {
             Self::DtaCommand => ArgumentSyntax::ColonPair,
             Self::PidCommand => ArgumentSyntax::PidTriple,
             Self::HottopHeater | Self::HottopFan => ArgumentSyntax::Integer,
-            Self::AillioHeater | Self::AillioFan | Self::AillioDrum => ArgumentSyntax::TenthsInteger,
+            Self::AillioHeater | Self::AillioFan | Self::AillioDrum => {
+                ArgumentSyntax::TenthsInteger
+            }
             Self::WebSocketCommand => ArgumentSyntax::Json,
             Self::ModbusCommand
             | Self::IoCommand
@@ -379,7 +387,10 @@ pub fn format_named(template: &str, fields: &[(&str, String)]) -> Result<String,
 }
 
 /// Shared scanner for [`format_positional`] and [`format_named`].
-fn format_fields(template: &str, mut resolve: impl FnMut(&str) -> Result<String, FormatError>) -> Result<String, FormatError> {
+fn format_fields(
+    template: &str,
+    mut resolve: impl FnMut(&str) -> Result<String, FormatError>,
+) -> Result<String, FormatError> {
     let mut out = String::with_capacity(template.len());
     let mut chars = template.chars().peekable();
     while let Some(c) = chars.next() {
@@ -433,7 +444,14 @@ pub struct CurveSubstitutions {
 
 impl Default for CurveSubstitutions {
     fn default() -> Self {
-        Self { bt: -1.0, et: -1.0, t: 0.0, btb: -1.0, etb: -1.0, weight_in: 0 }
+        Self {
+            bt: -1.0,
+            et: -1.0,
+            t: 0.0,
+            btb: -1.0,
+            etb: -1.0,
+            weight_in: 0,
+        }
     }
 }
 
@@ -451,7 +469,10 @@ impl CurveSubstitutions {
 }
 
 /// Substitutes the curve fields with Python `str.format(BT=..., ...)` semantics.
-pub fn substitute_curve_fields(cmd: &str, subs: &CurveSubstitutions) -> Result<String, FormatError> {
+pub fn substitute_curve_fields(
+    cmd: &str,
+    subs: &CurveSubstitutions,
+) -> Result<String, FormatError> {
     format_named(cmd, &subs.fields())
 }
 
@@ -459,12 +480,19 @@ pub fn substitute_curve_fields(cmd: &str, subs: &CurveSubstitutions) -> Result<S
 ///
 /// Unknown tokens are left as they are.
 pub fn substitute_websocket(cmd: &str, subs: &CurveSubstitutions) -> String {
-    subs.fields().iter().fold(cmd.to_owned(), |acc, (name, value)| acc.replace(&format!("{{{name}}}"), value))
+    subs.fields()
+        .iter()
+        .fold(cmd.to_owned(), |acc, (name, value)| {
+            acc.replace(&format!("{{{name}}}"), value)
+        })
 }
 
 /// Splits a `;` sequence: empty pieces are dropped and the rest trimmed (`filter(None, split(';'))`).
 pub fn split_sequence(cmd: &str) -> Vec<String> {
-    cmd.split(';').filter(|p| !p.is_empty()).map(|p| p.trim().to_owned()).collect()
+    cmd.split(';')
+        .filter(|p| !p.is_empty())
+        .map(|p| p.trim().to_owned())
+        .collect()
 }
 
 /// Splits a DTA command `address:value` into `(address, value)`. Extra colons are ignored, as in Python.
@@ -479,7 +507,11 @@ pub fn split_dta(cmd: &str) -> Option<(String, String)> {
 
 /// Parses a PID argument `p;i;d`. Returns `None` unless there are exactly three numbers.
 pub fn split_pid(cmd: &str) -> Option<[f64; 3]> {
-    let parts: Vec<String> = cmd.split(';').filter(|p| !p.is_empty()).map(str::to_owned).collect();
+    let parts: Vec<String> = cmd
+        .split(';')
+        .filter(|p| !p.is_empty())
+        .map(str::to_owned)
+        .collect();
     if parts.len() != 3 {
         return None;
     }
@@ -545,9 +577,18 @@ mod tests {
 
     #[test]
     fn rounding_and_float_rules() {
-        assert_eq!(ActionArgument::for_action(EventAction::HottopHeater, 37.5), ActionArgument::Int(38));
-        assert_eq!(ActionArgument::for_action(EventAction::HottopHeater, 36.5), ActionArgument::Int(36));
-        assert_eq!(ActionArgument::for_action(EventAction::ModbusCommand, 2.5), ActionArgument::Float(2.5));
+        assert_eq!(
+            ActionArgument::for_action(EventAction::HottopHeater, 37.5),
+            ActionArgument::Int(38)
+        );
+        assert_eq!(
+            ActionArgument::for_action(EventAction::HottopHeater, 36.5),
+            ActionArgument::Int(36)
+        );
+        assert_eq!(
+            ActionArgument::for_action(EventAction::ModbusCommand, 2.5),
+            ActionArgument::Float(2.5)
+        );
         assert_eq!(ActionArgument::Float(2.5).to_python_str(), "2.5");
         assert_eq!(ActionArgument::Int(-3).to_python_str(), "-3");
     }
@@ -564,20 +605,36 @@ mod tests {
     fn positional_and_named_formatting() {
         assert_eq!(format_positional("{}-{}", "7").unwrap(), "7-7");
         assert_eq!(format_positional("{{x}}", "7").unwrap(), "{x}");
-        assert_eq!(format_positional("{BT}", "7"), Err(FormatError::UnknownField("BT".into())));
-        assert_eq!(format_positional("}", "7"), Err(FormatError::SingleClosingBrace));
+        assert_eq!(
+            format_positional("{BT}", "7"),
+            Err(FormatError::UnknownField("BT".into()))
+        );
+        assert_eq!(
+            format_positional("}", "7"),
+            Err(FormatError::SingleClosingBrace)
+        );
         assert_eq!(format_positional("{", "7"), Err(FormatError::Unterminated));
         assert_eq!(format_named("{}", &[]), Err(FormatError::MissingPositional));
     }
 
     #[test]
     fn curve_substitution() {
-        let subs = CurveSubstitutions { bt: 201.5, et: 240.0, t: 65.0, btb: -1.0, etb: -1.0, weight_in: 250 };
+        let subs = CurveSubstitutions {
+            bt: 201.5,
+            et: 240.0,
+            t: 65.0,
+            btb: -1.0,
+            etb: -1.0,
+            weight_in: 250,
+        };
         assert_eq!(
             substitute_curve_fields("bt={BT} t={t} w={WEIGHTin} b={BTB}", &subs).unwrap(),
             "bt=201.5 t=65.0 w=250 b=-1.0"
         );
-        assert_eq!(substitute_websocket("{\"v\": {ET}, \"x\": {nope}}", &subs), "{\"v\": 240.0, \"x\": {nope}}");
+        assert_eq!(
+            substitute_websocket("{\"v\": {ET}, \"x\": {nope}}", &subs),
+            "{\"v\": 240.0, \"x\": {nope}}"
+        );
     }
 
     #[test]
@@ -594,8 +651,14 @@ mod tests {
 
     #[test]
     fn syntax_table_covers_all_codes() {
-        assert_eq!(EventAction::MultipleEvent.argument_syntax(), ArgumentSyntax::Comma);
-        assert_eq!(EventAction::AillioFan.argument_syntax(), ArgumentSyntax::TenthsInteger);
+        assert_eq!(
+            EventAction::MultipleEvent.argument_syntax(),
+            ArgumentSyntax::Comma
+        );
+        assert_eq!(
+            EventAction::AillioFan.argument_syntax(),
+            ArgumentSyntax::TenthsInteger
+        );
         assert_eq!(EventAction::ModbusCommand.placeholders(), &["_", "$"]);
         assert!(EventAction::VoutCommand.keeps_float_argument());
         assert!(!EventAction::HottopFan.keeps_float_argument());

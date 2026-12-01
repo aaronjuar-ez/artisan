@@ -8,7 +8,9 @@ use artisan_pyliteral::Value;
 use indexmap::IndexMap;
 
 use crate::escape::{decode_local_or, encode_local};
-use crate::event::{EventList, SpecialEvent, DEFAULT_EVENT_TYPE_NAMES, EVENT_SLIDERS, NO_EVENT_TYPE};
+use crate::event::{
+    EventList, SpecialEvent, DEFAULT_EVENT_TYPE_NAMES, EVENT_SLIDERS, NO_EVENT_TYPE,
+};
 
 /// Errors reading the special-event keys of a profile.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -56,8 +58,16 @@ impl EventProfile {
         }
         let indices = int_list(profile, "specialevents")?.unwrap_or_default();
         let n = indices.len();
-        let etypes = pad(int_list(profile, "specialeventstype")?.unwrap_or_default(), n, NO_EVENT_TYPE);
-        let values = pad(float_list(profile, "specialeventsvalue")?.unwrap_or_default(), n, 0.0);
+        let etypes = pad(
+            int_list(profile, "specialeventstype")?.unwrap_or_default(),
+            n,
+            NO_EVENT_TYPE,
+        );
+        let values = pad(
+            float_list(profile, "specialeventsvalue")?.unwrap_or_default(),
+            n,
+            0.0,
+        );
         let descriptions = pad(
             str_list(profile, "specialeventsStrings")?
                 .unwrap_or_default()
@@ -72,7 +82,9 @@ impl EventProfile {
             .zip(etypes)
             .zip(values)
             .zip(descriptions)
-            .map(|(((idx, etype), value), description)| SpecialEvent::new(idx, etype, value, description))
+            .map(|(((idx, etype), value), description)| {
+                SpecialEvent::new(idx, etype, value, description)
+            })
             .collect();
 
         let mut etype_names = DEFAULT_EVENT_TYPE_NAMES.map(str::to_owned);
@@ -87,7 +99,11 @@ impl EventProfile {
             None => vec![String::new(); EVENT_SLIDERS],
         };
 
-        Ok(Self { events: EventList::from_events(events), etype_names, slider_units })
+        Ok(Self {
+            events: EventList::from_events(events),
+            etype_names,
+            slider_units,
+        })
     }
 
     /// The profile entries for the special-event keys, in Python's key order.
@@ -96,7 +112,12 @@ impl EventProfile {
         let mut fields = IndexMap::new();
         fields.insert(
             "specialevents".to_owned(),
-            Value::List(events.iter().map(|e| Value::Int(e.index_into_timex)).collect()),
+            Value::List(
+                events
+                    .iter()
+                    .map(|e| Value::Int(e.index_into_timex))
+                    .collect(),
+            ),
         );
         fields.insert(
             "specialeventstype".to_owned(),
@@ -108,15 +129,30 @@ impl EventProfile {
         );
         fields.insert(
             "specialeventsStrings".to_owned(),
-            Value::List(events.iter().map(|e| Value::Str(encode_local(&e.description))).collect()),
+            Value::List(
+                events
+                    .iter()
+                    .map(|e| Value::Str(encode_local(&e.description)))
+                    .collect(),
+            ),
         );
         fields.insert(
             "etypes".to_owned(),
-            Value::List(self.etype_names.iter().map(|n| Value::Str(encode_local(n))).collect()),
+            Value::List(
+                self.etype_names
+                    .iter()
+                    .map(|n| Value::Str(encode_local(n)))
+                    .collect(),
+            ),
         );
         fields.insert(
             "eventsliderunits".to_owned(),
-            Value::List(self.slider_units.iter().map(|u| Value::Str(encode_local(u))).collect()),
+            Value::List(
+                self.slider_units
+                    .iter()
+                    .map(|u| Value::Str(encode_local(u)))
+                    .collect(),
+            ),
         );
         fields
     }
@@ -143,7 +179,11 @@ fn int_list(profile: &Value, key: &'static str) -> Result<Option<Vec<i64>>, Prof
     };
     items
         .iter()
-        .map(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f.trunc() as i64)).ok_or(ProfileError::WrongType(key)))
+        .map(|v| {
+            v.as_i64()
+                .or_else(|| v.as_f64().map(|f| f.trunc() as i64))
+                .ok_or(ProfileError::WrongType(key))
+        })
         .collect::<Result<Vec<_>, _>>()
         .map(Some)
 }
@@ -165,7 +205,11 @@ fn str_list(profile: &Value, key: &'static str) -> Result<Option<Vec<String>>, P
     };
     items
         .iter()
-        .map(|v| v.as_str().map(str::to_owned).ok_or(ProfileError::WrongType(key)))
+        .map(|v| {
+            v.as_str()
+                .map(str::to_owned)
+                .ok_or(ProfileError::WrongType(key))
+        })
         .collect::<Result<Vec<_>, _>>()
         .map(Some)
 }
@@ -175,23 +219,43 @@ mod tests {
     use super::*;
 
     fn dict(pairs: Vec<(&str, Value)>) -> Value {
-        Value::Dict(pairs.into_iter().map(|(k, v)| (Value::Str(k.to_owned()), v)).collect())
+        Value::Dict(
+            pairs
+                .into_iter()
+                .map(|(k, v)| (Value::Str(k.to_owned()), v))
+                .collect(),
+        )
     }
 
     #[test]
     fn reads_and_consolidates_parallel_lists() {
         let profile = dict(vec![
-            ("specialevents", Value::List(vec![Value::Int(5), Value::Int(9), Value::Int(12)])),
+            (
+                "specialevents",
+                Value::List(vec![Value::Int(5), Value::Int(9), Value::Int(12)]),
+            ),
             ("specialeventstype", Value::List(vec![Value::Int(1)])),
             ("specialeventsvalue", Value::List(vec![Value::Float(3.1)])),
-            ("specialeventsStrings", Value::List(vec![Value::Str("Ärger".into())])),
-            ("etypes", Value::List(vec![Value::Str("Air".into()), Value::Str("Fan".into())])),
+            (
+                "specialeventsStrings",
+                Value::List(vec![Value::Str("Ärger".into())]),
+            ),
+            (
+                "etypes",
+                Value::List(vec![Value::Str("Air".into()), Value::Str("Fan".into())]),
+            ),
         ]);
         let ep = EventProfile::from_profile(&profile).unwrap();
         assert_eq!(ep.events.len(), 3);
-        assert_eq!(ep.events.get(0), Some(&SpecialEvent::new(5, 1, 3.1, "Ärger")));
+        assert_eq!(
+            ep.events.get(0),
+            Some(&SpecialEvent::new(5, 1, 3.1, "Ärger"))
+        );
         assert_eq!(ep.events.get(1), Some(&SpecialEvent::new(9, 4, 0.0, "")));
-        assert_eq!(ep.etype_names, ["Air", "Fan", "Damper", "Burner", "--"].map(str::to_owned));
+        assert_eq!(
+            ep.etype_names,
+            ["Air", "Fan", "Damper", "Burner", "--"].map(str::to_owned)
+        );
         assert_eq!(ep.slider_units, vec![String::new(); 4]);
     }
 
@@ -199,7 +263,10 @@ mod tests {
     fn extra_entries_are_dropped() {
         let profile = dict(vec![
             ("specialevents", Value::List(vec![Value::Int(1)])),
-            ("specialeventstype", Value::List(vec![Value::Int(0), Value::Int(2)])),
+            (
+                "specialeventstype",
+                Value::List(vec![Value::Int(0), Value::Int(2)]),
+            ),
         ]);
         let ep = EventProfile::from_profile(&profile).unwrap();
         assert_eq!(ep.events.len(), 1);
@@ -209,14 +276,26 @@ mod tests {
     #[test]
     fn round_trips_fields() {
         let mut ep = EventProfile {
-            events: EventList::from_events(vec![SpecialEvent::new(7, 3, 10.5, "Burner \u{2013} up")]),
+            events: EventList::from_events(vec![SpecialEvent::new(
+                7,
+                3,
+                10.5,
+                "Burner \u{2013} up",
+            )]),
             ..EventProfile::default()
         };
         ep.slider_units[1] = "%".to_owned();
         let fields = ep.to_profile_fields();
         assert_eq!(
             fields.keys().map(String::as_str).collect::<Vec<_>>(),
-            ["specialevents", "specialeventstype", "specialeventsvalue", "specialeventsStrings", "etypes", "eventsliderunits"]
+            [
+                "specialevents",
+                "specialeventstype",
+                "specialeventsvalue",
+                "specialeventsStrings",
+                "etypes",
+                "eventsliderunits"
+            ]
         );
         let back = EventProfile::from_profile(&Value::from_str_map(fields)).unwrap();
         assert_eq!(back, ep);
@@ -225,7 +304,13 @@ mod tests {
     #[test]
     fn wrong_types_are_reported() {
         let profile = dict(vec![("specialevents", Value::Int(3))]);
-        assert_eq!(EventProfile::from_profile(&profile), Err(ProfileError::WrongType("specialevents")));
-        assert_eq!(EventProfile::from_profile(&Value::None), Err(ProfileError::NotADict));
+        assert_eq!(
+            EventProfile::from_profile(&profile),
+            Err(ProfileError::WrongType("specialevents"))
+        );
+        assert_eq!(
+            EventProfile::from_profile(&Value::None),
+            Err(ProfileError::NotADict)
+        );
     }
 }
