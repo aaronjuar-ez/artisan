@@ -9,6 +9,25 @@
 //! File-based importers offer `import_file(path, opts)` and a text-level `parse(...)`.
 //! The web-based importers (roastlog, roastpath) never touch the network: the
 //! caller downloads the page and any JSON, and passes the text in.
+//!
+//! # Differences from the Python importers
+//!
+//! - Numbers are written as floats where Python mixes ints and floats (for example
+//!   the -1 sentinels). Index lists, `timex` where Python uses ints, `roasterheating`,
+//!   `roastepoch` and `roasttzoffset` keep their int type.
+//! - Rows that raise inside the Python per-row `try` are skipped as a whole. In Loring,
+//!   a row whose `Time` cannot be parsed is dropped; Python would continue with an
+//!   invalid date and write meaningless values.
+//! - A Petroncini file name with an invalid date leaves the date keys unset; Python
+//!   writes empty strings.
+//! - Blank CSV lines are skipped by the `csv` reader. Python yields an empty row, which
+//!   makes Giesen fail and makes Rubasse emit a sample of -1 values.
+//! - Exceptions that Python logs and skips are skipped silently; there is no logger.
+//! - Date parsing covers the formats the importers see (Qt patterns and a subset of
+//!   `dateutil`); see `datetime.rs`.
+//! - Kept as in Python on purpose, so that output matches Artisan's: the Loring
+//!   `samplinginterval` formula (operator precedence in `... / i + 1`), and RoastPATH
+//!   note events, which Python never produces (its note loop tests list items).
 
 use std::path::{Path, PathBuf};
 

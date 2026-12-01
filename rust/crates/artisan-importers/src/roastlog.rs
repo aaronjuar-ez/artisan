@@ -12,7 +12,7 @@ use serde_json::Value as Json;
 
 use crate::datetime::parse_stamp;
 use crate::events::SpecialEvents;
-use crate::html::{normalize_space, Dom};
+use crate::html::Dom;
 use crate::profile::{bools, floats, flt, int, ints, list, s, set_roast_date, strs, Profile};
 use crate::util::{json_items, json_number, py_float, py_round, string_to_seconds, PyResult, Raise};
 use artisan_pyliteral::Value;
@@ -214,21 +214,21 @@ fn apply_data(p: &mut Profile, data: &Json) -> PyResult<()> {
                 continue;
             };
             match channel.as_f64() {
-                Some(c) if c == 0.0 => {
+                Some(0.0) => {
                     // BT, with time in milliseconds
                     timex = json_items(values)?.iter().map(|d| pair_num(d, 0).map(|t| t / 1000.0)).collect::<PyResult<_>>()?;
                     bt = json_items(values)?.iter().map(|d| pair_num(d, 1)).collect::<PyResult<_>>()?;
                 }
-                Some(c) if c == 1.0 => {
+                Some(1.0) => {
                     et = json_items(values)?.iter().map(|d| pair_num(d, 1)).collect::<PyResult<_>>()?;
                 }
-                Some(c) if c == 2.0 => {
+                Some(2.0) => {
                     temp3 = json_items(values)?.iter().map(|d| pair_num(d, 1)).collect::<PyResult<_>>()?;
                     if let Some(l) = lp.get("label").and_then(Json::as_str) {
                         temp3_label = l.to_owned();
                     }
                 }
-                Some(c) if c == 3.0 => {
+                Some(3.0) => {
                     temp4 = json_items(values)?.iter().map(|d| pair_num(d, 1)).collect::<PyResult<_>>()?;
                     if let Some(l) = lp.get("label").and_then(Json::as_str) {
                         temp4_label = l.to_owned();
