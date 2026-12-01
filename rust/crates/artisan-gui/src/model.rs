@@ -154,7 +154,7 @@ mod tests {
     use super::*;
     use std::path::Path;
 
-    /// Seven samples, 10 s apart, CHARGE at index 2 (t=20 s), DROP at index 5 (t=50 s).
+    /// Seven samples, 10 s apart, CHARGE at index 2 (t=20 s), DROP at index 5 (t=50 s, slot 6).
     fn sample_profile() -> Profile {
         Profile::from_json_str(
             r#"{
@@ -163,7 +163,7 @@ mod tests {
                 "timex": [0, 10, 20, 30, 40, 50, 60],
                 "temp1": [200, 210, 220, 230, 240, 250, 260],
                 "temp2": [100, 110, 120, 130, 140, 150, 160],
-                "timeindex": [2, 0, 0, 0, 0, 5, 0, 0]
+                "timeindex": [2, 0, 0, 0, 0, 0, 5, 0]
             }"#,
         )
         .unwrap()

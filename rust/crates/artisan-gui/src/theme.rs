@@ -78,6 +78,18 @@ pub fn palette(dark: bool) -> Palette {
     }
 }
 
+/// Installs both styles on the context and selects one. Called on startup and
+/// whenever the Light/Dark toggle changes.
+pub fn apply(ctx: &egui::Context, dark: bool) {
+    ctx.set_style_of(egui::Theme::Light, style(false));
+    ctx.set_style_of(egui::Theme::Dark, style(true));
+    ctx.set_theme(if dark {
+        egui::ThemePreference::Dark
+    } else {
+        egui::ThemePreference::Light
+    });
+}
+
 /// Complete egui style for light or dark mode.
 pub fn style(dark: bool) -> Style {
     let p = palette(dark);

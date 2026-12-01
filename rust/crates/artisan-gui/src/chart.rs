@@ -32,14 +32,14 @@ impl ChartLayout {
         let (tmin, tmax) = temp
             .filter(|(a, b)| a.is_finite() && b.is_finite())
             .unwrap_or((0.0, 250.0));
-        let temp_lo = ((tmin - 5.0) / 10.0).floor() * 10.0;
+        let temp_lo = (((tmin - 5.0).max(0.0)) / 10.0).floor() * 10.0;
         let temp_hi = (((tmax + 5.0) / 10.0).ceil() * 10.0).max(temp_lo + 10.0);
         let span = temp_hi - temp_lo;
 
         let (rmin, rmax) = ror
             .filter(|(a, b)| a.is_finite() && b.is_finite())
             .unwrap_or((0.0, 20.0));
-        let ror_lo = rmin.min(0.0).floor().min(0.0);
+        let ror_lo = rmin.min(0.0).floor();
         let ror_hi = ror_ceiling(rmax.max(5.0));
 
         ChartLayout {
@@ -86,23 +86,33 @@ impl ChartLayout {
 
     /// Temperature tick values inside the temperature zone.
     pub fn temp_ticks(&self) -> Vec<f64> {
-        let span = self.temp_hi - self.temp_lo;
-        let step = TEMP_STEPS
-            .into_iter()
-            .find(|s| span / s <= 8.0)
-            .unwrap_or(100.0);
-        ticks(self.temp_lo, self.temp_hi, step)
+        ticks(self.temp_lo, self.temp_hi, self.temp_step())
     }
 
     /// Rate tick values inside the RoR band, as rate values (not plot y).
     pub fn ror_ticks(&self) -> Vec<f64> {
-        let step = if self.ror_hi - self.ror_lo <= 30.0 { 5.0 } else { 10.0 };
-        ticks(self.ror_lo, self.ror_hi, step)
+        ticks(self.ror_lo, self.ror_hi, self.ror_step())
     }
 
-    /// Step between ticks in the RoR band, used for grid thickness.
+    /// Step between temperature ticks.
+    pub fn temp_step(&self) -> f64 {
+        let span = self.temp_hi - self.temp_lo;
+        TEMP_STEPS.into_iter().find(|s| span / s <= 8.0).unwrap_or(100.0)
+    }
+
+    /// Step between rate ticks.
     pub fn ror_step(&self) -> f64 {
         if self.ror_hi - self.ror_lo <= 30.0 { 5.0 } else { 10.0 }
+    }
+
+    /// Horizontal grid lines for the shared y axis as `(plot y, step size)`.
+    /// Step sizes are in plot units so lines of one zone have equal thickness.
+    pub fn y_marks(&self) -> Vec<(f64, f64)> {
+        let temp_step = self.temp_step();
+        let ror_step = self.ror_step() / (self.ror_hi - self.ror_lo) * self.band;
+        let temps = self.temp_ticks().into_iter().map(|v| (v, temp_step));
+        let rors = self.ror_ticks().into_iter().map(|r| (self.ror_to_y(r), ror_step));
+        temps.chain(rors).collect()
     }
 }
 
