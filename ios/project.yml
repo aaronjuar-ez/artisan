@@ -1,0 +1,80 @@
+# XcodeGen spec: `xcodegen generate` in this directory creates Artisan.xcodeproj.
+# Requires the XCFramework: run scripts/build-xcframework.sh first.
+name: Artisan
+options:
+  bundleIdPrefix: org.artisan-scope
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+packages:
+  ArtisanKit:
+    path: ArtisanKit
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+targets:
+  Artisan:
+    type: application
+    platform: iOS
+    sources: [App]
+    dependencies:
+      - package: ArtisanKit
+        product: ArtisanCore
+      - package: ArtisanKit
+        product: ArtisanDesign
+      - package: ArtisanKit
+        product: ArtisanChart
+      - package: ArtisanKit
+        product: ArtisanLibrary
+      - package: ArtisanKit
+        product: ArtisanDetail
+      - package: ArtisanKit
+        product: ArtisanLive
+      - package: ArtisanKit
+        product: ArtisanSettings
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.artisan-scope.ios
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Artisan
+        UILaunchScreen: {}
+        UIApplicationSupportsIndirectInputEvents: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        NSBluetoothAlwaysUsageDescription: Artisan connects to Bluetooth thermometers and scales to log roasts.
+        LSSupportsOpeningDocumentsInPlace: false
+        UISupportsDocumentBrowser: false
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: org.artisan-scope.alog
+            UTTypeDescription: Artisan roast profile
+            UTTypeConformsTo: [public.data, public.text]
+            UTTypeTagSpecification:
+              public.filename-extension: [alog]
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Artisan roast profile
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Owner
+            LSItemContentTypes: [org.artisan-scope.alog]
+          - CFBundleTypeName: JSON roast profile
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.json]
+          - CFBundleTypeName: CSV roast profile
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.comma-separated-values-text]
+schemes:
+  Artisan:
+    build:
+      targets:
+        Artisan: all
+    test:
+      targets: []
