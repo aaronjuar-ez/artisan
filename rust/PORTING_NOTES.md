@@ -1,0 +1,90 @@
+# Porting notes
+
+Places where the Rust port knowingly differs from the Python code, or where it
+copies Python behaviour that looks wrong. Each entry should be checked upstream.
+
+## Devices (artisan-devices)
+
+- **Hottop safety fan (likely Python bug, mirrored).** The safety cut-off sets
+  the main fan to 10, which the wire encoding treats as 10%, not full speed.
+  The Python test pins 10. 100 was probably intended.
+- **Hottop fan scaled twice (likely Python bug, mirrored).** With no fan value
+  set, the current fan reading (already on the 0-10 wire scale) is divided by 10
+  again, so a reading of 6 is sent back as 1.
+- **Hottop send interval (deliberate change).** Python never updates
+  `_last_write`, so control frames go out on every status frame. Rust honours
+  `SEND_INTERVAL`.
+- **Hottop take_control (deliberate change).** Refused while BT has never been
+  read. Python allows it.
+- **Hottop resync (deliberate change).** On a bad checksum Rust skips one byte,
+  not 36.
+- **Simulator extra channels (mirrored).** `read_extra` returns
+  `(temp2, temp1)`, the reverse of `read`.
+
+## GUI (artisan-gui)
+
+- Uses egui's default font for now. To do: bundle Arimo (Arial-metric) per
+  DESIGN.md.
+- RoR now uses artisan-signal's `compute_deltas` with Artisan's default settings.
+- RoR is drawn in a band below the temperatures with its own labels. egui_plot
+  has no independent second y-axis.
+
+## Units (artisan-units)
+
+Verified against 17,320 generated Python reference cases. Known differences:
+
+- `to_bool` does not `eval()` strings. Expressions like `"2>1"` give false.
+- `to_int` saturates at i64. Underscores and non-ASCII digits are rejected.
+- Inputs where Python raises (NaN, zero base, out-of-range index) return a
+  neutral value (`"00:00"`, `0`, `None`) instead.
+- `timearray2index` returns `Option<usize>` instead of -1.
+- `natsort` uses ASCII digits and `to_lowercase` rather than `casefold`.
+
+## Signal (artisan-signal)
+
+Checked against 107 numpy/scipy reference cases at 1e-9 relative tolerance
+(`tests/fixtures/reference.json`). Known differences:
+
+- `smooth_list` drops the `fromIndex`/`toIndex` range. No caller uses it, and
+  in Python any `fromIndex > 0` raises.
+- `smooth_slice`, optimal path (mirrored Python quirk): smoothing uses the
+  un-median-filtered input, so `filter_dropouts` only matters when
+  `window_len <= 2`.
+- Decay smoothing with zero total weight returns NaN. Python raises
+  ZeroDivisionError.
+- The symbolic delta closure cannot fail. The caller must make it total.
+
+## Modbus (artisan-modbus)
+
+Tested against an in-process tokio-modbus TCP server. Known differences:
+
+- UDP and serial ASCII return `Unsupported`: tokio-modbus has no client for
+  them. RTU is behind the `rtu` feature and untested without hardware.
+- Writes wait for the device and report errors. Python fires and forgets.
+- Optional byte-order setting added. The default (big-endian) matches pymodbus.
+- Mirrored: a failed block read abandons the rest of the optimizer pass, and
+  a signed register holding 0xFFFF (-1) reads as "no value".
+
+## Profile (artisan-profile)
+
+- CSV export matches `src/test/data/profile1.csv` except for 6 Time2 cells such
+  as `02:60`. That file predates the Python fix for issue #2233 (commit
+  98fac1d), and the Rust output (`03:00`) follows the fixed code.
+- Computed info reproduces 50 stored values in profile1.alog exactly. Not
+  reproduced: `fcs_ror` (needs the live RoR series), energy/CO2, background
+  profile (`bbp_*`) and `det`/`dbt`.
+- AUC settings are not stored in profiles. Pass them with `ComputedOptions`.
+- `Profile::computed()` uses the AUC settings stored in the profile's
+  `computed` dict when present, so it reproduces the saved AUC.
+
+## PID (artisan-pid)
+
+Checked against traces from the original pid.py and the extracted
+pid_control.py ramp/soak code, to 1e-9. Known differences:
+
+- The control callback is the return value of `update()`. Time is passed in.
+- `PID::new` panics on a sampling rate <= 0. Python failed later.
+- Not ported: background-follow lookahead, external/TC4 dispatch, and UI-level
+  segment editing.
+- The Python test comment says the time threshold is 0.2 s. The code uses
+  0.05 s, and the port follows the code.

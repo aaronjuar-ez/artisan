@@ -4,6 +4,15 @@
 //! unknown or newer fields survive a load/save round trip. Typed accessors cover
 //! the fields the application works with.
 
+mod analysis;
+mod artisan_csv;
+mod computed;
+mod phases;
+mod util;
+
+pub use computed::{AucBegin, ComputedInfo, ComputedOptions};
+pub use phases::RoastPhases;
+
 use artisan_pyliteral::Value;
 use indexmap::IndexMap;
 use std::path::Path;
@@ -88,12 +97,13 @@ impl Profile {
         Value::from_str_map(self.data.clone()).to_json().to_string()
     }
 
-    /// Loads a profile, choosing the format by extension (`.json`, otherwise `.alog`).
+    /// Loads a profile, choosing the format by extension (`.json`, `.csv`, otherwise `.alog`).
     pub fn load(path: impl AsRef<Path>) -> Result<Self, ProfileError> {
         let path = path.as_ref();
         let src = std::fs::read_to_string(path)?;
         match path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
             Some("json") => Self::from_json_str(&src),
+            Some("csv") => Self::from_artisan_csv(&src),
             _ => Self::from_alog_str(&src),
         }
     }
