@@ -33,12 +33,18 @@ public struct RoastChartOptions: Equatable, Sendable {
 
 /// ET, BT, RoR curves with event markers, styled per DESIGN.md.
 public struct RoastChartView: View {
-    public init(analysis: RoastAnalysis, options: RoastChartOptions = RoastChartOptions()) {
+    /// `selectedTime`: if given, dragging on the chart sets it to the time (s, same
+    /// base as `analysis.series.timeS`) under the finger and the chart draws a cursor
+    /// hairline there; set to nil when the drag ends is NOT required (cursor stays).
+    public init(analysis: RoastAnalysis, options: RoastChartOptions = RoastChartOptions(),
+                selectedTime: Binding<Double?>? = nil) {
         self.analysis = analysis
         self.options = options
+        self.selectedTime = selectedTime
     }
     let analysis: RoastAnalysis
     let options: RoastChartOptions
+    let selectedTime: Binding<Double?>?
 
     public var body: some View {
         Text("Chart") // placeholder
