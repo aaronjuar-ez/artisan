@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+rust-version = "1.80"
+
+[workspace.dependencies]
+artisan-pyliteral = { path = "crates/artisan-pyliteral" }
+artisan-units = { path = "crates/artisan-units" }
+artisan-signal = { path = "crates/artisan-signal" }
+artisan-profile = { path = "crates/artisan-profile" }
+indexmap = "2"
+serde_json = { version = "1", features = ["preserve_order"] }
+thiserror = "1"
