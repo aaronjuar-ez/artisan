@@ -22,7 +22,7 @@ pub fn fmt_g(x: f64) -> String {
     let sci = format!("{:.*e}", (P - 1) as usize, x);
     let (mant, exp) = sci.split_once('e').expect("LowerExp output has an exponent");
     let exp: i32 = exp.parse().expect("exponent is an integer");
-    if exp < -4 || exp >= P {
+    if !(-4..P).contains(&exp) {
         let sign = if exp < 0 { '-' } else { '+' };
         format!("{}e{}{:02}", strip_zeros(mant), sign, exp.abs())
     } else {

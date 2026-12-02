@@ -241,10 +241,12 @@ impl Comparison {
         let dbt = self.curve_visibility[3];
         let mut dmax = 0.0_f64;
         for p in self.profiles.iter().filter(|p| p.visible && p.aligned) {
-            if (det && s.auto_delta_et) || (det && !dbt && s.auto_delta_bt) && p.max_delta_et > dmax {
+            let use_et = (det && s.auto_delta_et) || (det && !dbt && s.auto_delta_bt);
+            let use_bt = (dbt && s.auto_delta_bt) || (dbt && !det && s.auto_delta_et);
+            if use_et && p.max_delta_et > dmax {
                 dmax = p.max_delta_et;
             }
-            if (dbt && s.auto_delta_bt) || (dbt && !det && s.auto_delta_et) && p.max_delta_bt > dmax {
+            if use_bt && p.max_delta_bt > dmax {
                 dmax = p.max_delta_bt;
             }
         }

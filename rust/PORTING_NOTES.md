@@ -267,3 +267,15 @@ vectors are ported.
 - **Recorder deltas.** A channel that has never had a reading (ET on a
   BT-only device) reports `delta = None` instead of the seeded 0.0.
   Dropouts on a real channel still repeat the last rate, as in Python.
+
+## Comparator (artisan-comparator)
+
+Roast comparator model: up to 10 profiles, conversion to a common C/F mode,
+alignment on CHARGE, TP, DRY, FCs or DROP, smoothing and RoR via
+artisan-signal, phase rows, auto axis limits and tooltips.
+
+- Smoothing and RoR rely on artisan-signal's numpy/scipy-checked code, but
+  the comparator's composed curves are not cross-checked against a Python
+  run. Alignment and phase math were checked by hand.
+- Not ported: extra-device curves, RoR math expressions, and Qt-locale
+  date rendering (dates show as ISO).

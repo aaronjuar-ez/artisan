@@ -21,7 +21,6 @@ jobs:
       WIP_EXCLUDES: >-
         --exclude artisan-gui
         --exclude artisan-mqtt
-        --exclude artisan-comparator
         --exclude artisan-designer
         --exclude artisan-roast-properties
         --exclude artisan-background
