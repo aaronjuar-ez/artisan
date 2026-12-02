@@ -397,6 +397,11 @@ add("sheets:empty-extra-timex-padding-raises", spec([general_sheet(GENERAL_EN), 
     {"name": "Curve - Env. temp.", "rows": [[S("Time"), S("T")]]}]))
 
 # 9) language sets (sheet names + labels of one language at a time)
+def at(values, k):
+    """The k-th entry of a sequence, or its last entry when it is shorter."""
+    return values[min(k, len(values) - 1)]
+
+
 def pick(list_name, k):
     """The k-th entry of a table, or its last entry when the table is shorter."""
     values = T[list_name]
@@ -405,22 +410,22 @@ def pick(list_name, k):
 
 for k in range(10):  # language index: EN, DE, ES, FR, IT, PT, RU, KO, JP, CN simplified
     gen_entries = []
-    gen_entries.append((0, T["ID_TAG_TRANS"][k], S("AB12")))
-    gen_entries.append((1, T["STRING_TAG_LABELS_TRANS"][0][2][k], S("Lot")))
-    gen_entries.append((2, T["STRING_TAG_LABELS_TRANS"][1][2][k], S("Profile X")))
-    gen_entries.append((3, T["STRING_TAG_LABELS_TRANS"][2][2][k], S("Machine")))
-    gen_entries.append((4, T["STRING_TAG_LABELS_TRANS"][3][2][k], S("Tech")))
-    gen_entries.append((5, T["AMBIENT_TEMP_TRANS"][k], N(20.0)))
-    gen_entries.append((6, T["SENSORY_SCORE_TAG_TRANS"][k], N(90)))
-    gen_entries.append((7, T["DATE_TRANS"][k], D(SERIAL_2019)))
-    gen_entries.append((8, T["START_WEIGHT_TRANS"][k], N(100)))
-    gen_entries.append((9, T["START_WEIGHT_UNIT_TRANS"][k], S("G")))
-    gen_entries.append((10, T["END_WEIGHT_TRANS"][k], N(90)))
-    gen_entries.append((11, T["END_WEIGHT_UNIT_TRANS"][k], S("G")))
-    gen_entries.append((12, T["STRING_TAG_LABELS_TRANS"][4][2][k], S("notes c")))
-    gen_entries.append((13, T["STRING_TAG_LABELS_TRANS"][5][2][k], S("notes r")))
-    gen_entries.append((26, T["FLOAT_TAG_LABELS_TRANS"][0][2][k], N(44)))
-    gen_entries.append((27, T["FLOAT_TAG_LABELS_TRANS"][1][2][k], N(39)))
+    gen_entries.append((0, pick("ID_TAG_TRANS", k), S("AB12")))
+    gen_entries.append((1, at(T["STRING_TAG_LABELS_TRANS"][0][2], k), S("Lot")))
+    gen_entries.append((2, at(T["STRING_TAG_LABELS_TRANS"][1][2], k), S("Profile X")))
+    gen_entries.append((3, at(T["STRING_TAG_LABELS_TRANS"][2][2], k), S("Machine")))
+    gen_entries.append((4, at(T["STRING_TAG_LABELS_TRANS"][3][2], k), S("Tech")))
+    gen_entries.append((5, pick("AMBIENT_TEMP_TRANS", k), N(20.0)))
+    gen_entries.append((6, pick("SENSORY_SCORE_TAG_TRANS", k), N(90)))
+    gen_entries.append((7, pick("DATE_TRANS", k), D(SERIAL_2019)))
+    gen_entries.append((8, pick("START_WEIGHT_TRANS", k), N(100)))
+    gen_entries.append((9, pick("START_WEIGHT_UNIT_TRANS", k), S("G")))
+    gen_entries.append((10, pick("END_WEIGHT_TRANS", k), N(90)))
+    gen_entries.append((11, pick("END_WEIGHT_UNIT_TRANS", k), S("G")))
+    gen_entries.append((12, at(T["STRING_TAG_LABELS_TRANS"][4][2], k), S("notes c")))
+    gen_entries.append((13, at(T["STRING_TAG_LABELS_TRANS"][5][2], k), S("notes r")))
+    gen_entries.append((26, at(T["FLOAT_TAG_LABELS_TRANS"][0][2], k), N(44)))
+    gen_entries.append((27, at(T["FLOAT_TAG_LABELS_TRANS"][1][2], k), N(39)))
     lang_sheets = [
         general_sheet(gen_entries),
         comments_sheet([(60, pick("FIRST_CRACK_TRANS", k), N(0)), (90, pick("GAS_TRANS", k), N(30)),
