@@ -24,8 +24,9 @@ pub struct PhaseStat {
 pub struct TimeResults {
     /// DRY END, FC START, SC START and DROP, in seconds from CHARGE.
     pub seconds: [f64; 4],
-    /// The same four values as `mm:ss` text.
-    pub texts: [String; 4],
+    /// The same four values as `mm:ss` text. `None` where the profile has no
+    /// such event, since the dialog shows nothing in that cell.
+    pub texts: [Option<String>; 4],
     /// Drying (CHARGE to DRY END), Maillard (DRY END to FC START) and
     /// Finishing (FC START to DROP), with shares of the total.
     pub phases: [PhaseStat; 3],
@@ -83,7 +84,9 @@ impl Transposer {
             self.phases_target_times()?
         };
         let seconds = self.time_results(&targets);
-        let texts = seconds.map(|s| string_from_seconds(s, false));
+        let texts = std::array::from_fn(|i| {
+            self.profile_times[i].map(|_| string_from_seconds(seconds[i], false))
+        });
         let phases = phase_stats(&seconds);
         Ok(TimePreview {
             results: Some(TimeResults {
