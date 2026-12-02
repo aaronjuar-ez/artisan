@@ -18,6 +18,7 @@ use crate::model::{join_ranges, range, Readout, RoastView};
 use crate::pid;
 use crate::prefs::{self, Prefs, SourceKind};
 use crate::screen::Screen;
+use crate::stats;
 use crate::theme::{self, BODY_SIZE, EVENT_LABEL_SIZE, READOUT_SIZE};
 use crate::tools;
 use crate::web_lcd::{self, WebLcdHost};
@@ -91,6 +92,8 @@ pub struct ArtisanApp {
     /// Bumped whenever the shown view changes, so the plot resets its bounds.
     generation: u64,
     show_events: bool,
+    /// The phase bar under the chart and the statistics column, for an opened profile.
+    show_stats: bool,
     show_path: bool,
     show_device: bool,
     /// Draw the slider step lines in a band under the RoR band.
@@ -172,6 +175,7 @@ impl ArtisanApp {
             idle_pid: PidController::new(PidSettings::for_mode('C')),
             generation: 0,
             show_events: true,
+            show_stats: false,
             show_path: false,
             show_device: false,
             show_steps: false,
@@ -787,6 +791,9 @@ impl ArtisanApp {
                 }
                 if ui.add(egui::Button::new("Events").selected(self.show_events)).clicked() {
                     self.show_events = !self.show_events;
+                }
+                if ui.add(egui::Button::new("Stats").selected(self.show_stats)).clicked() {
+                    self.show_stats = !self.show_stats;
                 }
                 if ui.add(egui::Button::new("Background").selected(self.show_background)).clicked() {
                     self.show_background = !self.show_background;
@@ -1664,6 +1671,19 @@ impl eframe::App for ArtisanApp {
             }
         }
 
+        // Statistics are for the opened profile only; `profile` is None while a live run is shown.
+        let stats = if self.show_stats {
+            self.profile.as_ref().map(stats::StatsView::new)
+        } else {
+            None
+        };
+        if let Some(stats) = &stats {
+            egui::Panel::bottom("phase_strip")
+                .frame(bar)
+                .show_separator_line(true)
+                .show(ui, |ui| stats::phase_strip(ui, stats.bar.as_ref(), dark));
+        }
+
         if self.show_events {
             if let Some(view) = shown {
                 egui::Panel::right("events")
@@ -1673,6 +1693,14 @@ impl eframe::App for ArtisanApp {
                     .show_separator_line(true)
                     .show(ui, |ui| self.events_column(ui, view));
             }
+        }
+        if let Some(stats) = &stats {
+            egui::Panel::right("statistics")
+                .exact_size(EVENTS_WIDTH)
+                .resizable(false)
+                .frame(bar)
+                .show_separator_line(true)
+                .show(ui, |ui| stats::summary_column(ui, &stats.summary, dark));
         }
 
         // The live run's PID setpoint, drawn as a dashed line on the chart.

@@ -15,6 +15,7 @@ mod prefs;
 mod ror;
 mod schedule;
 mod screen;
+mod stats;
 mod tools;
 mod web_lcd;
 

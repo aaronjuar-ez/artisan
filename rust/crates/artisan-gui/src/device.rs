@@ -17,6 +17,7 @@ use artisan_devices::transport::TransportError;
 use artisan_devices::{Device, DeviceError, Sample};
 use artisan_profile::Profile;
 use artisan_serial_devices::fuji::{PidModel, PidUnit};
+use artisan_serial_devices::fuji_rampsoak::SetRs;
 use artisan_serial_devices::{delta, device_for_id_with, fuji, line_settings, DeviceOptions, PidSource};
 
 /// How long the worker waits for a command while disconnected.
@@ -43,12 +44,15 @@ pub struct Built {
 }
 
 /// A value the software PID sends to hardware. The worker thread that owns the device applies it.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Write {
     /// Heater duty in percent.
     Duty(f64),
     /// Setpoint for a controller that runs its own PID.
     Sv(f64),
+    /// A background `SETRS` command: the Fuji's ramp/soak segments, then ramp/soak on. Parsed on
+    /// the UI thread; the Fuji worker plans it against its own segment cache.
+    RampSoak(SetRs),
 }
 
 /// What a device takes from the PID.
@@ -129,15 +133,17 @@ impl Actuator for HottopDevice {
 }
 
 impl Actuator for fuji::FujiDevice {
-    /// Writes the setpoint to the controller and checks its echo.
+    /// Writes the setpoint to the controller and checks its echo, or runs a background SETRS
+    /// (segments and ramp/soak on).
     fn actuate(&mut self, write: Write) -> Result<(), String> {
-        let Write::Sv(sv) = write else {
-            return Err("Fuji takes an SV, not a duty".to_owned());
-        };
-        match self.set_sv(sv) {
-            Ok(true) => Ok(()),
-            Ok(false) => Err(format!("Fuji did not confirm SV {sv:.1}")),
-            Err(e) => Err(e.to_string()),
+        match write {
+            Write::Sv(sv) => match self.set_sv(sv) {
+                Ok(true) => Ok(()),
+                Ok(false) => Err(format!("Fuji did not confirm SV {sv:.1}")),
+                Err(e) => Err(e.to_string()),
+            },
+            Write::RampSoak(command) => self.replay_setrs(&command),
+            Write::Duty(_) => Err("Fuji takes an SV, not a duty".to_owned()),
         }
     }
 }
@@ -518,6 +524,29 @@ mod serial_tests {
         assert_eq!(*applied.lock().unwrap(), vec![Write::Duty(12.0)]);
         assert_eq!(outbox.take_errors(), vec!["zero SV".to_owned()]);
         assert!(outbox.take_errors().is_empty());
+    }
+
+    #[test]
+    fn fuji_worker_sends_a_background_setrs_as_segments_then_switch_on() {
+        use artisan_devices::mock::MockTransport;
+        use artisan_serial_devices::fuji_rampsoak::parse;
+        use artisan_serial_devices::fuji::message2send;
+        let transport = MockTransport::new();
+        let pxg4 = PidUnit { model: PidModel::Pxg4, station: 1 };
+        let mut fuji = fuji::FujiDevice::new(Box::new(transport.clone()), pxg4)
+            .with_gap(Duration::ZERO)
+            .with_write_pause(Duration::ZERO);
+        // Nothing answers, so the writes are reported, but every frame is still sent in order.
+        let command = parse("SETRS::280.0::3::0").unwrap();
+        assert!(super::Actuator::actuate(&mut fuji, Write::RampSoak(command)).is_err());
+        let expected: Vec<u8> = [
+            message2send(1, 6, 41_581, 2_800).unwrap(),
+            message2send(1, 6, 41_582, 3).unwrap(),
+            message2send(1, 6, 41_583, 0).unwrap(),
+            message2send(1, 6, 41_082, 1).unwrap(),
+        ]
+        .concat();
+        assert_eq!(transport.written(), expected);
     }
 
     #[test]

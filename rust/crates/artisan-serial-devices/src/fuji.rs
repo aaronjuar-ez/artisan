@@ -15,6 +15,9 @@
 //! Values are tenths of a unit: a reply word of `843` is 84.3. The duty-cycle word is in hundredths
 //! of a percent, offset so that `65236..=65535` is -3% to 0% and `0..=10300` is 0% to 103%.
 //!
+//! Background `SETRS` commands (ramp/soak segments) are in [`crate::fuji_rampsoak`]; the device
+//! sends them with [`FujiDevice::replay_setrs`].
+//!
 //! Only the serial path is ported. Python's Modbus-RTU alternative (`useModbusPort`) is left to the
 //! Modbus crate.
 
@@ -24,6 +27,7 @@ use artisan_devices::framing::crc16_modbus;
 use artisan_devices::transport::{Transport, TransportError};
 use artisan_devices::{Device, DeviceError, Sample};
 
+use crate::fuji_rampsoak::{self, RampSoakCache, SetRs, Step};
 use crate::io::{be16, ensure_open, read_up_to, reset_buffers};
 
 /// Python `qmc.device == 0`, the Fuji PID. The registry has no name for this id (0 is its section
@@ -32,6 +36,16 @@ pub const DEVICE_ID: u16 = 0;
 
 /// Pause after each command, so Fujis get at least 35 ms between readings (Python `sleep(0.035)`).
 pub const DEFAULT_GAP: Duration = Duration::from_millis(35);
+
+/// Pause between the SV, ramp and soak writes of one segment (Python `libtime.sleep(0.11)`, "important
+/// time between writings"). Python does not pause after the last of the three.
+pub const DEFAULT_WRITE_PAUSE: Duration = Duration::from_millis(110);
+
+/// The message Python adds when a segment's writes do not all get an 8-byte reply.
+pub const SEGMENT_NOT_WRITTEN: &str = "Segment values could not be written into PID";
+
+/// The message Python adds when the ramp/soak switch-on does not echo its request.
+pub const RAMP_SOAK_NOT_CHANGED: &str = "RampSoak could not be changed";
 
 /// Python's default control PID: `controlETpid = [0, 1]`, a PXG4 at unit 1.
 pub const DEFAULT_CONTROL: PidUnit = PidUnit {
@@ -174,8 +188,10 @@ pub struct FujiDevice {
     bt: Option<PidUnit>,
     selected_sv: u8,
     gap: Duration,
+    write_pause: Duration,
     duty: Option<f64>,
     sv_read: Option<f64>,
+    rampsoak: RampSoakCache,
 }
 
 impl FujiDevice {
@@ -187,8 +203,10 @@ impl FujiDevice {
             bt: None,
             selected_sv: 1,
             gap: DEFAULT_GAP,
+            write_pause: DEFAULT_WRITE_PAUSE,
             duty: None,
             sv_read: None,
+            rampsoak: RampSoakCache::new(control.model),
         }
     }
 
@@ -201,6 +219,12 @@ impl FujiDevice {
     /// Changes the pause after each command (default 35 ms). Tests use zero.
     pub fn with_gap(mut self, gap: Duration) -> Self {
         self.gap = gap;
+        self
+    }
+
+    /// Changes the pause between the three writes of a segment (default 110 ms). Tests use zero.
+    pub fn with_write_pause(mut self, pause: Duration) -> Self {
+        self.write_pause = pause;
         self
     }
 
@@ -222,21 +246,26 @@ impl FujiDevice {
         self.sv_read
     }
 
+    /// Sends one request and returns the bytes that came back, without checking them (Python
+    /// `sendFUJIcommand`). The caller decides what a reply means.
+    fn raw_exchange(&mut self, request: &[u8], expect: usize) -> Result<Vec<u8>, TransportError> {
+        ensure_open(&mut *self.transport)?;
+        reset_buffers(&mut *self.transport)?;
+        self.transport.write_all(request)?;
+        let reply = read_up_to(&mut *self.transport, expect)?;
+        if !self.gap.is_zero() {
+            std::thread::sleep(self.gap);
+        }
+        Ok(reply)
+    }
+
     /// Sends one request and returns the verified reply, or `None` if it failed.
     fn exchange(
         &mut self,
         request: &[u8],
         expect: usize,
     ) -> Result<Option<Vec<u8>>, TransportError> {
-        ensure_open(&mut *self.transport)?;
-        reset_buffers(&mut *self.transport)?;
-        self.transport.write_all(request)?;
-        let reply = read_up_to(&mut *self.transport, expect)?;
-        let reply = verified(reply);
-        if !self.gap.is_zero() {
-            std::thread::sleep(self.gap);
-        }
-        Ok(reply)
+        Ok(verified(self.raw_exchange(request, expect)?))
     }
 
     /// Python `readoneword`: a word read, or `None` on any failure.
@@ -265,6 +294,52 @@ impl FujiDevice {
     pub fn read_duty(&mut self, unit: PidUnit) -> Result<Option<f64>, TransportError> {
         let word = self.read_word(unit.station, unit.model.duty_register())?;
         Ok(word.and_then(decode_duty))
+    }
+
+    /// Writes a background `SETRS` command to the control unit (Python `replaysetrs`).
+    ///
+    /// The plan comes from [`fuji_rampsoak::plan`], against this device's segment cache. The steps
+    /// are then sent in order: each changed segment's SV, ramp and soak (with a pause after the
+    /// first two), then ramp/soak on. A failed segment write or a switch-on without an echo is
+    /// reported after the rest has run, as in Python. A planning error stops after the writes
+    /// before it, so ramp/soak is not switched on.
+    ///
+    /// `Err` holds every problem, joined by `"; "`. A transport failure stops at once.
+    pub fn replay_setrs(&mut self, command: &SetRs) -> Result<(), String> {
+        let plan = fuji_rampsoak::plan(&mut self.rampsoak, self.control.station, command);
+        let mut problems = Vec::new();
+        for step in &plan.steps {
+            match step {
+                Step::Segment { frames, .. } => {
+                    let mut written = true;
+                    for (i, frame) in frames.iter().enumerate() {
+                        let reply = self.raw_exchange(frame, 8).map_err(|e| e.to_string())?;
+                        // Python checks the length only, not the echo.
+                        written &= reply.len() == 8;
+                        if i < 2 && !self.write_pause.is_zero() {
+                            std::thread::sleep(self.write_pause);
+                        }
+                    }
+                    if !written {
+                        problems.push(SEGMENT_NOT_WRITTEN.to_owned());
+                    }
+                }
+                Step::RampSoakOn(frame) => {
+                    let reply = self.raw_exchange(frame, 8).map_err(|e| e.to_string())?;
+                    if reply != *frame {
+                        problems.push(RAMP_SOAK_NOT_CHANGED.to_owned());
+                    }
+                }
+            }
+        }
+        if let Some(error) = plan.error {
+            problems.push(error.to_string());
+        }
+        if problems.is_empty() {
+            Ok(())
+        } else {
+            Err(problems.join("; "))
+        }
     }
 
     /// Writes an SV to the control unit (Python `setsv`). Succeeds when the controller echoes the
@@ -341,7 +416,9 @@ mod tests {
     }
 
     fn device(port: &ScriptedPort, control: PidUnit) -> FujiDevice {
-        FujiDevice::new(Box::new(port.clone()), control).with_gap(Duration::ZERO)
+        FujiDevice::new(Box::new(port.clone()), control)
+            .with_gap(Duration::ZERO)
+            .with_write_pause(Duration::ZERO)
     }
 
     // Golden vectors generated by running the Python `FujiPID.message2send` (see report).
@@ -635,5 +712,138 @@ mod tests {
         let mut dev = device(&port, unit(PidModel::Pxg4));
         assert_eq!(dev.read_pv(unit(PidModel::Pxg4)).unwrap(), Some(90.0));
         assert_eq!(port.input_resets(), 1);
+    }
+}
+
+#[cfg(test)]
+mod rampsoak_tests {
+    use super::*;
+    use crate::fuji_rampsoak::parse;
+    use crate::testing::ScriptedPort;
+
+    fn frame(station: u8, register: u32, count: u32) -> Vec<u8> {
+        message2send(station, 6, register, count).unwrap()
+    }
+
+    /// A port that echoes every request, as a controller does when it accepts a write.
+    fn echoing(frames: &[Vec<u8>]) -> ScriptedPort {
+        frames
+            .iter()
+            .fold(ScriptedPort::new(), |port, f| port.expect(f, Some(f)))
+    }
+
+    fn device(port: &ScriptedPort, control: PidUnit) -> FujiDevice {
+        FujiDevice::new(Box::new(port.clone()), control)
+            .with_gap(Duration::ZERO)
+            .with_write_pause(Duration::ZERO)
+    }
+
+    fn pxg4_station_1() -> PidUnit {
+        PidUnit { model: PidModel::Pxg4, station: 1 }
+    }
+
+    #[test]
+    fn segment_writes_then_switch_on_go_out_in_python_order() {
+        let frames = vec![
+            frame(1, 41_581, 2_800), // SV 280.0 * 10
+            frame(1, 41_582, 3),     // ramp
+            frame(1, 41_583, 0),     // soak
+            frame(1, 41_082, 1),     // ramp/soak on
+        ];
+        let port = echoing(&frames);
+        let mut dev = device(&port, pxg4_station_1());
+        let cmd = parse("SETRS::280.0::3::0").unwrap();
+        assert_eq!(dev.replay_setrs(&cmd), Ok(()));
+        assert_eq!(port.written(), frames);
+        assert_eq!(port.remaining(), 0);
+    }
+
+    #[test]
+    fn a_second_identical_command_only_switches_on() {
+        let first = vec![frame(1, 41_581, 2_800), frame(1, 41_582, 3), frame(1, 41_583, 0), frame(1, 41_082, 1)];
+        let port = echoing(&first);
+        let mut dev = device(&port, pxg4_station_1());
+        let cmd = parse("SETRS::280.0::3::0").unwrap();
+        dev.replay_setrs(&cmd).unwrap();
+        let port2 = echoing(&[frame(1, 41_082, 1)]);
+        let mut dev2 = device(&port2, pxg4_station_1());
+        dev2.rampsoak = dev.rampsoak.clone();
+        assert_eq!(dev2.replay_setrs(&cmd), Ok(()));
+        assert_eq!(port2.written(), vec![frame(1, 41_082, 1)]);
+    }
+
+    #[test]
+    fn a_silent_segment_is_reported_and_the_rest_still_runs() {
+        let sv = frame(1, 41_581, 2_800);
+        let port = ScriptedPort::new()
+            .expect(&sv, None)
+            .expect(&frame(1, 41_582, 3), Some(&frame(1, 41_582, 3)))
+            .expect(&frame(1, 41_583, 0), Some(&frame(1, 41_583, 0)))
+            .expect(&frame(1, 41_082, 1), Some(&frame(1, 41_082, 1)));
+        let mut dev = device(&port, pxg4_station_1());
+        let cmd = parse("SETRS::280.0::3::0").unwrap();
+        assert_eq!(dev.replay_setrs(&cmd), Err(SEGMENT_NOT_WRITTEN.to_owned()));
+        assert_eq!(port.remaining(), 0, "ramp and soak and the switch-on were still sent");
+    }
+
+    #[test]
+    fn a_switch_on_without_an_echo_is_reported() {
+        let frames = vec![frame(1, 41_581, 2_800), frame(1, 41_582, 3), frame(1, 41_583, 0)];
+        let mut port = echoing(&frames);
+        port = port.expect(&frame(1, 41_082, 1), Some(&[1, 6, 0, 0, 0, 0, 0, 0]));
+        let mut dev = device(&port, pxg4_station_1());
+        let cmd = parse("SETRS::280.0::3::0").unwrap();
+        assert_eq!(dev.replay_setrs(&cmd), Err(RAMP_SOAK_NOT_CHANGED.to_owned()));
+    }
+
+    #[test]
+    fn a_planning_error_keeps_earlier_writes_and_skips_the_switch_on() {
+        let frames = vec![frame(1, 41_581, 2_800), frame(1, 41_582, 3), frame(1, 41_583, 0)];
+        let port = echoing(&frames);
+        let mut dev = device(&port, pxg4_station_1());
+        let cmd = parse("SETRS::280.0::3::0::SETRS::300::3").unwrap();
+        let err = dev.replay_setrs(&cmd).unwrap_err();
+        assert!(err.contains("replaysetrs()"), "{err}");
+        assert_eq!(port.written(), frames, "no ramp/soak switch-on after the error");
+    }
+
+    #[test]
+    fn a_count_rejection_writes_nothing() {
+        let port = ScriptedPort::new();
+        let mut dev = device(&port, pxg4_station_1());
+        let cmd = parse("SETRS::270.0::3::0::SETRS::300.0::3::0::SETRS::350.0::3::0::SETRS::400.0::3::0").unwrap();
+        let err = dev.replay_setrs(&cmd).unwrap_err();
+        assert_eq!(err, "Exception: PXG4 replaysetrs(): 4");
+        assert!(port.written().is_empty());
+    }
+
+    #[test]
+    fn pxr_writes_its_own_registers_on_its_station() {
+        let pxr = PidUnit { model: PidModel::Pxr, station: 2 };
+        let frames = vec![
+            frame(2, 41_057, 1_200), // PXR segment 1 SV
+            frame(2, 41_065, 4),     // ramp
+            frame(2, 41_066, 1),     // soak
+            frame(2, 41_082, 1),     // ramp/soak on
+        ];
+        let port = echoing(&frames);
+        let mut dev = device(&port, pxr);
+        assert_eq!(dev.replay_setrs(&parse("SETRS::120.0::4::1").unwrap()), Ok(()));
+        assert_eq!(port.written(), frames);
+    }
+
+    #[test]
+    fn pxf_rejects_a_four_field_row_and_switches_on_at_its_offset_register() {
+        let pxf = PidUnit { model: PidModel::Pxf, station: 3 };
+        let port = ScriptedPort::new();
+        let mut dev = device(&port, pxf);
+        let err = dev.replay_setrs(&parse("SETRS::300::3::0::5").unwrap()).unwrap_err();
+        assert!(err.contains("replaysetrs()"), "{err}");
+        assert!(port.written().is_empty(), "the error stops before any write");
+
+        let port = echoing(&[frame(3, 42_082, 1)]);
+        let mut dev = device(&port, pxf);
+        assert_eq!(dev.replay_setrs(&parse("SETRS::abc::x::y").unwrap()), Ok(()));
+        assert_eq!(port.written(), vec![frame(3, 42_082, 1)]);
     }
 }

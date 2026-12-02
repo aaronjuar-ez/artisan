@@ -199,21 +199,38 @@ fn nonzero(x: f64) -> bool {
     x != 0.0
 }
 
-impl Profile {
-    /// Derived roast information with Artisan's default settings.
-    /// Uses the AUC settings stored in the profile when present
-    /// ([`ComputedOptions::from_stored`]), otherwise Artisan's defaults.
-    pub fn computed(&self) -> ComputedInfo {
-        self.computed_with(&ComputedOptions::from_stored(self))
-    }
+/// The series and event indices of a profile, owned, so that a [`Roast`] can borrow them.
+pub(crate) struct RoastData {
+    pub timex: Vec<f64>,
+    pub et: Vec<f64>,
+    pub bt: Vec<f64>,
+    pub ti: [i64; 8],
+    pub mode: char,
+    pub dry_target: f64,
+    pub greens_temp: f64,
+}
 
-    /// Derived roast information with the given app settings.
-    pub fn computed_with(&self, opts: &ComputedOptions) -> ComputedInfo {
-        let timex = self.timex();
-        let et = self.temp1();
-        let bt = self.temp2();
+impl RoastData {
+    /// A [`Roast`] over this data with the given AUC settings.
+    pub(crate) fn roast(&self, auc: AucParams) -> Roast<'_> {
+        Roast {
+            timex: &self.timex,
+            et: &self.et,
+            bt: &self.bt,
+            ti: self.ti,
+            mode: self.mode,
+            dry_target: self.dry_target,
+            greens_temp: self.greens_temp,
+            auc,
+        }
+    }
+}
+
+impl Profile {
+    /// Reads the roast series, event indices and phase targets (`phases[1]`, the dry end
+    /// target, defaults to 150 C or 300 F) that the analysis needs.
+    pub(crate) fn roast_data(&self) -> RoastData {
         let mode = self.mode();
-        let auc_base = opts.auc_base.unwrap_or_else(|| default_auc_base(mode));
         let phases = self.get("phases").and_then(Value::as_f64_vec);
         let dry_target = match phases.as_deref() {
             Some(p) if p.len() >= 2 => p[1],
@@ -225,37 +242,56 @@ impl Profile {
                 }
             }
         };
-        let r = Roast {
-            timex: &timex,
-            et: &et,
-            bt: &bt,
+        RoastData {
+            timex: self.timex(),
+            et: self.temp1(),
+            bt: self.temp2(),
             ti: self.timeindex(),
             mode,
             dry_target,
             greens_temp: self.f64_field("greens_temp").unwrap_or(0.0),
-            auc: AucParams {
-                begin: opts.auc_begin,
-                base_from_bt: opts.auc_base_from_bt,
-                base: auc_base,
-            },
-        };
+        }
+    }
+}
+
+impl Profile {
+    /// Derived roast information with Artisan's default settings.
+    /// Uses the AUC settings stored in the profile when present
+    /// ([`ComputedOptions::from_stored`]), otherwise Artisan's defaults.
+    pub fn computed(&self) -> ComputedInfo {
+        self.computed_with(&ComputedOptions::from_stored(self))
+    }
+
+    /// Derived roast information with the given app settings.
+    pub fn computed_with(&self, opts: &ComputedOptions) -> ComputedInfo {
+        let data = self.roast_data();
+        let timex = &data.timex;
+        let et = &data.et;
+        let bt = &data.bt;
+        let mode = data.mode;
+        let auc_base = opts.auc_base.unwrap_or_else(|| default_auc_base(mode));
+        let r = data.roast(AucParams {
+            begin: opts.auc_begin,
+            base_from_bt: opts.auc_base_from_bt,
+            base: auc_base,
+        });
         let mut c = ComputedInfo::default();
         let ti = r.ti;
         let n = timex.len();
 
         // ---- CHARGE and the event temperatures
-        let start = if ti[0] != -1 { at(&timex, ti[0]) } else { None };
+        let start = if ti[0] != -1 { at(timex, ti[0]) } else { None };
         if let Some(s) = start {
             c.charge_time = Some(float2float(s, 1));
-            c.charge_et = at(&et, ti[0]).map(|v| float2float(v, 1));
-            c.charge_bt = at(&bt, ti[0]).map(|v| float2float(v, 1));
+            c.charge_et = at(et, ti[0]).map(|v| float2float(v, 1));
+            c.charge_bt = at(bt, ti[0]).map(|v| float2float(v, 1));
         }
         let start = start.unwrap_or(0.0);
         let event = |idx: i64| -> Option<(f64, f64, f64)> {
             Some((
-                float2float(at(&timex, idx)? - start, 1),
-                float2float(at(&et, idx)?, 1),
-                float2float(at(&bt, idx)?, 1),
+                float2float(at(timex, idx)? - start, 1),
+                float2float(at(et, idx)?, 1),
+                float2float(at(bt, idx)?, 1),
             ))
         };
 

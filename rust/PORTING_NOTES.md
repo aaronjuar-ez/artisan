@@ -77,6 +77,42 @@ Tested against an in-process tokio-modbus TCP server. Known differences:
 - `Profile::computed()` uses the AUC settings stored in the profile's
   `computed` dict when present, so it reproduces the saved AUC.
 
+## Roast statistics (artisan-profile `stats`, artisan-gui `stats`)
+
+Phase bar text (`writestatistics`) and summary lines (`statsSummary`), checked against
+the Python code run on profile1.alog and modified copies (`tests/gen_stats_reference.py`,
+15 bar and 8 summary cases, exact strings and 1e-9 numbers).
+
+Scope. Ported: phase times and shares, phase rises and rates, the AUC line, and the
+Drying, Maillard and Finishing lines. Not ported: `writecharacteristics`'s statistics
+line (modes 0 to 3; mode 0 needs curveSimilarity), the other summary types (title,
+date, roaster, weights, density, cupping, BBP and so on: codes 1 to 15, 17 to 27,
+31 to 36), right-to-left layout, and the phase fills (geometry, drawn by the GUI).
+
+- **Cool-phase rate label is always empty (likely Python bug, mirrored).** The rates
+  block of `writestatistics` never assigns `st4`, so the label under COOL is `''`.
+  The cool phase rise and rate never show.
+- **AUC line says `C*min` in Fahrenheit (likely Python bug, mirrored).** The summary
+  (`buildStat` 16) and the mode-0 line hard-code `C*min` for any unit.
+- **Dry-phase RoR with CHARGE unset and greens_temp > 0 (mirrored quirk).** `RoR`
+  divides by `timex[timeindex[0]]`, which is `timex[-1]` when CHARGE is unset, so the
+  dry rate is a meaningless number. The bar hides the dry label without CHARGE, so this
+  only reaches the stored `dry_phase_ror`. Rust matches it through `at()`'s negative
+  index.
+- **AUC base type.** `profile1.alog` stores `AUCbase` as float 148.0, but the current
+  code (`main.py` `computedProfileInformation`) stores `float2float(x, 0)`, an int.
+  Rust prints the int, which is what the app writes today.
+- **Phase share rounding.** The bar prints unrounded shares with one decimal (or none
+  when `percent_decimals` is 0). The summary rounds to whole percent, as Artisan does.
+- **Rates in the bar use unrounded `RoR()`.** The stored `computed` values are rounded
+  to one decimal; the bar is not.
+- **Deviation: RoR always reads BT.** Python reads ET when the BT curve is hidden and
+  the ET curve is shown (`BTcurve` false). The stats settings do not carry that yet.
+- **Deviation: GUI summary is not cut to 30 characters.** `statsmaxchrperline` cuts
+  Artisan's box. The GUI column is wider, so the lines are shown whole.
+- **Deviation: GUI summary shows four lines, not Artisan's default set.** The default
+  `summarystatstypes` includes many items that are not ported (see Scope).
+
 ## PID (artisan-pid)
 
 Checked against traces from the original pid.py and the extracted
@@ -228,7 +264,43 @@ Fuji and DTA frames match golden output from the real Python code.
 - **MS6514 status cases 10 and 138 (likely Python bug, mirrored).** They
   read values that Python has just overwritten.
 - **Fuji CRC (deliberate change).** Python drops a zero CRC low byte and
-  sends one byte. Rust always sends two.
+  sends one byte. Rust always sends two. The SETRS golden fixture excludes
+  such frames: `gen_fuji_rs_reference.py` stops if Python would send one.
+- **Fuji ramp/soak `SETRS` (ported; `fuji_rampsoak.rs`).** Golden tests
+  (`tests/fuji_rampsoak.rs`, 40 commands, 165 frames from
+  `tests/fixtures/fuji_rampsoak.json`) match the frames `replaysetrs` sends,
+  byte for byte and in order. Python quirks, mirrored as written:
+  - **Segment count check (likely Python bug, mirrored).** `not n%4 or n > 16`
+    (PXG4) and `not n%4 or n > 8` (PXR) reject every multiple of four, so the
+    four-segment example in the Python comment is an error. The check runs on
+    the first row with three fields.
+  - **Padding is never sent (Python bug, mirrored).** The command is padded to
+    four segments, but the write loop covers only the first `n` rows. Padding
+    errors (a last segment with no `::`, or no segment at all) still stop the
+    command.
+  - **Other field counts stop the command.** Python's `else` belongs to the
+    three-field test, so a row with another count reports `replaysetrs()` and
+    returns. The rows before it were already written and are sent, but ramp/soak
+    is not switched on.
+  - **PXF rows are ignored (Python bug, mirrored).** Python has branches for
+    controllers 0 and 1 only. A three-field PXF row writes nothing, and ramp/soak
+    is still switched on at register 42082.
+  - **Changed-only writes.** A segment is written only when its SV, ramp or soak
+    differs from the cached values, which start at Python's defaults. All three
+    values are then written. A failed write is not retried, because the cache
+    was updated first. Python's `getsegment` read-back is not ported.
+  - **Not written.** Like Python, `replaysetrs` does not set the pattern, mode
+    or time-unit registers (41561/41083, 41081, 41562). The controller must
+    already be set up for the segments.
+  - **Failed writes are reported, not fatal (as Python).** A segment without an
+    8-byte reply reports "Segment values could not be written into PID" and
+    the command goes on. The length is checked, not the CRC, as in Python.
+  - **Differences.** A value the controller cannot take is an error: a NaN or
+    infinite SV (Python raises ValueError or OverflowError), a negative value
+    (Python's `dec2HexRaw` never terminates), or a value above 65535 (Python
+    sends a longer frame). Numbers use Rust parsing, so `1_000` is rejected
+    where Python accepts it. The Modbus path (`useModbusPort`) is not ported.
+    The three writes are paused 110 ms, as Python does between the first two.
 - **Failed reads (deliberate change).** Fuji and DTA return `None`. Python
   returned -0.1 or the last value.
 - Serial line settings (7E1/8E1/8O1) come from `line_settings(id)`, and
@@ -708,9 +780,12 @@ readout strip, and the SV is drawn as a dashed line.
 - 22/23 Playback ON/OFF switch the app's playback toggle, as
   `turn_playback_event_ON/OFF` set `backgroundPlaybackEvents`.
 - Background `::` events go to a Fuji PID only (the output that takes an SV),
-  as `self.device == 0` in canvas.py. `SETSV::v` sends the setpoint;
-  `SETRS::...` (rewriting the Fuji's own ramp/soak registers) is reported as
-  not supported. Not run against hardware.
+  as `self.device == 0` in canvas.py. `SETSV::v` sends the setpoint.
+  `SETRS::...` is parsed on the UI thread (`fuji_rampsoak::parse`; a text
+  that cannot be split is noted), and the Fuji worker plans and sends it
+  (`Write::RampSoak`, `FujiDevice::replay_setrs`). Row-level errors are
+  reported by the worker, after the writes Python would have sent. Not run
+  against hardware.
 
 ## Autosave (artisan-autosave)
 

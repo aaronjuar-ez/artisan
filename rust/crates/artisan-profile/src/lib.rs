@@ -8,6 +8,7 @@ mod analysis;
 mod artisan_csv;
 mod computed;
 mod phases;
+pub mod stats;
 mod util;
 
 pub use computed::{AucBegin, ComputedInfo, ComputedOptions};

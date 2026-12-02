@@ -375,6 +375,7 @@ name = "artisan-profile"
 version = "0.1.0"
 dependencies = [
  "artisan-pyliteral",
+ "artisan-units",
  "chrono",
  "indexmap",
  "serde_json",
@@ -420,6 +421,7 @@ name = "artisan-serial-devices"
 version = "0.1.0"
 dependencies = [
  "artisan-devices",
+ "serde_json",
 ]
 
 [[package]]

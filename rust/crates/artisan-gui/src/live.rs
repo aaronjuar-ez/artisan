@@ -1101,8 +1101,8 @@ impl LiveSession {
         }
     }
 
-    /// Sends a background event's Fuji command (`FujiPID.replay`). SETSV sets the setpoint;
-    /// SETRS would rewrite the Fuji's ramp/soak registers, which is not ported.
+    /// Sends a background event's Fuji command (`FujiPID.replay`). SETSV sets the setpoint. SETRS
+    /// writes the ramp/soak segments and switches ramp/soak on; the Fuji worker plans and sends them.
     fn replay_fuji(&mut self, text: &str) {
         let Output::Device { outbox, takes: Takes::Sv } = &self.pid_output else { return };
         let outbox = Arc::clone(outbox);
@@ -1112,7 +1112,13 @@ impl LiveSession {
                 self.pid_sent_sv = Some(sv);
                 self.report_device_errors();
             }
-            Some(pid::FujiReplay::SetRs) => self.note("Background SETRS is not supported yet"),
+            Some(pid::FujiReplay::SetRs) => match artisan_serial_devices::fuji_rampsoak::parse(text) {
+                Ok(command) => {
+                    outbox.push(Write::RampSoak(command));
+                    self.report_device_errors();
+                }
+                Err(e) => self.note(format!("Background SETRS is not valid: {e}")),
+            },
             Some(pid::FujiReplay::Other) => {}
             None => self.note(format!("Could not read background command {text}")),
         }
@@ -2054,6 +2060,27 @@ pub(crate) mod tests {
             writes.extend(outbox.take_writes());
         }
         assert_eq!(writes, vec![Write::Sv(230.5)]);
+    }
+
+    #[test]
+    fn background_setrs_goes_to_a_fuji_pid_as_a_ramp_soak_command() {
+        let outbox = Arc::new(Outbox::default());
+        let (mut s, clock) = session();
+        s.set_pid_output(Output::Device { outbox: Arc::clone(&outbox), takes: Takes::Sv });
+        let text = "SETRS::280.0::3::0::SETRS::300.0::4::1";
+        let mut bg = background_with_event(20, 0, 0.0);
+        bg.events[0].text = text.into();
+        start_with_charge(&mut s, &clock);
+        s.playback_tick(true, Some(&bg));
+        let mut writes = Vec::new();
+        for _ in 0..60 {
+            step(&mut s, &clock);
+            s.playback_tick(true, Some(&bg));
+            writes.extend(outbox.take_writes());
+        }
+        let expected = artisan_serial_devices::fuji_rampsoak::parse(text).expect("parses");
+        assert_eq!(writes, vec![Write::RampSoak(expected)]);
+        assert!(!s.messages().iter().any(|m| m.contains("SETRS")), "{:?}", s.messages());
     }
 
     #[test]

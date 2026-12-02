@@ -29,6 +29,7 @@
 //! |--------------|---------------------------------------------------------------------------------|
 //! | `tc4`        | Arduino TC4 (19), `+ArduinoTC4 34/56/78` (28, 32, 44)                            |
 //! | `fuji`       | Fuji PXG4, PXR, PXF PID (0) with BT from a second Fuji                          |
+//! | `fuji_rampsoak` | Background `SETRS` ramp/soak segments for the Fuji PXG4, PXR and PXF (`replaysetrs`) |
 //! | `delta`      | Delta DTA PID (26)                                                              |
 //! | `center`     | CENTER 302/303/306/309 and the K201/K202/K204/300K/302KJ, HH309, Digi-Sense, Extech 42570 meters |
 //! | `omega`      | Omega HH806AU, HH802U, Amprobe TMD-56 (1, 16, 31); HH506RA, EXTECH 421509 (2, 15) |
@@ -49,6 +50,7 @@ pub mod center;
 pub mod delta;
 pub mod extech755;
 pub mod fuji;
+pub mod fuji_rampsoak;
 pub mod io;
 pub mod multimeter;
 pub mod omega;
