@@ -65,6 +65,12 @@ class _Signal:
 '''
 
 
+class _Signal:
+    """Stands in for the Qt signal the recompute emits when data changed."""
+    def emit(self, *a, **k):
+        pass
+
+
 def class_node(tree, name):
     return next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == name)
 
