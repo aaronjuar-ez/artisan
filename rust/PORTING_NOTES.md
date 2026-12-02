@@ -851,3 +851,16 @@ Deviations of the Rust port:
   or a device-settings change, and the app has neither yet, so `recompute_virtual_devices`
   is not called from the GUI.
 - Screenshot: `docs/extra_devices.png` (profile1: DRUM, COOL, HT, Duty).
+
+## Importing foreign roast logs in the app (artisan-gui `importing`)
+
+- The open path bar has a format menu: Artisan, Cropster XLS, Giesen CSV, Loring CSV,
+  Petroncini CSV, Rubasse CSV. Load runs the chosen `artisan-importers` importer with the
+  arguments Python's `importExternal` passes (`etypesdefault`, `alt_etypesdefault`, the
+  default flavor labels, `eventsExternal2InternalValue`) and shows the result like an opened
+  profile. Errors name the file and the format.
+- Python clears `curFile` after an import so saving does not overwrite the foreign file. The
+  app always saves to the path typed in the field, so the same holds.
+- Not offered: RoastLog, RoastPATH and IKAWA URL (they download pages; the app makes no such
+  requests), and Stronghold XLSX and ROEST, which have no Rust importer yet.
+- Default event type names are the English ones; Python passes the translated names.

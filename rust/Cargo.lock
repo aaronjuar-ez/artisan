@@ -284,6 +284,7 @@ dependencies = [
  "artisan-designer",
  "artisan-devices",
  "artisan-events",
+ "artisan-importers",
  "artisan-pid",
  "artisan-profile",
  "artisan-pyliteral",

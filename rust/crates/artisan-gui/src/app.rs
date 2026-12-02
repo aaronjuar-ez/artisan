@@ -101,6 +101,8 @@ pub struct ArtisanApp {
     /// Port names from the last scan, offered as quiet buttons in the device panel.
     ports: Vec<String>,
     path_input: String,
+    /// What the path field's Load reads: Artisan's own format or a foreign roast log.
+    open_format: crate::importing::FileFormat,
     /// The last error or message, shown in the path bar.
     error: Option<String>,
     /// Seconds (relative to CHARGE) under the pointer on the previous frame.
@@ -181,6 +183,7 @@ impl ArtisanApp {
             show_steps: false,
             ports: Vec::new(),
             path_input: String::new(),
+            open_format: crate::importing::FileFormat::Artisan,
             error: None,
             hover: None,
             prefs: Prefs::default(),
@@ -200,7 +203,14 @@ impl ArtisanApp {
     }
 
     fn load(&mut self, path: &Path) {
-        match Profile::load(path) {
+        self.open(crate::importing::FileFormat::Artisan, path);
+    }
+
+    /// Opens `path` as `format`. An imported log is shown like an opened profile; Python then
+    /// clears the file name so saving does not overwrite the foreign file, and here saving
+    /// always goes to the path typed in the field.
+    fn open(&mut self, format: crate::importing::FileFormat, path: &Path) {
+        match crate::importing::read(format, path) {
             Ok(profile) => {
                 let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
                 let pid_result = self.load_pid_settings(&profile);
@@ -209,9 +219,7 @@ impl ArtisanApp {
                     self.error = Some(e);
                 }
             }
-            Err(e) => {
-                self.error = Some(format!("Could not open {}: {e}", path.display()));
-            }
+            Err(e) => self.error = Some(e),
         }
     }
 
@@ -843,16 +851,24 @@ impl ArtisanApp {
             ui.label(RichText::new(err).color(theme::palette(self.prefs.dark).secondary));
         }
         ui.horizontal(|ui| {
+            egui::ComboBox::from_id_salt("open_format")
+                .selected_text(self.open_format.label())
+                .width(FORMAT_MENU - 16.0)
+                .show_ui(ui, |ui| {
+                    for format in crate::importing::FileFormat::ALL {
+                        ui.selectable_value(&mut self.open_format, format, format.label());
+                    }
+                });
             let edit = ui.add(
                 egui::TextEdit::singleline(&mut self.path_input)
-                    .hint_text("/path/to/profile.alog")
+                    .hint_text(self.open_format.hint())
                     .desired_width(field_width(ui, BUTTON_1)),
             );
             let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             let load = ui.button("Load").clicked() || enter;
             let typed = self.path_input.trim().to_owned();
             if load && !typed.is_empty() {
-                self.load(Path::new(&typed));
+                self.open(self.open_format, Path::new(&typed));
             }
         });
     }
@@ -1546,6 +1562,8 @@ const KEEP_ON_DELAY: Duration = Duration::from_millis(300);
 /// Room kept to the right of a path field for one or two short buttons ("Load", "Clear").
 const BUTTON_1: f32 = 64.0;
 const BUTTONS_2: f32 = 128.0;
+/// Width of the file-format menu in front of the open path field.
+const FORMAT_MENU: f32 = 144.0;
 
 /// Width of a text field that leaves `reserve` for the widgets after it in the same row, so a
 /// trailing button stays inside the panel instead of widening it.

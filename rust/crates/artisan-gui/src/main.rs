@@ -8,6 +8,7 @@ pub(crate) use artisan_ui::{chart, format, theme};
 mod control;
 mod device;
 mod extras;
+mod importing;
 mod live;
 mod marks;
 mod model;

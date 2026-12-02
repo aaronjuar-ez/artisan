@@ -7,6 +7,7 @@ rust-version.workspace = true
 
 [dependencies]
 artisan-profile = { path = "../artisan-profile" }
+artisan-importers = { path = "../artisan-importers" }
 artisan-background = { path = "../artisan-background" }
 artisan-signal = { path = "../artisan-signal" }
 artisan-recorder = { path = "../artisan-recorder" }
