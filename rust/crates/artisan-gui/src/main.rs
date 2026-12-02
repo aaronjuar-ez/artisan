@@ -9,6 +9,7 @@ mod device;
 mod live;
 mod marks;
 mod model;
+mod pid;
 mod prefs;
 mod ror;
 mod schedule;

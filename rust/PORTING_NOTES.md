@@ -522,4 +522,22 @@ was lowered, so it shows "13 free".
   artisan-pid defaults).
 - Setpoint weights are read back from profiles. Python writes them but never
   reads them.
-- Not wired into the desktop app's live recording yet.
+- Wired into the desktop app (see "PID in live recording").
+
+## PID in live recording (artisan-gui)
+
+A "PID" screen edits the live session's controller. It ticks on every sample,
+with PV from BT or ET, and in background mode uses
+`artisan_background::follow::follow_setpoint`. SV and duty show in the
+readout strip, and the SV is drawn as a dashed line.
+- Output: the Hottop heater gets the duty (9600 8N1, as hottop.py; control
+  must be taken first) and Fuji gets `set_sv`. Simulator and Delta report
+  "PID output not supported". Stopping or switching the PID off sends heater 0.
+  Not run against hardware.
+- Alarm actions match canvas.py processAlarm: 17 RampSoak ON = ramp/soak mode
+  + PID on, 18 RampSoak OFF = manual mode + PID off, 19/20 PID on/off,
+  21 SV. The first version only changed the mode for 17/18. That was fixed
+  in review, with a test. Python's "control buttons enabled" gate is not
+  modelled.
+- Ramp/soak row actions (svActions) are saved but not executed. Background
+  playback PID commands are not supported yet.

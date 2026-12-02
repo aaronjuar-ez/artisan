@@ -5,11 +5,13 @@
 
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use artisan_devices::clock::Clock;
-use artisan_devices::serial::SerialTransport;
+use artisan_devices::hottop::{HottopDevice, HottopSettings};
+use artisan_devices::serial::{SerialSettings, SerialTransport};
 use artisan_devices::simulator::{SimulatorDevice, SimulatorProfile};
 use artisan_devices::transport::TransportError;
 use artisan_devices::{Device, DeviceError, Sample};
@@ -36,6 +38,143 @@ pub struct Built {
     pub period: Duration,
     /// Sampling interval for the recorder's settings, in seconds.
     pub interval: f64,
+    /// Where the software PID's output goes for this source.
+    pub output: Output,
+}
+
+/// A value the software PID sends to hardware. The worker thread that owns the device applies it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Write {
+    /// Heater duty in percent.
+    Duty(f64),
+    /// Setpoint for a controller that runs its own PID.
+    Sv(f64),
+}
+
+/// What a device takes from the PID.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Takes {
+    Duty,
+    Sv,
+}
+
+/// Writes queued by the UI thread for the worker, and errors the worker reports back. Both sides
+/// lock only briefly, so the UI never waits on a serial read.
+#[derive(Debug, Default)]
+pub struct Outbox {
+    writes: Mutex<Vec<Write>>,
+    errors: Mutex<Vec<String>>,
+}
+
+impl Outbox {
+    /// Queues a write for the next device read.
+    pub fn push(&self, write: Write) {
+        lock(&self.writes).push(write);
+    }
+
+    /// Errors reported since the last call, oldest first.
+    pub fn take_errors(&self) -> Vec<String> {
+        std::mem::take(&mut *lock(&self.errors))
+    }
+
+    /// Writes queued since the last call, oldest first. The device takes them on its next read.
+    pub fn take_writes(&self) -> Vec<Write> {
+        std::mem::take(&mut *lock(&self.writes))
+    }
+
+    fn report(&self, error: String) {
+        lock(&self.errors).push(error);
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Where the software PID's output goes.
+#[derive(Debug, Clone)]
+pub enum Output {
+    /// A device that takes the PID output through `outbox` on its worker thread.
+    Device { outbox: Arc<Outbox>, takes: Takes },
+    /// A device with no PID output: the simulator (its readings are replayed and do not respond to
+    /// the heater) and meters that are not PIDs. The duty is still shown, and the PID says so once
+    /// when it is switched on.
+    Unsupported,
+}
+
+/// A device that can take PID output on its own thread.
+pub trait Actuator: Device {
+    /// Applies one write. An error is reported to the UI and does not stop the reads.
+    fn actuate(&mut self, write: Write) -> Result<(), String>;
+}
+
+impl Actuator for HottopDevice {
+    /// Sets the heater to the duty. Control must be taken first, which needs BT below the Hottop's
+    /// cutoff; a zero duty is accepted without control, since the heater is already off then.
+    fn actuate(&mut self, write: Write) -> Result<(), String> {
+        let Write::Duty(duty) = write else {
+            return Err("Hottop takes a heater duty, not an SV".to_owned());
+        };
+        let heater = duty.round().clamp(0.0, 100.0) as i32;
+        if !self.has_control() && !self.take_control() {
+            return if heater == 0 {
+                Ok(())
+            } else {
+                Err("Hottop heater control needs BT below its cutoff".to_owned())
+            };
+        }
+        self.set_hottop(&HottopSettings { heater: Some(heater), ..HottopSettings::default() });
+        Ok(())
+    }
+}
+
+impl Actuator for fuji::FujiDevice {
+    /// Writes the setpoint to the controller and checks its echo.
+    fn actuate(&mut self, write: Write) -> Result<(), String> {
+        let Write::Sv(sv) = write else {
+            return Err("Fuji takes an SV, not a duty".to_owned());
+        };
+        match self.set_sv(sv) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(format!("Fuji did not confirm SV {sv:.1}")),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+}
+
+/// A device whose PID writes are applied in its reads, so they run on the thread that owns it.
+pub struct Actuated<D: Actuator> {
+    device: D,
+    outbox: Arc<Outbox>,
+}
+
+impl<D: Actuator> Actuated<D> {
+    pub fn new(device: D, outbox: Arc<Outbox>) -> Self {
+        Self { device, outbox }
+    }
+}
+
+impl<D: Actuator> Device for Actuated<D> {
+    fn connect(&mut self) -> Result<(), DeviceError> {
+        self.device.connect()
+    }
+
+    fn read(&mut self) -> Result<Sample, DeviceError> {
+        for write in self.outbox.take_writes() {
+            if let Err(e) = self.device.actuate(write) {
+                self.outbox.report(e);
+            }
+        }
+        self.device.read()
+    }
+
+    fn disconnect(&mut self) -> Result<(), DeviceError> {
+        self.device.disconnect()
+    }
+
+    fn send_command(&mut self, command: artisan_devices::Command) -> Result<(), DeviceError> {
+        self.device.send_command(command)
+    }
 }
 
 /// Builds the device for `source`. `clock` drives the simulator; serial devices use the system
@@ -55,22 +194,63 @@ pub fn build(source: &Source, clock: Box<dyn Clock>) -> Result<Built, String> {
                 device: Box::new(device),
                 period: Duration::from_secs_f64(interval / speed),
                 interval,
+                output: Output::Unsupported,
             })
         }
         Source::Serial { id, port, station } => {
-            let line = line_settings(*id).ok_or_else(|| format!("No serial settings for device {id}"))?;
-            // The line's own data bits, parity and stop bits, as Python sets them for the device.
-            let settings = line
-                .serial_settings(port.clone())
-                .ok_or_else(|| format!("Bad serial settings for device {id}"))?;
-            let inner = device_for_id_with(*id, Box::new(SerialTransport::new(settings)), &serial_options(*id, *station))
-                .ok_or_else(|| format!("No driver for device {id}"))?;
+            let (inner, output) = serial_device(*id, port, *station, clock)?;
             let interval = 1.0;
             Ok(Built {
                 device: Box::new(ChannelDevice::spawn(inner, Duration::from_secs_f64(interval))),
                 period: Duration::from_secs_f64(interval),
                 interval,
+                output,
             })
+        }
+    }
+}
+
+/// Hottop BT/ET (device 53). The Hottop registry entry has no line settings in the serial crate;
+/// Artisan's Hottop uses 9600 8N1 (`hottop.py`).
+pub const HOTTOP_ID: u16 = 53;
+const HOTTOP_BAUD: u32 = 9600;
+
+/// The device for a serial meter id, with where its PID output goes.
+fn serial_device(id: u16, port: &str, station: u8, clock: Box<dyn Clock>) -> Result<(Box<dyn Device>, Output), String> {
+    match id {
+        HOTTOP_ID => {
+            let settings = SerialSettings::new(port, HOTTOP_BAUD);
+            let outbox = Arc::new(Outbox::default());
+            let device = HottopDevice::new(Box::new(SerialTransport::new(settings)), clock);
+            let output = Output::Device { outbox: Arc::clone(&outbox), takes: Takes::Duty };
+            Ok((Box::new(Actuated::new(device, outbox)), output))
+        }
+        fuji::DEVICE_ID => {
+            let line = line_settings(id).ok_or_else(|| format!("No serial settings for device {id}"))?;
+            let settings = line
+                .serial_settings(port.to_owned())
+                .ok_or_else(|| format!("Bad serial settings for device {id}"))?;
+            let options = serial_options(id, station);
+            let PidSource::Fuji(control) = options.control else {
+                return Err(format!("No driver for device {id}"));
+            };
+            let mut device = fuji::FujiDevice::new(Box::new(SerialTransport::new(settings)), control);
+            if let Some(PidSource::Fuji(bt)) = options.bt {
+                device = device.with_bt(bt);
+            }
+            let outbox = Arc::new(Outbox::default());
+            let output = Output::Device { outbox: Arc::clone(&outbox), takes: Takes::Sv };
+            Ok((Box::new(Actuated::new(device, outbox)), output))
+        }
+        _ => {
+            let line = line_settings(id).ok_or_else(|| format!("No serial settings for device {id}"))?;
+            // The line's own data bits, parity and stop bits, as Python sets them for the device.
+            let settings = line
+                .serial_settings(port.to_owned())
+                .ok_or_else(|| format!("Bad serial settings for device {id}"))?;
+            let inner = device_for_id_with(id, Box::new(SerialTransport::new(settings)), &serial_options(id, station))
+                .ok_or_else(|| format!("No driver for device {id}"))?;
+            Ok((inner, Output::Unsupported))
         }
     }
 }
@@ -284,5 +464,70 @@ mod serial_tests {
             let source = Source::Serial { id, port: "/nonexistent/tty".into(), station: 1 };
             assert!(build(&source, Box::new(ManualClock::new())).is_ok(), "device {id}");
         }
+    }
+
+    #[test]
+    fn hottop_and_fuji_take_pid_output_and_other_meters_do_not() {
+        let output = |id| {
+            build(&Source::Serial { id, port: "/nonexistent/tty".into(), station: 1 }, Box::new(ManualClock::new()))
+                .unwrap()
+                .output
+        };
+        assert!(matches!(output(53), Output::Device { takes: Takes::Duty, .. }));
+        assert!(matches!(output(0), Output::Device { takes: Takes::Sv, .. }));
+        assert!(matches!(output(26), Output::Unsupported), "Delta has no SV write");
+        assert!(matches!(output(19), Output::Unsupported));
+    }
+
+    /// Records every write it applies, and rejects an SV of zero.
+    struct Actuator {
+        applied: Arc<Mutex<Vec<Write>>>,
+    }
+
+    impl Device for Actuator {
+        fn connect(&mut self) -> Result<(), DeviceError> {
+            Ok(())
+        }
+        fn read(&mut self) -> Result<Sample, DeviceError> {
+            Ok(Sample::default())
+        }
+        fn disconnect(&mut self) -> Result<(), DeviceError> {
+            Ok(())
+        }
+    }
+
+    impl super::Actuator for Actuator {
+        fn actuate(&mut self, write: Write) -> Result<(), String> {
+            if write == Write::Sv(0.0) {
+                return Err("zero SV".to_owned());
+            }
+            self.applied.lock().unwrap().push(write);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn queued_writes_are_applied_on_the_next_read_and_errors_come_back() {
+        let applied = Arc::new(Mutex::new(Vec::new()));
+        let outbox = Arc::new(Outbox::default());
+        let mut device = Actuated::new(Actuator { applied: Arc::clone(&applied) }, Arc::clone(&outbox));
+        outbox.push(Write::Sv(0.0));
+        outbox.push(Write::Duty(12.0));
+        assert!(applied.lock().unwrap().is_empty(), "nothing is written until the device reads");
+        device.read().unwrap();
+        assert_eq!(*applied.lock().unwrap(), vec![Write::Duty(12.0)]);
+        assert_eq!(outbox.take_errors(), vec!["zero SV".to_owned()]);
+        assert!(outbox.take_errors().is_empty());
+    }
+
+    #[test]
+    fn hottop_heater_needs_control_and_fuji_takes_no_duty() {
+        use artisan_devices::mock::MockTransport;
+        let mut hottop = HottopDevice::new(Box::new(MockTransport::new()), Box::new(ManualClock::new()));
+        assert_eq!(super::Actuator::actuate(&mut hottop, Write::Duty(0.0)), Ok(()));
+        assert!(super::Actuator::actuate(&mut hottop, Write::Duty(40.0)).is_err(), "no BT, no control");
+        assert!(super::Actuator::actuate(&mut hottop, Write::Sv(150.0)).is_err());
+        let mut fuji = fuji::FujiDevice::new(Box::new(MockTransport::new()), PidUnit { model: PidModel::Pxg4, station: 1 });
+        assert!(super::Actuator::actuate(&mut fuji, Write::Duty(10.0)).is_err());
     }
 }

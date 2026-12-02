@@ -276,6 +276,7 @@ dependencies = [
  "artisan-designer",
  "artisan-devices",
  "artisan-events",
+ "artisan-pid",
  "artisan-profile",
  "artisan-pyliteral",
  "artisan-recorder",
@@ -285,11 +286,13 @@ dependencies = [
  "artisan-ui",
  "artisan-ui-comparator",
  "artisan-ui-designer",
+ "artisan-ui-pid",
  "artisan-ui-properties",
  "artisan-units",
  "directories",
  "eframe",
  "egui_plot",
+ "serde_json",
 ]
 
 [[package]]
@@ -379,6 +382,7 @@ name = "artisan-recorder"
 version = "0.1.0"
 dependencies = [
  "artisan-devices",
+ "artisan-mathexpr",
  "artisan-profile",
  "artisan-pyliteral",
  "artisan-units",

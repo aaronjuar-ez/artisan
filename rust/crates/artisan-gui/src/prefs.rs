@@ -7,8 +7,10 @@
 use std::path::{Path, PathBuf};
 
 use artisan_settings::{AppSettings, Mode, Settings};
+use artisan_ui_pid::PidSettings;
 
 use crate::device::{Source, SPEEDS};
+use crate::pid;
 
 /// Which reading source the device panel selects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +38,8 @@ pub struct Prefs {
     pub allow_programs: bool,
     /// The background profile last loaded by the user. Empty when none.
     pub background_path: String,
+    /// The software PID's settings, kept as one JSON value under `Gui/pid`.
+    pub pid: PidSettings,
 }
 
 impl Default for Prefs {
@@ -53,6 +57,7 @@ impl Default for Prefs {
             alarms_path: String::new(),
             allow_programs: false,
             background_path: String::new(),
+            pid: PidSettings::for_mode('C'),
         }
     }
 }
@@ -80,6 +85,7 @@ impl Prefs {
             alarms_path: s.get_str("Gui/alarms", &d.alarms_path),
             allow_programs: s.get_bool("Gui/allow_programs", d.allow_programs),
             background_path: s.get_str("Gui/background", &d.background_path),
+            pid: pid::settings_from_json(&s.get_str("Gui/pid", ""), &PidSettings::for_mode('C')),
         }
     }
 
@@ -105,6 +111,7 @@ impl Prefs {
         out.set_str("Gui/alarms", &self.alarms_path);
         out.set_bool("Gui/allow_programs", self.allow_programs);
         out.set_str("Gui/background", &self.background_path);
+        out.set_str("Gui/pid", &pid::settings_to_json(&self.pid));
         out
     }
 
@@ -148,6 +155,7 @@ pub fn default_path() -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    use artisan_ui_pid::RampSoakRow;
     use super::*;
 
     fn temp_file(name: &str) -> PathBuf {
@@ -179,9 +187,32 @@ mod tests {
             alarms_path: "/alarms/first.alrm".into(),
             allow_programs: true,
             background_path: "/roasts/background.alog".into(),
+            pid: pid_settings(),
         };
         prefs.save(&path).unwrap();
         assert_eq!(Prefs::load(&path), prefs);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// PID settings that differ from the defaults in every kind of field.
+    fn pid_settings() -> PidSettings {
+        let mut pid = PidSettings::for_mode('C');
+        pid.manual_sv = 165.0;
+        pid.lookahead = 20;
+        pid.duty_max = 90.0;
+        pid.label = "Guji".into();
+        pid.rows = vec![RampSoakRow { sv: 130.0, ramp: 200, soak: 60, ..RampSoakRow::default() }];
+        pid
+    }
+
+    #[test]
+    fn pid_settings_are_kept_in_the_preferences() {
+        let path = temp_file("pid.aset");
+        let prefs = Prefs { pid: pid_settings(), ..Prefs::default() };
+        prefs.save(&path).unwrap();
+        let back = Prefs::load(&path);
+        assert_eq!(back.pid, pid_settings());
+        assert_eq!(Prefs::default().pid, PidSettings::for_mode('C'));
         let _ = std::fs::remove_file(&path);
     }
 

@@ -13,6 +13,8 @@ pub enum Screen {
     Compare,
     /// Profile designer.
     Designer,
+    /// Software PID settings and on/off.
+    Pid,
 }
 
 impl Screen {
@@ -23,6 +25,7 @@ impl Screen {
             Screen::Properties => "Properties",
             Screen::Compare => "Compare",
             Screen::Designer => "Designer",
+            Screen::Pid => "PID",
         }
     }
 
@@ -38,6 +41,7 @@ impl Screen {
             "properties" => Some(Screen::Properties),
             "compare" => Some(Screen::Compare),
             "designer" => Some(Screen::Designer),
+            "pid" => Some(Screen::Pid),
             _ => None,
         }
     }
@@ -55,7 +59,7 @@ mod tests {
 
     #[test]
     fn tools_replace_the_chart() {
-        for screen in [Screen::Properties, Screen::Compare, Screen::Designer] {
+        for screen in [Screen::Properties, Screen::Compare, Screen::Designer, Screen::Pid] {
             assert!(screen.is_tool(), "{screen:?}");
         }
     }
@@ -66,6 +70,7 @@ mod tests {
         assert_eq!(Screen::parse(" Designer "), Some(Screen::Designer));
         assert_eq!(Screen::parse("PROPERTIES"), Some(Screen::Properties));
         assert_eq!(Screen::parse("roast"), Some(Screen::Roast));
+        assert_eq!(Screen::parse("pid"), Some(Screen::Pid));
         assert_eq!(Screen::parse("settings"), None);
         assert_eq!(Screen::parse(""), None);
     }

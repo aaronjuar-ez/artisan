@@ -26,3 +26,6 @@ artisan-designer = { path = "../artisan-designer" }
 artisan-ui-comparator = { path = "../artisan-ui-comparator" }
 artisan-ui-designer = { path = "../artisan-ui-designer" }
 artisan-ui-properties = { path = "../artisan-ui-properties" }
+artisan-ui-pid = { path = "../artisan-ui-pid" }
+artisan-pid = { path = "../artisan-pid" }
+serde_json.workspace = true

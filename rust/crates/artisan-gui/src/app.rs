@@ -14,6 +14,7 @@ use crate::format::{self, reading};
 use crate::live::{self, LiveSession};
 use crate::marks;
 use crate::model::{join_ranges, range, Readout, RoastView};
+use crate::pid;
 use crate::prefs::{self, Prefs, SourceKind};
 use crate::screen::Screen;
 use crate::theme::{self, BODY_SIZE, EVENT_LABEL_SIZE, READOUT_SIZE};
@@ -28,6 +29,7 @@ use artisan_profile::Profile;
 use artisan_recorder::{Recorder, RecorderSettings, TempMode};
 use artisan_ui_comparator::ComparatorView;
 use artisan_ui_designer::DesignerView;
+use artisan_ui_pid::{PidController, PidPanel, PidSettings};
 use artisan_ui_properties::{DialogContext, DialogResult, RoastPropertiesView};
 use eframe::egui::{self, Align, Align2, Color32, Frame, FontFamily, FontId, Layout, Margin, RichText, Ui};
 use egui_plot::{AxisHints, HPlacement, Line, LineStyle, PlotBounds, PlotPoint, PlotPoints, Points, Text, VLine};
@@ -74,6 +76,11 @@ pub struct ArtisanApp {
     properties_base: Option<Profile>,
     compare: Option<ComparatorView>,
     designer: Option<DesignerView>,
+    /// The PID screen's panel. Its settings are in the active controller (the live session's, else
+    /// `idle_pid`), and they are kept in the preferences.
+    pid_panel: PidPanel,
+    /// The PID used before a run has a session. Once a session exists it is not used again.
+    idle_pid: PidController,
     /// Bumped whenever the shown view changes, so the plot resets its bounds.
     generation: u64,
     show_events: bool,
@@ -121,6 +128,7 @@ impl ArtisanApp {
             prefs_path,
             ..ArtisanApp::empty()
         };
+        app.idle_pid = PidController::new(app.prefs.pid.clone());
         app.load_palette();
         app.load_alarms();
         if let Some(path) = initial {
@@ -144,6 +152,8 @@ impl ArtisanApp {
             properties_base: None,
             compare: None,
             designer: None,
+            pid_panel: PidPanel::default(),
+            idle_pid: PidController::new(PidSettings::for_mode('C')),
             generation: 0,
             show_events: true,
             show_path: false,
@@ -171,7 +181,11 @@ impl ArtisanApp {
         match Profile::load(path) {
             Ok(profile) => {
                 let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+                let pid_result = self.load_pid_settings(&profile);
                 self.show_profile(profile, name);
+                if let Err(e) = pid_result {
+                    self.error = Some(e);
+                }
             }
             Err(e) => {
                 self.error = Some(format!("Could not open {}: {e}", path.display()));
@@ -188,6 +202,28 @@ impl ArtisanApp {
         self.error = None;
         self.hover = None;
         self.show_path = false;
+    }
+
+    /// Loads the PID keys of an opened profile into the PID in use. A run in progress keeps its
+    /// settings, so the profile's are refused then.
+    fn load_pid_settings(&mut self, profile: &Profile) -> Result<(), String> {
+        if self.live.as_ref().is_some_and(LiveSession::is_running) {
+            return Err("The PID settings of this profile are not loaded during a run".into());
+        }
+        self.active_pid_mut().load_profile(profile);
+        Ok(())
+    }
+
+    /// The PID in use: the live session's, else the idle one.
+    fn active_pid(&self) -> &PidController {
+        self.live.as_ref().map_or(&self.idle_pid, LiveSession::pid)
+    }
+
+    fn active_pid_mut(&mut self) -> &mut PidController {
+        match self.live.as_mut() {
+            Some(live) => live.pid_mut(),
+            None => &mut self.idle_pid,
+        }
     }
 
     /// The profile the tools work on: the one on screen if it was loaded, else the run once it
@@ -239,6 +275,10 @@ impl ArtisanApp {
                 }
                 Err(e) => self.error = Some(format!("Could not open the designer: {e}")),
             },
+            Screen::Pid => {
+                self.pid_panel = PidPanel::new(if self.prefs.fahrenheit { 'F' } else { 'C' });
+                self.screen = Screen::Pid;
+            }
         }
     }
 
@@ -299,6 +339,8 @@ impl ArtisanApp {
             RecorderSettings::new(mode, built.interval),
         );
         let mut session = LiveSession::new(recorder, Box::new(clock), built.period);
+        session.set_pid_settings(self.prefs.pid.clone());
+        session.set_pid_output(built.output);
         session.set_palette(self.palette.clone().unwrap_or_default());
         session.set_allow_programs(self.prefs.allow_programs);
         if let Some(set) = self.alarms.clone() {
@@ -315,12 +357,17 @@ impl ArtisanApp {
         };
         let starts = matches!(effect, Effect::StartMonitoring | Effect::StartRecording);
         let result = if starts && !state.monitoring {
-            // A new run replaces the loaded profile on screen.
+            // A new run replaces the loaded profile on screen. A PID switched on before the run
+            // starts stays on.
             self.view = None;
             self.profile = None;
             self.generation += 1;
+            let pid_on = self.active_pid().is_on();
             match self.new_session() {
-                Ok(session) => self.live.insert(session).apply(effect),
+                Ok(mut session) => {
+                    session.carry_pid(pid_on);
+                    self.live.insert(session).apply(effect)
+                }
                 Err(e) => Err(e),
             }
         } else {
@@ -341,14 +388,15 @@ impl ArtisanApp {
 
     /// Reads any due sample and keeps the frame loop awake while monitoring.
     fn poll_live(&mut self, ctx: &egui::Context) {
+        let background = self.background.as_deref().map(ShownBackground::background);
         let Some(live) = self.live.as_mut() else {
             return;
         };
         live.set_allow_programs(self.prefs.allow_programs);
-        if let Err(e) = live.poll() {
+        if let Err(e) = live.poll_with(background) {
             self.error = Some(e);
         }
-        live.playback_tick(self.playback_on, self.background.as_deref().map(ShownBackground::background));
+        live.playback_tick(self.playback_on, background);
         if live.state().monitoring {
             ctx.request_repaint_after(live.wait().max(MIN_REPAINT));
         }
@@ -415,9 +463,14 @@ impl ArtisanApp {
             Err("Type a path in the field above to save".to_owned())
         } else {
             match (&self.profile, self.live.as_ref()) {
-                (Some(profile), _) => profile
-                    .save_alog(Path::new(&path))
-                    .map_err(|e| format!("Could not save {path}: {e}")),
+                (Some(profile), _) => {
+                    // The PID keys in use are written with the profile, as a run's are.
+                    let mut saved = profile.clone();
+                    self.active_pid().save_profile(&mut saved);
+                    saved
+                        .save_alog(Path::new(&path))
+                        .map_err(|e| format!("Could not save {path}: {e}"))
+                }
                 (None, Some(live)) => live.save(Path::new(&path)),
                 (None, None) => Err("Nothing recorded yet".to_owned()),
             }
@@ -577,6 +630,10 @@ impl ArtisanApp {
 
     /// Writes changed preferences to the settings file.
     fn persist_prefs(&mut self) {
+        // The PID settings in use are the ones kept, whatever screen changed them.
+        if self.prefs.pid != *self.active_pid().settings() {
+            self.prefs.pid = self.active_pid().settings().clone();
+        }
         if self.prefs == self.saved_prefs {
             return;
         }
@@ -612,7 +669,7 @@ impl ArtisanApp {
                     self.show_path = !self.show_path;
                 }
                 // Right to left: added last sits leftmost, so the bar reads Properties, Compare, Designer.
-                for screen in [Screen::Designer, Screen::Compare, Screen::Properties] {
+                for screen in [Screen::Designer, Screen::Compare, Screen::Properties, Screen::Pid] {
                     if ui.add(egui::Button::new(screen.label()).frame(false)).clicked() {
                         self.open_screen(screen);
                     }
@@ -715,6 +772,20 @@ impl ArtisanApp {
                 let view = self.designer.as_mut()?;
                 view.ui(ui);
                 view.take_profile().map(Finished::Designed)
+            }
+            Screen::Pid => {
+                let ctl = match self.live.as_mut() {
+                    Some(live) => live.pid_mut(),
+                    None => &mut self.idle_pid,
+                };
+                let panel = &mut self.pid_panel;
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.add_space(16.0);
+                        ui.vertical(|ui| panel.ui(ui, ctl));
+                    });
+                });
+                None
             }
         }
     }
@@ -900,7 +971,14 @@ impl ArtisanApp {
     }
 
     /// The chart. With `follow`, the bounds track the data each frame so a live curve stays in view.
-    fn chart(&mut self, ui: &mut Ui, view: &RoastView, follow: bool, background: Option<&ShownBackground>) {
+    fn chart(
+        &mut self,
+        ui: &mut Ui,
+        view: &RoastView,
+        follow: bool,
+        background: Option<&ShownBackground>,
+        sv_segments: &[Vec<[f64; 2]>],
+    ) {
         let p = theme::palette(self.prefs.dark);
         let xmin = view.t.first().copied().unwrap_or(0.0);
         let mut xmax = view.t.last().copied().unwrap_or(1.0).max(xmin + 1.0);
@@ -913,7 +991,11 @@ impl ArtisanApp {
         };
         let proj_et = projection_points(projections.as_ref().and_then(|pr| pr.et.as_ref()), view.origin);
         let proj_bt = projection_points(projections.as_ref().and_then(|pr| pr.bt.as_ref()), view.origin);
-        let projected_temps = proj_et.iter().chain(&proj_bt).map(|pt| pt[1]);
+        let projected_temps = proj_et
+            .iter()
+            .chain(&proj_bt)
+            .map(|pt| pt[1])
+            .chain(sv_segments.iter().flatten().map(|pt| pt[1]));
         let temp_range = join_ranges(
             join_ranges(view.temp_range(), background.and_then(ShownBackground::temp_range)),
             range(projected_temps),
@@ -1063,6 +1145,21 @@ impl ArtisanApp {
                             .color(p.secondary),
                     )
                     .anchor(Align2::LEFT_TOP),
+                );
+            }
+            // The PID setpoint: a thin dashed line, labelled at its last point.
+            for segment in sv_segments.iter().filter(|seg| seg.len() > 1) {
+                plot_ui.line(
+                    Line::new("SV", PlotPoints::new(segment.clone()))
+                        .color(p.secondary)
+                        .style(LineStyle::dashed_dense())
+                        .width(1.0),
+                );
+            }
+            if let Some(&[x, y]) = sv_segments.last().and_then(|seg| seg.last()) {
+                plot_ui.text(
+                    Text::new("SV", PlotPoint::new(x, y), RichText::new("SV").color(p.secondary))
+                        .anchor(Align2::RIGHT_BOTTOM),
                 );
             }
             for (k, path) in &steps {
@@ -1308,12 +1405,20 @@ impl eframe::App for ArtisanApp {
             (Some((r, _)), Some(v), Some(bg)) => r.elapsed.map(|t| bg.values_at(t + v.origin)),
             _ => None,
         };
+        // While the PID is on, its setpoint and duty follow the readouts as small grey numbers.
+        let pid_line = match (follow, self.live.as_ref().and_then(LiveSession::pid_status), &readout) {
+            (true, Some((sv, duty)), Some((_, unit))) => Some(pid::status_line(sv, duty, unit)),
+            _ => None,
+        };
         if let Some((r, unit)) = readout {
             egui::Panel::top("readout")
                 .frame(bar)
                 .show_separator_line(true)
                 .show(ui, |ui| {
-                    self.readout_strip(ui, r, unit, alarm.as_deref(), background_values, replay.as_deref())
+                    self.readout_strip(ui, r, unit, alarm.as_deref(), background_values, replay.as_deref());
+                    if let Some(line) = &pid_line {
+                        ui.label(RichText::new(line).size(BODY_SIZE).color(theme::palette(dark).secondary));
+                    }
                 });
         }
 
@@ -1350,10 +1455,15 @@ impl eframe::App for ArtisanApp {
             }
         }
 
+        // The live run's PID setpoint, drawn as a dashed line on the chart.
+        let sv_segments = match (shown, follow, self.live.as_ref()) {
+            (Some(view), true, Some(live)) => live.sv_segments(view.origin),
+            _ => Vec::new(),
+        };
         egui::CentralPanel::default()
             .frame(Frame::NONE.fill(p.canvas))
             .show(ui, |ui| match shown {
-                Some(view) => self.chart(ui, view, follow, background.as_deref()),
+                Some(view) => self.chart(ui, view, follow, background.as_deref(), &sv_segments),
                 None => self.empty_state(ui),
             });
 

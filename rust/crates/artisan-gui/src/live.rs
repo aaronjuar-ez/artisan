@@ -9,10 +9,12 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
 use artisan_alarms::{AlarmAction, AlarmEngine, AlarmSet, EventMark, Tick};
+use artisan_background::follow::{follow_setpoint, FollowCurve, FollowParams, SvSmoother};
 use artisan_background::playback::{Foreground, ReplayAction, ReplayConfig, ReplayState};
 use artisan_background::projection::{self, Projections, ProjectionInput};
 use artisan_background::Background;
@@ -26,9 +28,13 @@ use artisan_profile::{Profile, RoastEvent};
 use artisan_pyliteral::Value;
 use artisan_recorder::{Readout as RecorderReadout, Recorder, RecorderSettings, TickOutput};
 
+use artisan_ui_pid::{PidController, PidEvent, PidOutput, PidSettings, SvMode};
+
 use crate::command::{self, Op};
 use crate::control::{Effect, State};
+use crate::device::{Output, Takes, Write};
 use crate::format::temp_unit;
+use crate::pid;
 use crate::model::{Readout, RoastView};
 use crate::ror::delta_samples;
 use crate::schedule::TickScheduler;
@@ -50,6 +56,8 @@ pub struct Log {
     /// Extra device channels: `extra1[k][i]` is the first channel of extra device `k` at sample `i`.
     pub extra1: Vec<Vec<f64>>,
     pub extra2: Vec<Vec<f64>>,
+    /// The PID setpoint at each sample, `None` while the PID is off.
+    pub sv: Vec<Option<f64>>,
 }
 
 impl Log {
@@ -72,6 +80,7 @@ impl Log {
         self.bt.push(out.bt);
         self.delta_et.push(out.delta_et);
         self.delta_bt.push(out.delta_bt);
+        self.sv.push(None);
         let channels = self.extra1.len().max(out.extra.len());
         while self.extra1.len() < channels {
             self.extra1.push(vec![-1.0; before]);
@@ -122,6 +131,14 @@ pub struct LiveSession {
     replay_samples: usize,
     /// The playback aid message for the background event coming up, if any.
     replay_message: Option<String>,
+    /// The software PID. Its settings come from the preferences; a profile can change them.
+    pid: PidController,
+    /// Where the PID's output goes for this session's device.
+    pid_output: Output,
+    /// The setpoint last sent to a device that runs its own PID.
+    pid_sent_sv: Option<f64>,
+    /// Whether the "not supported" message was shown for this session.
+    pid_warned: bool,
 }
 
 /// Keys the recorder and the event lists own. Edits never overwrite them.
@@ -142,6 +159,7 @@ impl LiveSession {
     /// `clock` times the reads; `period` is the time between readings.
     pub fn new(recorder: Recorder, clock: Box<dyn Clock>, period: Duration) -> Self {
         let replay_cfg = replay_config(recorder.settings());
+        let pid = PidController::new(PidSettings::for_mode(recorder.settings().mode.as_char()));
         Self {
             recorder,
             clock,
@@ -159,7 +177,67 @@ impl LiveSession {
             replay_cfg,
             replay_samples: 0,
             replay_message: None,
+            pid,
+            pid_output: Output::Unsupported,
+            pid_sent_sv: None,
+            pid_warned: false,
         }
+    }
+
+    /// The software PID.
+    pub fn pid(&self) -> &PidController {
+        &self.pid
+    }
+
+    /// The software PID, for the PID screen and profile loads.
+    pub fn pid_mut(&mut self) -> &mut PidController {
+        &mut self.pid
+    }
+
+    /// Replaces the PID settings. The controller stays as it is (on or off).
+    pub fn set_pid_settings(&mut self, settings: PidSettings) {
+        self.pid.set_settings(settings);
+    }
+
+    /// Chooses where the PID output goes. Set once, when the session's device is built.
+    pub fn set_pid_output(&mut self, output: Output) {
+        self.pid_output = output;
+    }
+
+    /// Switches the PID on at the start of a run, if it was on when the run was started.
+    pub fn carry_pid(&mut self, on: bool) {
+        if on {
+            self.pid.on();
+        }
+    }
+
+    /// Whether a run is monitoring or recording.
+    pub fn is_running(&self) -> bool {
+        let state = self.state();
+        state.monitoring || state.recording
+    }
+
+    /// The setpoint and duty to show while the PID is on.
+    pub fn pid_status(&self) -> Option<(f64, Option<f64>)> {
+        self.pid.is_on().then(|| (self.pid.sv(), self.pid.duty()))
+    }
+
+    /// The setpoint of each run of samples where the PID was on, as `[seconds from CHARGE, SV]`
+    /// points on the axis of a view whose CHARGE is `origin`.
+    pub fn sv_segments(&self, origin: f64) -> Vec<Vec<[f64; 2]>> {
+        let mut segments = Vec::new();
+        let mut current = Vec::new();
+        for (t, sv) in self.log.t.iter().zip(&self.log.sv) {
+            match sv {
+                Some(sv) => current.push([t - origin, *sv]),
+                None if !current.is_empty() => segments.push(std::mem::take(&mut current)),
+                None => {}
+            }
+        }
+        if !current.is_empty() {
+            segments.push(current);
+        }
+        segments
     }
 
     /// The playback aid message, if a background event is close.
@@ -240,7 +318,11 @@ impl LiveSession {
                 self.recorder.start_monitoring()
             }
             Effect::StartMonitoring => Ok(()),
-            Effect::StopMonitoring => self.recorder.stop_monitoring().map(|_| ()),
+            Effect::StopMonitoring => {
+                // Without samples the PID cannot run, so a stop switches it off and the heater with it.
+                self.stop_pid();
+                self.recorder.stop_monitoring().map(|_| ())
+            }
             Effect::StartRecording if !state.recording => {
                 self.log.clear();
                 self.specials = EventList::new();
@@ -271,7 +353,14 @@ impl LiveSession {
 
     /// Reads one sample if monitoring and one is due. Returns `Ok(true)` when a sample was taken.
     /// A timeout from the device is not an error: the next call tries again.
+    #[cfg(test)]
     pub fn poll(&mut self) -> Result<bool, String> {
+        self.poll_with(None)
+    }
+
+    /// As [`LiveSession::poll`]. `background` is the loaded background profile, which the PID
+    /// follows in background mode.
+    pub fn poll_with(&mut self, background: Option<&Background>) -> Result<bool, String> {
         if !self.recorder.is_monitoring() {
             return Ok(false);
         }
@@ -280,7 +369,7 @@ impl LiveSession {
         }
         match self.recorder.tick() {
             Ok(out) => {
-                self.on_sample(&out);
+                self.on_sample(&out, background);
                 Ok(true)
             }
             Err(DeviceError::Transport(TransportError::Timeout)) => Ok(false),
@@ -288,10 +377,111 @@ impl LiveSession {
         }
     }
 
-    fn on_sample(&mut self, out: &TickOutput) {
+    fn on_sample(&mut self, out: &TickOutput, background: Option<&Background>) {
         self.log.push(out);
+        self.pid_step(out, background);
         if self.recorder.is_recording() {
             self.evaluate_alarms();
+        }
+    }
+
+    /// Runs the PID on a new sample and carries out its output.
+    fn pid_step(&mut self, out: &TickOutput, background: Option<&Background>) {
+        let source = self.pid.settings().source;
+        let pv = match source {
+            1 => out.bt,
+            2 => out.et,
+            _ => None,
+        };
+        let background_sv = match (self.pid.mode(), background) {
+            (SvMode::Background, Some(bg)) => {
+                let curve = match source {
+                    1 => Some(FollowCurve::Bt),
+                    2 => Some(FollowCurve::Et),
+                    _ => None,
+                };
+                curve.and_then(|curve| {
+                    let s = self.pid.settings();
+                    let params = FollowParams {
+                        curve,
+                        lookahead: f64::from(s.lookahead),
+                        sv_min: s.sv_min,
+                        sv_max: s.sv_max,
+                        sv_value: s.manual_sv,
+                        fg_timeindex: self.recorder.timeindex(),
+                    };
+                    // The smoother is the controller's own, so the follow is left unsmoothed here.
+                    follow_setpoint(bg, out.time, &params, &mut SvSmoother::new(0))
+                })
+            }
+            _ => None,
+        };
+        let result = self.pid.tick(out.time, pv, background_sv);
+        if let Some(last) = self.log.sv.last_mut() {
+            *last = self.pid.is_on().then_some(result.sv);
+        }
+        self.pid_report(result);
+    }
+
+    /// Switches the PID off after a stop, and sends its off to the heater.
+    fn stop_pid(&mut self) {
+        if !self.pid.is_on() {
+            return;
+        }
+        self.pid.off();
+        if let Some(now) = self.log.t.last().copied() {
+            let result = self.pid.tick(now, None, None);
+            self.pid_report(result);
+        }
+    }
+
+    /// Writes the PID's events as messages and sends its output to the device.
+    fn pid_report(&mut self, result: PidOutput) {
+        for event in &result.events {
+            self.note(pid::message(*event));
+        }
+        let on = self.pid.is_on();
+        let switched_off = result.events.contains(&PidEvent::Off);
+        let device = match &self.pid_output {
+            Output::Device { outbox, takes } => Some((Arc::clone(outbox), *takes)),
+            _ => None,
+        };
+        match device {
+            Some((outbox, Takes::Duty)) => {
+                if on {
+                    if let Some(duty) = result.duty {
+                        outbox.push(Write::Duty(duty));
+                    }
+                } else if switched_off {
+                    // A heater left at its last duty would keep heating with the PID off.
+                    outbox.push(Write::Duty(0.0));
+                }
+                self.report_device_errors();
+            }
+            Some((outbox, Takes::Sv)) => {
+                if on && self.pid_sent_sv != Some(result.sv) {
+                    self.pid_sent_sv = Some(result.sv);
+                    outbox.push(Write::Sv(result.sv));
+                }
+                self.report_device_errors();
+            }
+            None => {
+                if on && matches!(self.pid_output, Output::Unsupported) && !self.pid_warned {
+                    self.pid_warned = true;
+                    self.note(pid::UNSUPPORTED);
+                }
+            }
+        }
+    }
+
+    /// Shows the errors the device reported for PID writes.
+    fn report_device_errors(&mut self) {
+        let errors = match &self.pid_output {
+            Output::Device { outbox, .. } => outbox.take_errors(),
+            _ => Vec::new(),
+        };
+        for error in errors {
+            self.note(error);
         }
     }
 
@@ -365,16 +555,22 @@ impl LiveSession {
             AlarmAction::Start => self.report_op(number, Op::Start),
             AlarmAction::Off => self.report_op(number, Op::Off),
             AlarmAction::Mark(mark) => self.report_op(number, Op::Mark(mark)),
-            // TODO: wire RampSoak, PID and SV to a PID controller once the GUI has one. artisan-pid
-            // has the control maths, but nothing in the GUI drives a device with it yet.
-            AlarmAction::RampSoakOn | AlarmAction::RampSoakOff => {
-                self.note(format!("Alarm {number}: RampSoak is not supported yet"));
+            // Ramp/soak on selects the ramp/soak table as the setpoint source; off goes back to the
+            // manual SV. The PID itself is switched by the PID codes.
+            // canvas.py processAlarm: RampSoak ON sets svMode = 1 and pidOn();
+            // RampSoak OFF sets svMode = 0 and pidOff().
+            AlarmAction::RampSoakOn => {
+                self.pid.set_mode(SvMode::RampSoak);
+                self.pid.on();
             }
-            AlarmAction::PidOn | AlarmAction::PidOff => {
-                self.note(format!("Alarm {number}: PID control is not supported yet"));
+            AlarmAction::RampSoakOff => {
+                self.pid.set_mode(SvMode::Manual);
+                self.pid.off();
             }
+            AlarmAction::PidOn => self.pid.on(),
+            AlarmAction::PidOff => self.pid.off(),
             AlarmAction::Sv(None) => self.note(format!("Alarm {number}: SV value is not a number")),
-            AlarmAction::Sv(Some(_)) => self.note(format!("Alarm {number}: PID SV is not supported yet")),
+            AlarmAction::Sv(Some(sv)) => self.pid.set_manual_sv(sv),
             AlarmAction::PlaybackOn | AlarmAction::PlaybackOff => {
                 self.note(format!("Alarm {number}: playback is not supported yet"));
             }
@@ -740,6 +936,7 @@ impl LiveSession {
     /// Mark events and the special events for `.alog` output, as one profile.
     pub fn profile(&self) -> Profile {
         let mut profile = self.recorder.to_profile();
+        self.pid.save_profile(&mut profile);
         let mut fixed: Vec<String> = profile.data.keys().cloned().collect();
         let fields = EventProfile {
             events: self.specials.clone(),
@@ -884,8 +1081,12 @@ pub fn alarms_from_text(text: &str) -> Result<AlarmSet, String> {
 pub(crate) mod tests {
     use super::*;
     use crate::control::is_marked;
+    use crate::background::ShownBackground;
+    use crate::device::{Outbox, Takes, Write};
     use artisan_devices::clock::ManualClock;
     use artisan_devices::simulator::{SimulatorDevice, SimulatorProfile};
+    use artisan_pyliteral::Value;
+    use artisan_ui_pid::RampSoakRow;
     use artisan_events::{EventButton, EventSlider, SliderRange};
     use artisan_recorder::{RecorderSettings, TempMode};
 
@@ -1317,7 +1518,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn pid_and_ramp_soak_alarm_actions_are_reported_not_run() {
+    fn pid_and_ramp_soak_alarm_actions_run_on_the_controller() {
         let (mut s, clock) = session();
         s.set_alarms(alarm_set(&[(17, ""), (19, ""), (21, "abc"), (21, "55")]));
         start_with_charge(&mut s, &clock);
@@ -1325,10 +1526,11 @@ pub(crate) mod tests {
             step(&mut s, &clock);
         }
         let all = s.messages().join("\n");
-        assert!(all.contains("Alarm 1: RampSoak is not supported yet"), "{all}");
-        assert!(all.contains("Alarm 2: PID control is not supported yet"), "{all}");
         assert!(all.contains("Alarm 3: SV value is not a number"), "{all}");
-        assert!(all.contains("Alarm 4: PID SV is not supported yet"), "{all}");
+        assert!(all.contains("SV mode: Ramp-Soak"), "{all}");
+        assert!(all.contains("PID on"), "{all}");
+        assert!(!all.contains("is not supported yet"), "{all}");
+        assert_eq!(s.pid().manual_sv(), 55.0);
     }
 
     #[test]
@@ -1507,5 +1709,217 @@ pub(crate) mod tests {
             s.playback_tick(true, Some(&bg));
         }
         assert!(s.specials.is_empty(), "an event already passed is not replayed");
+    }
+
+    /// A background of one sample per second from 0 to 600 with BT rising 0.2 degrees a second from
+    /// 50, the same curve as the simulator's BT.
+    fn background_bt() -> ShownBackground {
+        let mut p = Profile::default();
+        p.set("mode", Value::Str("C".into()));
+        p.set("timex", Value::List((0..=600).map(|i| Value::Float(f64::from(i))).collect()));
+        p.set("temp1", Value::List(vec![Value::Float(200.0); 601]));
+        p.set("temp2", Value::List((0..=600).map(|i| Value::Float(50.0 + 0.2 * f64::from(i))).collect()));
+        p.set(
+            "timeindex",
+            Value::List([-1_i64, 0, 0, 0, 0, 0, 0, 0].iter().map(|&i| Value::Int(i)).collect()),
+        );
+        ShownBackground::from_profile(&p, "background").unwrap()
+    }
+
+    /// A session whose PID reads `source` (1 BT, 2 ET) with a manual SV of `sv`.
+    fn pid_session(source: u32, sv: f64) -> (LiveSession, ManualClock) {
+        let (mut s, clock) = session();
+        let mut settings = PidSettings::for_mode('C');
+        settings.source = source;
+        settings.manual_sv = sv;
+        s.set_pid_settings(settings);
+        (s, clock)
+    }
+
+    /// Advances the clock one second and polls once with the given background.
+    fn step_with(s: &mut LiveSession, clock: &ManualClock, background: Option<&Background>) {
+        clock.advance(Duration::from_secs(1));
+        assert_eq!(s.poll_with(background), Ok(true));
+    }
+
+    #[test]
+    fn the_pid_reads_the_source_it_is_set_to() {
+        // SV 150. BT is near 50, far below it, so the duty is at its top. ET is 200, above it, so the
+        // duty is at its bottom.
+        for (source, duty) in [(1, 100.0), (2, 0.0)] {
+            let (mut s, clock) = pid_session(source, 150.0);
+            start_with_charge(&mut s, &clock);
+            s.pid_mut().on();
+            step_with(&mut s, &clock, None);
+            assert_eq!(s.pid().duty(), Some(duty), "source {source}");
+            assert_eq!(s.pid().sv(), 150.0);
+            assert_eq!(s.sv_segments(0.0).len(), 1, "the setpoint is logged while the PID is on");
+        }
+    }
+
+    #[test]
+    fn the_logged_setpoint_is_absent_while_the_pid_is_off() {
+        let (mut s, clock) = pid_session(1, 150.0);
+        start_with_charge(&mut s, &clock);
+        step(&mut s, &clock);
+        assert!(s.sv_segments(0.0).is_empty());
+        assert!(s.pid_status().is_none());
+        s.pid_mut().on();
+        step(&mut s, &clock);
+        assert_eq!(s.pid_status().map(|(sv, _)| sv), Some(150.0));
+    }
+
+    #[test]
+    fn background_mode_follows_the_background_bt_ahead_by_the_lookahead() {
+        let bg = background_bt();
+        let (mut s, clock) = session();
+        let mut settings = PidSettings::for_mode('C');
+        settings.source = 1;
+        settings.lookahead = 10;
+        s.set_pid_settings(settings);
+        start_with_charge(&mut s, &clock);
+        s.pid_mut().set_mode(SvMode::Background);
+        s.pid_mut().on();
+        for _ in 0..5 {
+            step_with(&mut s, &clock, Some(bg.background()));
+        }
+        // The background is smoothed, so the check is against the follow function itself, at the
+        // lookahead, and not a straight line.
+        let now = s.log.t.last().copied().unwrap();
+        let params = FollowParams {
+            curve: FollowCurve::Bt,
+            lookahead: 10.0,
+            sv_min: 0.0,
+            sv_max: 999.0,
+            sv_value: 180.0,
+            fg_timeindex: s.recorder().timeindex(),
+        };
+        let expected = follow_setpoint(bg.background(), now, &params, &mut SvSmoother::new(0)).unwrap();
+        assert!((s.pid().sv() - expected).abs() < 1e-9, "sv {} expected {expected}", s.pid().sv());
+        let unshifted = follow_setpoint(bg.background(), now, &FollowParams { lookahead: 0.0, ..params }, &mut SvSmoother::new(0));
+        assert_ne!(unshifted, Some(s.pid().sv()), "the lookahead moves the setpoint");
+    }
+
+    #[test]
+    fn background_mode_without_a_background_keeps_the_setpoint() {
+        let (mut s, clock) = pid_session(1, 150.0);
+        start_with_charge(&mut s, &clock);
+        s.pid_mut().set_mode(SvMode::Background);
+        s.pid_mut().on();
+        step_with(&mut s, &clock, None);
+        assert_eq!(s.pid().sv(), 150.0);
+    }
+
+    #[test]
+    fn pid_and_ramp_soak_alarms_drive_the_controller() {
+        let (mut s, clock) = session();
+        s.set_alarms(alarm_set(&[(19, ""), (17, ""), (21, "140")]));
+        start_with_charge(&mut s, &clock);
+        for _ in 0..60 {
+            step(&mut s, &clock);
+        }
+        assert!(s.pid().is_on(), "PID ON alarm");
+        assert_eq!(s.pid().mode(), SvMode::RampSoak, "RampSoak ON alarm");
+        assert_eq!(s.pid().manual_sv(), 140.0, "SV alarm");
+        assert!(!s.messages().iter().any(|m| m.contains("is not supported yet")), "{:?}", s.messages());
+    }
+
+    #[test]
+    fn ramp_soak_alarms_also_switch_the_pid_like_python() {
+        // canvas.py: RampSoak ON (17) = svMode 1 + pidOn(); RampSoak OFF (18) = svMode 0 + pidOff().
+        let (mut s, clock) = session();
+        s.set_alarms(alarm_set(&[(17, "")]));
+        start_with_charge(&mut s, &clock);
+        for _ in 0..60 {
+            step(&mut s, &clock);
+        }
+        assert!(s.pid().is_on(), "RampSoak ON alone switches the PID on");
+        assert_eq!(s.pid().mode(), SvMode::RampSoak);
+
+        let (mut s, clock) = session();
+        s.set_alarms(alarm_set(&[(18, "")]));
+        s.pid_mut().on();
+        start_with_charge(&mut s, &clock);
+        for _ in 0..60 {
+            step(&mut s, &clock);
+        }
+        assert!(!s.pid().is_on(), "RampSoak OFF switches the PID off");
+        assert_eq!(s.pid().mode(), SvMode::Manual);
+    }
+
+    #[test]
+    fn pid_off_alarm_switches_the_pid_off_and_the_heater_to_zero() {
+        let outbox = Arc::new(Outbox::default());
+        let (mut s, clock) = pid_session(1, 150.0);
+        s.set_pid_output(Output::Device { outbox: Arc::clone(&outbox), takes: Takes::Duty });
+        s.set_alarms(alarm_set(&[(20, "")]));
+        s.pid_mut().on();
+        start_with_charge(&mut s, &clock);
+        for _ in 0..60 {
+            step(&mut s, &clock);
+        }
+        assert!(!s.pid().is_on(), "PID OFF alarm");
+        let writes = outbox.take_writes();
+        assert_eq!(writes.last(), Some(&Write::Duty(0.0)), "{writes:?}");
+    }
+
+    #[test]
+    fn stopping_the_run_switches_the_pid_off_and_sends_zero_duty() {
+        let outbox = Arc::new(Outbox::default());
+        let (mut s, clock) = pid_session(1, 150.0);
+        s.set_pid_output(Output::Device { outbox: Arc::clone(&outbox), takes: Takes::Duty });
+        s.apply(Effect::StartMonitoring).unwrap();
+        s.pid_mut().on();
+        for _ in 0..3 {
+            step(&mut s, &clock);
+        }
+        assert_eq!(outbox.take_writes().last(), Some(&Write::Duty(100.0)));
+        s.apply(Effect::StopMonitoring).unwrap();
+        assert!(!s.pid().is_on());
+        assert_eq!(outbox.take_writes(), vec![Write::Duty(0.0)]);
+    }
+
+    #[test]
+    fn a_device_without_pid_output_is_told_once() {
+        let (mut s, clock) = pid_session(1, 150.0);
+        s.set_pid_output(Output::Unsupported);
+        start_with_charge(&mut s, &clock);
+        s.pid_mut().on();
+        for _ in 0..3 {
+            step(&mut s, &clock);
+        }
+        let told = s.messages().iter().filter(|m| m.as_str() == pid::UNSUPPORTED).count();
+        assert_eq!(told, 1, "{:?}", s.messages());
+    }
+
+    #[test]
+    fn sv_writes_go_out_when_the_setpoint_changes_only() {
+        let outbox = Arc::new(Outbox::default());
+        let (mut s, clock) = pid_session(1, 150.0);
+        s.set_pid_output(Output::Device { outbox: Arc::clone(&outbox), takes: Takes::Sv });
+        s.apply(Effect::StartMonitoring).unwrap();
+        s.pid_mut().on();
+        step(&mut s, &clock);
+        step(&mut s, &clock);
+        assert_eq!(outbox.take_writes(), vec![Write::Sv(150.0)]);
+        s.pid_mut().set_manual_sv(160.0);
+        step(&mut s, &clock);
+        assert_eq!(outbox.take_writes(), vec![Write::Sv(160.0)]);
+    }
+
+    #[test]
+    fn the_run_keeps_the_pid_keys_for_its_profile() {
+        let (mut s, _clock) = session();
+        let mut settings = PidSettings::for_mode('C');
+        settings.gains.kp = 7.5;
+        settings.label = "Test".into();
+        settings.rows = vec![RampSoakRow { sv: 120.0, ramp: 60, soak: 30, ..RampSoakRow::default() }];
+        s.set_pid_settings(settings.clone());
+        let profile = s.profile();
+        let mut loaded = PidController::new(PidSettings::for_mode('C'));
+        loaded.load_profile(&profile);
+        assert_eq!(loaded.settings().gains, settings.gains);
+        assert_eq!(loaded.settings().label, "Test");
+        assert_eq!(loaded.settings().rows, settings.rows);
     }
 }
