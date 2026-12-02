@@ -278,6 +278,20 @@ fn math_context(
     }
 }
 
+/// Value of one formula for the sample being pushed.
+///
+/// Artisan binds the shifted names (`Y2[-1]`, `t[+2]`) only while the sample arrays are not
+/// empty, so a shift on an empty recording fails and the formula gives -1. `artisan-mathexpr`
+/// gives the shift the value -1 and keeps evaluating, so the recorder applies this rule itself.
+fn formula_value(formula: &MathFormula, ctx: &Context, s: &Series) -> f64 {
+    let shifted = formula.source().contains("[-") || formula.source().contains("[+");
+    if shifted && s.timex.is_empty() {
+        -1.0
+    } else {
+        formula.eval(ctx)
+    }
+}
+
 /// Curve smoothing of one channel (Python `decay_average` over the curve). Pushes the value for
 /// the newest curve point to `smooth`.
 fn smooth_curve(ch: &mut Channel, curve_filter: usize, interval: f64) {
@@ -584,14 +598,14 @@ impl Recorder {
                     rt.name = format!("Y{}", 2 * j + 3);
                     rt.value = Some(raw1[j]);
                     let ctx = math_context(s, t, timeindex, phases, settings, &rt);
-                    e1 = m.expression1.eval(&ctx);
+                    e1 = formula_value(&m.expression1, &ctx, s);
                     rt.extra_temp1[j] = e1;
                 }
                 if !m.expression2.is_blank() {
                     rt.name = format!("Y{}", 2 * j + 4);
                     rt.value = Some(raw2[j]);
                     let ctx = math_context(s, t, timeindex, phases, settings, &rt);
-                    e2 = m.expression2.eval(&ctx);
+                    e2 = formula_value(&m.expression2, &ctx, s);
                     rt.extra_temp2[j] = e2;
                 }
             }
@@ -614,7 +628,7 @@ impl Recorder {
             rt.name = "Y1".into();
             rt.value = Some(et_r);
             let ctx = math_context(s, t, timeindex, phases, settings, &rt);
-            et_rt = settings.et_function.eval(&ctx);
+            et_rt = formula_value(&settings.et_function, &ctx, s);
             rt.temp1 = et_rt;
         }
         let mut bt_rt = bt_r;
@@ -622,7 +636,7 @@ impl Recorder {
             rt.name = "Y2".into();
             rt.value = Some(bt_r);
             let ctx = math_context(s, t, timeindex, phases, settings, &rt);
-            bt_rt = settings.bt_function.eval(&ctx);
+            bt_rt = formula_value(&settings.bt_function, &ctx, s);
             rt.temp2 = bt_rt;
         }
 
@@ -646,14 +660,14 @@ impl Recorder {
                 rt.name = "R1".into();
                 rt.value = Some(raw_et);
                 let ctx = math_context(s, t, timeindex, phases, settings, &rt);
-                et_rate = settings.delta_et_function.eval(&ctx);
+                et_rate = formula_value(&settings.delta_et_function, &ctx, s);
             }
             rt.ror1 = et_rate;
             if !settings.delta_bt_function.is_blank() {
                 rt.name = "R2".into();
                 rt.value = Some(raw_bt);
                 let ctx = math_context(s, t, timeindex, phases, settings, &rt);
-                bt_rate = settings.delta_bt_function.eval(&ctx);
+                bt_rate = formula_value(&settings.delta_bt_function, &ctx, s);
             }
         }
         let (before_et, plot_et) =

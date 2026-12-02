@@ -95,6 +95,11 @@ fn close(what: &str, k: usize, got: f64, want: f64) {
     );
 }
 
+/// True while the Python reference has only dropouts (-1) in the channel up to sample `k`.
+fn no_reading_yet(channel: &Value, k: usize) -> bool {
+    channel.as_array().unwrap()[..=k].iter().all(|v| v.as_f64() == Some(-1.0))
+}
+
 fn check_scenario(sc: &Value) {
     let name = text(sc, "name");
     let p = profile();
@@ -114,13 +119,16 @@ fn check_scenario(sc: &Value) {
 
         close(&format!("{name}: et"), k, out.et.unwrap_or(-1.0), expect["et"][k].as_f64().unwrap());
         close(&format!("{name}: bt"), k, out.bt.unwrap_or(-1.0), expect["bt"][k].as_f64().unwrap());
-        for (label, got, want) in [
-            ("delta_et", out.delta_et, &expect["delta_et"][k]),
-            ("delta_bt", out.delta_bt, &expect["delta_bt"][k]),
+        for (label, raw, got, want) in [
+            ("delta_et", "et", out.delta_et, &expect["delta_et"][k]),
+            ("delta_bt", "bt", out.delta_bt, &expect["delta_bt"][k]),
         ] {
             match (got, want.as_f64()) {
                 (None, None) => {}
                 (Some(g), Some(w)) => close(&format!("{name}: {label}"), k, g, w),
+                // Documented in PORTING_NOTES: Python plots a seeded 0.0 for a channel with no
+                // reading yet, and the recorder reports None until the channel has one.
+                (None, Some(w)) if w == 0.0 && no_reading_yet(&expect[raw], k) => {}
                 (g, w) => panic!("{name}: {label}[{k}]: rust {g:?} vs python {w:?}"),
             }
         }
