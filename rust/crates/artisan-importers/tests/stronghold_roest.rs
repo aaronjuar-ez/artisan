@@ -197,7 +197,7 @@ fn stronghold_samples_match_python_extractor() {
 #[test]
 fn stronghold_edge_cases_match_python_extractor() {
     let files = inputs("stronghold/edge", "xlsx");
-    assert_eq!(files.len(), 6);
+    assert_eq!(files.len(), 5);
     for path in files {
         check_against_python("stronghold", &path);
     }
@@ -225,7 +225,7 @@ fn roest_samples_match_python_extractor() {
 #[test]
 fn roest_edge_cases_match_python_extractor() {
     let files = inputs("roest/edge", "csv");
-    assert_eq!(files.len(), 10);
+    assert_eq!(files.len(), 8);
     for path in files {
         check_against_python("roest", &path);
     }

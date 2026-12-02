@@ -226,14 +226,25 @@ impl Roast<'_> {
 
     /// `profileAUC`: `(ET-BT area, ET area, BT area, begin index)` in whole degree-minutes.
     pub(crate) fn ts(&self, start: Option<i64>, end: Option<i64>) -> (i64, i64, i64, i64) {
+        self.ts_at(start, end, None)
+    }
+
+    /// `profileAUC` with the TP index the caller already has (`tp`). Python tests `if tp:`, so
+    /// `Some(0)` counts as not given and the TP is searched again.
+    pub(crate) fn ts_at(
+        &self,
+        start: Option<i64>,
+        end: Option<i64>,
+        tp: Option<i64>,
+    ) -> (i64, i64, i64, i64) {
         let n = self.len();
         if (start == Some(0) && end == Some(0)) || start.is_some_and(|s| s < 0) || n == 0 {
             return (0, 0, 0, 0);
         }
-        let tp_index = if self.auc.begin == AucBegin::Tp {
-            self.find_tp()
-        } else {
-            -1
+        let tp_index = match tp.filter(|&t| t != 0) {
+            Some(t) => t,
+            None if self.auc.begin == AucBegin::Tp => self.find_tp(),
+            None => -1,
         };
         let begin_idx = match self.auc.begin {
             AucBegin::Charge if self.ti[0] > -1 => self.ti[0],

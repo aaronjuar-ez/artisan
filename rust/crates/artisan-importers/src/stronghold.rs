@@ -85,6 +85,10 @@ fn parse_sheet(sheet: &Sheet, file_name: &str, opts: &ImportOptions<'_>) -> Resu
     // extract data: a row whose Time cannot be parsed is skipped as a whole
     let mut timex: Vec<i64> = Vec::new();
     let mut cols: HashMap<&str, Vec<&Cell>> = HashMap::new();
+    // every key exists in Python even with no rows, so each gets a (possibly empty) list
+    for key in layout.keys.iter().skip(1).filter(|k| !k.is_empty()) {
+        cols.entry(*key).or_default();
+    }
     for row in &rows[1..] {
         let Ok(seconds) = time_seconds(&row[0]) else {
             continue;
