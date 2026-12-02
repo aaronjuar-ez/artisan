@@ -6,7 +6,7 @@
 //! [`LiveSession::apply`] for the control buttons. Tests drive the same methods with a simulator
 //! and a manual clock.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -28,7 +28,9 @@ use artisan_profile::{Profile, RoastEvent};
 use artisan_pyliteral::Value;
 use artisan_recorder::{Readout as RecorderReadout, Recorder, RecorderSettings, TickOutput};
 
+use artisan_pid::Gains;
 use artisan_ui_pid::{PidController, PidEvent, PidOutput, PidSettings, SvMode};
+use artisan_units::{convert_temp, TempUnit};
 
 use crate::command::{self, Op};
 use crate::control::{Effect, State};
