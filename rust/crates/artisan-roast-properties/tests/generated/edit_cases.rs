@@ -1308,7 +1308,7 @@ pub static EDIT_CASES: &[EditCase] = &[
         event: Event::WeightOut,
         inputs: Inputs { weight_in: "250.5", weight_out: "0", weight_out_ph: "75", defects: "", defects_ph: "", volume_in: "3.5", volume_out: "", density_in: "550.5", density_out: "500", moisture_greens: "", moisture_roasted: "", modified_density_in: "600" },
         weight_unit: 1, volume_unit: 5, qmc_weight_unit: 2, roasted_defects_mode: true, percent_decimals: 2, end_weight_est: false,
-        expect: Expect { error: true, end_weight_est: true, marked_weight_out: false, marked_volume_out: false, marked_density_out: false, marked_moisture_roasted: false, weight_in: "250.5", weight_out: "0", defects: "", defects_ph: "", density_in: "550.5", density_out: "500", volume_in: "3.5", volume_out: "", modified_density_in: "600", weight_percent: "", density_percent: "", volume_percent: "", moisture_percent: "", defect_percent: "", organic_loss_label: "", organic_percent_label: "" },
+        expect: Expect { error: false, end_weight_est: true, marked_weight_out: false, marked_volume_out: false, marked_density_out: false, marked_moisture_roasted: false, weight_in: "250.5", weight_out: "75", defects: "", defects_ph: "75", density_in: "7.15714e+07", density_out: "500", volume_in: "3.5", volume_out: "150000", modified_density_in: "600", weight_percent: "-70.06%", density_percent: "-100.0%", volume_percent: "4285614.29%", moisture_percent: "", defect_percent: "", organic_loss_label: "", organic_percent_label: "" },
     },
     EditCase {
         event: Event::Defects,
@@ -5484,7 +5484,7 @@ pub static EDIT_CASES: &[EditCase] = &[
         event: Event::WeightOut,
         inputs: Inputs { weight_in: "abc", weight_out: "0", weight_out_ph: "75", defects: "abc", defects_ph: "75", volume_in: "0", volume_out: "800", density_in: "0", density_out: "500", moisture_greens: "12.5", moisture_roasted: "0", modified_density_in: "" },
         weight_unit: 2, volume_unit: 1, qmc_weight_unit: 0, roasted_defects_mode: false, percent_decimals: 0, end_weight_est: false,
-        expect: Expect { error: true, end_weight_est: true, marked_weight_out: false, marked_volume_out: false, marked_density_out: false, marked_moisture_roasted: false, weight_in: "abc", weight_out: "0", defects: "abc", defects_ph: "75", density_in: "0", density_out: "500", volume_in: "0", volume_out: "800", modified_density_in: "", weight_percent: "", density_percent: "", volume_percent: "", moisture_percent: "", defect_percent: "", organic_loss_label: "", organic_percent_label: "" },
+        expect: Expect { error: false, end_weight_est: true, marked_weight_out: false, marked_volume_out: false, marked_density_out: false, marked_moisture_roasted: false, weight_in: "abc", weight_out: "75", defects: "abc", defects_ph: "75", density_in: "0", density_out: "500", volume_in: "0", volume_out: "17.974", modified_density_in: "", weight_percent: "", density_percent: "", volume_percent: "", moisture_percent: "", defect_percent: "", organic_loss_label: "", organic_percent_label: "" },
     },
     EditCase {
         event: Event::Defects,
@@ -6060,7 +6060,7 @@ pub static EDIT_CASES: &[EditCase] = &[
         event: Event::WeightOut,
         inputs: Inputs { weight_in: "2000", weight_out: "0", weight_out_ph: "180", defects: "abc", defects_ph: "75", volume_in: "x", volume_out: "800", density_in: "", density_out: "", moisture_greens: "12.5", moisture_roasted: "8", modified_density_in: "600" },
         weight_unit: 0, volume_unit: 2, qmc_weight_unit: 1, roasted_defects_mode: true, percent_decimals: 1, end_weight_est: false,
-        expect: Expect { error: true, end_weight_est: true, marked_weight_out: false, marked_volume_out: false, marked_density_out: false, marked_moisture_roasted: false, weight_in: "2000", weight_out: "0", defects: "abc", defects_ph: "75", density_in: "", density_out: "", volume_in: "x", volume_out: "800", modified_density_in: "600", weight_percent: "", density_percent: "", volume_percent: "", moisture_percent: "", defect_percent: "", organic_loss_label: "", organic_percent_label: "" },
+        expect: Expect { error: false, end_weight_est: true, marked_weight_out: false, marked_volume_out: false, marked_density_out: false, marked_moisture_roasted: false, weight_in: "2000", weight_out: "", defects: "abc", defects_ph: "75", density_in: "", density_out: "", volume_in: "x", volume_out: "800", modified_density_in: "600", weight_percent: "-91.0%", density_percent: "", volume_percent: "", moisture_percent: "-4.5%", defect_percent: "", organic_loss_label: "organic material", organic_percent_label: "-86.5%" },
     },
     EditCase {
         event: Event::Defects,
@@ -6132,7 +6132,7 @@ pub static EDIT_CASES: &[EditCase] = &[
         event: Event::WeightOut,
         inputs: Inputs { weight_in: "2000", weight_out: "0", weight_out_ph: "180", defects: "0", defects_ph: "75", volume_in: "", volume_out: "0", density_in: "0", density_out: "0", moisture_greens: "10", moisture_roasted: "", modified_density_in: "600" },
         weight_unit: 2, volume_unit: 1, qmc_weight_unit: 1, roasted_defects_mode: false, percent_decimals: 2, end_weight_est: false,
-        expect: Expect { error: true, end_weight_est: true, marked_weight_out: false, marked_volume_out: false, marked_density_out: false, marked_moisture_roasted: false, weight_in: "2000", weight_out: "0", defects: "0", defects_ph: "75", density_in: "0", density_out: "0", volume_in: "", volume_out: "0", modified_density_in: "600", weight_percent: "", density_percent: "", volume_percent: "", moisture_percent: "", defect_percent: "", organic_loss_label: "", organic_percent_label: "" },
+        expect: Expect { error: false, end_weight_est: true, marked_weight_out: false, marked_volume_out: false, marked_density_out: false, marked_moisture_roasted: false, weight_in: "2000", weight_out: "", defects: "0", defects_ph: "75", density_in: "0", density_out: "0", volume_in: "", volume_out: "0", modified_density_in: "600", weight_percent: "-91.0%", density_percent: "", volume_percent: "", moisture_percent: "", defect_percent: "", organic_loss_label: "", organic_percent_label: "" },
     },
     EditCase {
         event: Event::Defects,
@@ -6996,7 +6996,7 @@ pub static EDIT_CASES: &[EditCase] = &[
         event: Event::WeightOut,
         inputs: Inputs { weight_in: "250.5", weight_out: "0", weight_out_ph: "75", defects: "20", defects_ph: "", volume_in: "500", volume_out: "800", density_in: "", density_out: "450", moisture_greens: "12.5", moisture_roasted: "0", modified_density_in: "" },
         weight_unit: 0, volume_unit: 3, qmc_weight_unit: 2, roasted_defects_mode: true, percent_decimals: 1, end_weight_est: false,
-        expect: Expect { error: true, end_weight_est: true, marked_weight_out: false, marked_volume_out: false, marked_density_out: false, marked_moisture_roasted: false, weight_in: "250.5", weight_out: "0", defects: "20", defects_ph: "", density_in: "", density_out: "450", volume_in: "500", volume_out: "800", modified_density_in: "", weight_percent: "", density_percent: "", volume_percent: "", moisture_percent: "", defect_percent: "", organic_loss_label: "", organic_percent_label: "" },
+        expect: Expect { error: false, end_weight_est: true, marked_weight_out: false, marked_volume_out: true, marked_density_out: true, marked_moisture_roasted: false, weight_in: "250.5", weight_out: "74.994", defects: "20", defects_ph: "74.994", density_in: "1.1", density_out: "450", volume_in: "500", volume_out: "0.3522", modified_density_in: "", weight_percent: "-70.1%", density_percent: "", volume_percent: "", moisture_percent: "", defect_percent: "-26.7%", organic_loss_label: "", organic_percent_label: "" },
     },
     EditCase {
         event: Event::Defects,
@@ -7500,7 +7500,7 @@ pub static EDIT_CASES: &[EditCase] = &[
         event: Event::WeightOut,
         inputs: Inputs { weight_in: "2000", weight_out: "0", weight_out_ph: "75", defects: "50", defects_ph: "", volume_in: "1000", volume_out: "", density_in: "600", density_out: "500", moisture_greens: "10", moisture_roasted: "8", modified_density_in: "600" },
         weight_unit: 3, volume_unit: 5, qmc_weight_unit: 3, roasted_defects_mode: true, percent_decimals: 1, end_weight_est: true,
-        expect: Expect { error: true, end_weight_est: true, marked_weight_out: false, marked_volume_out: false, marked_density_out: false, marked_moisture_roasted: false, weight_in: "2000", weight_out: "0", defects: "50", defects_ph: "", density_in: "600", density_out: "500", volume_in: "1000", volume_out: "", modified_density_in: "600", weight_percent: "", density_percent: "", volume_percent: "", moisture_percent: "", defect_percent: "", organic_loss_label: "", organic_percent_label: "" },
+        expect: Expect { error: false, end_weight_est: true, marked_weight_out: false, marked_volume_out: false, marked_density_out: false, marked_moisture_roasted: false, weight_in: "2000", weight_out: "74.999", defects: "50", defects_ph: "74.999", density_in: "56699", density_out: "500", volume_in: "1000", volume_out: "4252.4", modified_density_in: "600", weight_percent: "-96.3%", density_percent: "-99.1%", volume_percent: "325.24%", moisture_percent: "-2.0%", defect_percent: "-66.7%", organic_loss_label: "organic material", organic_percent_label: "-94.3%" },
     },
     EditCase {
         event: Event::Defects,
@@ -9156,7 +9156,7 @@ pub static EDIT_CASES: &[EditCase] = &[
         event: Event::WeightOut,
         inputs: Inputs { weight_in: "abc", weight_out: "0", weight_out_ph: "75", defects: "20", defects_ph: "75", volume_in: "500", volume_out: "400", density_in: "600", density_out: "", moisture_greens: "", moisture_roasted: "8", modified_density_in: "" },
         weight_unit: 2, volume_unit: 4, qmc_weight_unit: 2, roasted_defects_mode: true, percent_decimals: 1, end_weight_est: false,
-        expect: Expect { error: true, end_weight_est: true, marked_weight_out: false, marked_volume_out: false, marked_density_out: false, marked_moisture_roasted: false, weight_in: "abc", weight_out: "0", defects: "20", defects_ph: "75", density_in: "600", density_out: "", volume_in: "500", volume_out: "400", modified_density_in: "", weight_percent: "", density_percent: "", volume_percent: "", moisture_percent: "", defect_percent: "", organic_loss_label: "", organic_percent_label: "" },
+        expect: Expect { error: false, end_weight_est: true, marked_weight_out: false, marked_volume_out: false, marked_density_out: false, marked_moisture_roasted: false, weight_in: "abc", weight_out: "", defects: "20", defects_ph: "75", density_in: "600", density_out: "", volume_in: "500", volume_out: "400", modified_density_in: "", weight_percent: "", density_percent: "", volume_percent: "", moisture_percent: "", defect_percent: "-26.7%", organic_loss_label: "", organic_percent_label: "" },
     },
     EditCase {
         event: Event::Defects,
@@ -9228,7 +9228,7 @@ pub static EDIT_CASES: &[EditCase] = &[
         event: Event::WeightOut,
         inputs: Inputs { weight_in: "0.5", weight_out: "0", weight_out_ph: "75", defects: "5", defects_ph: "75", volume_in: "x", volume_out: "400", density_in: "0", density_out: "0", moisture_greens: "12.5", moisture_roasted: "5", modified_density_in: "" },
         weight_unit: 3, volume_unit: 3, qmc_weight_unit: 0, roasted_defects_mode: false, percent_decimals: 1, end_weight_est: true,
-        expect: Expect { error: true, end_weight_est: true, marked_weight_out: false, marked_volume_out: false, marked_density_out: false, marked_moisture_roasted: false, weight_in: "0.5", weight_out: "0", defects: "5", defects_ph: "75", density_in: "0", density_out: "0", volume_in: "x", volume_out: "400", modified_density_in: "", weight_percent: "", density_percent: "", volume_percent: "", moisture_percent: "", defect_percent: "", organic_loss_label: "", organic_percent_label: "" },
+        expect: Expect { error: false, end_weight_est: true, marked_weight_out: true, marked_volume_out: false, marked_density_out: false, marked_moisture_roasted: false, weight_in: "0.5", weight_out: "", defects: "5", defects_ph: "75", density_in: "0", density_out: "0", volume_in: "x", volume_out: "400", modified_density_in: "", weight_percent: "", density_percent: "", volume_percent: "", moisture_percent: "-7.5%", defect_percent: "-93.3%", organic_loss_label: "", organic_percent_label: "" },
     },
     EditCase {
         event: Event::Defects,
@@ -9444,7 +9444,7 @@ pub static EDIT_CASES: &[EditCase] = &[
         event: Event::WeightOut,
         inputs: Inputs { weight_in: "", weight_out: "0", weight_out_ph: "180", defects: "20", defects_ph: "", volume_in: "x", volume_out: "400", density_in: "0", density_out: "0", moisture_greens: "10", moisture_roasted: "5", modified_density_in: "" },
         weight_unit: 3, volume_unit: 4, qmc_weight_unit: 3, roasted_defects_mode: true, percent_decimals: 1, end_weight_est: true,
-        expect: Expect { error: true, end_weight_est: true, marked_weight_out: false, marked_volume_out: false, marked_density_out: false, marked_moisture_roasted: false, weight_in: "", weight_out: "0", defects: "20", defects_ph: "", density_in: "0", density_out: "0", volume_in: "x", volume_out: "400", modified_density_in: "", weight_percent: "", density_percent: "", volume_percent: "", moisture_percent: "", defect_percent: "", organic_loss_label: "", organic_percent_label: "" },
+        expect: Expect { error: false, end_weight_est: true, marked_weight_out: false, marked_volume_out: false, marked_density_out: false, marked_moisture_roasted: false, weight_in: "", weight_out: "180", defects: "20", defects_ph: "180", density_in: "0", density_out: "53.9", volume_in: "x", volume_out: "400.16", modified_density_in: "", weight_percent: "", density_percent: "", volume_percent: "", moisture_percent: "-5.0%", defect_percent: "-11.1%", organic_loss_label: "", organic_percent_label: "" },
     },
     EditCase {
         event: Event::Defects,
@@ -9660,7 +9660,7 @@ pub static EDIT_CASES: &[EditCase] = &[
         event: Event::WeightOut,
         inputs: Inputs { weight_in: "9.99", weight_out: "0", weight_out_ph: "180", defects: "5", defects_ph: "", volume_in: "3.5", volume_out: "400", density_in: "550.5", density_out: "450", moisture_greens: "12.5", moisture_roasted: "5", modified_density_in: "" },
         weight_unit: 2, volume_unit: 5, qmc_weight_unit: 0, roasted_defects_mode: false, percent_decimals: 2, end_weight_est: false,
-        expect: Expect { error: true, end_weight_est: true, marked_weight_out: false, marked_volume_out: false, marked_density_out: false, marked_moisture_roasted: false, weight_in: "9.99", weight_out: "0", defects: "5", defects_ph: "", density_in: "550.5", density_out: "450", volume_in: "3.5", volume_out: "400", modified_density_in: "", weight_percent: "", density_percent: "", volume_percent: "", moisture_percent: "", defect_percent: "", organic_loss_label: "", organic_percent_label: "" },
+        expect: Expect { error: false, end_weight_est: true, marked_weight_out: true, marked_volume_out: false, marked_density_out: false, marked_moisture_roasted: false, weight_in: "9.99", weight_out: "180", defects: "5", defects_ph: "180", density_in: "1.29468e+06", density_out: "450", volume_in: "3.5", volume_out: "181437", modified_density_in: "", weight_percent: "", density_percent: "-99.97%", volume_percent: "5183814.29%", moisture_percent: "-7.5%", defect_percent: "-97.22%", organic_loss_label: "", organic_percent_label: "" },
     },
     EditCase {
         event: Event::Defects,
@@ -9876,7 +9876,7 @@ pub static EDIT_CASES: &[EditCase] = &[
         event: Event::WeightOut,
         inputs: Inputs { weight_in: "9.99", weight_out: "0", weight_out_ph: "180", defects: "", defects_ph: "", volume_in: "x", volume_out: "400", density_in: "0", density_out: "", moisture_greens: "12.5", moisture_roasted: "5", modified_density_in: "" },
         weight_unit: 2, volume_unit: 5, qmc_weight_unit: 2, roasted_defects_mode: false, percent_decimals: 1, end_weight_est: true,
-        expect: Expect { error: true, end_weight_est: true, marked_weight_out: false, marked_volume_out: false, marked_density_out: false, marked_moisture_roasted: false, weight_in: "9.99", weight_out: "0", defects: "", defects_ph: "", density_in: "0", density_out: "", volume_in: "x", volume_out: "400", modified_density_in: "", weight_percent: "", density_percent: "", volume_percent: "", moisture_percent: "", defect_percent: "", organic_loss_label: "", organic_percent_label: "" },
+        expect: Expect { error: false, end_weight_est: true, marked_weight_out: true, marked_volume_out: false, marked_density_out: false, marked_moisture_roasted: false, weight_in: "9.99", weight_out: "", defects: "", defects_ph: "", density_in: "0", density_out: "", volume_in: "x", volume_out: "400", modified_density_in: "", weight_percent: "", density_percent: "", volume_percent: "", moisture_percent: "-7.5%", defect_percent: "", organic_loss_label: "", organic_percent_label: "" },
     },
     EditCase {
         event: Event::Defects,
@@ -10308,7 +10308,7 @@ pub static EDIT_CASES: &[EditCase] = &[
         event: Event::WeightOut,
         inputs: Inputs { weight_in: "1,5", weight_out: "0", weight_out_ph: "75", defects: "50", defects_ph: "75", volume_in: "0", volume_out: "800", density_in: "", density_out: "0", moisture_greens: "12.5", moisture_roasted: "5", modified_density_in: "" },
         weight_unit: 2, volume_unit: 3, qmc_weight_unit: 3, roasted_defects_mode: true, percent_decimals: 1, end_weight_est: false,
-        expect: Expect { error: true, end_weight_est: true, marked_weight_out: false, marked_volume_out: false, marked_density_out: false, marked_moisture_roasted: false, weight_in: "1,5", weight_out: "0", defects: "50", defects_ph: "75", density_in: "", density_out: "0", volume_in: "0", volume_out: "800", modified_density_in: "", weight_percent: "", density_percent: "", volume_percent: "", moisture_percent: "", defect_percent: "", organic_loss_label: "", organic_percent_label: "" },
+        expect: Expect { error: false, end_weight_est: true, marked_weight_out: false, marked_volume_out: false, marked_density_out: false, marked_moisture_roasted: false, weight_in: "1,5", weight_out: "75", defects: "50", defects_ph: "75", density_in: "", density_out: "89.9", volume_in: "0", volume_out: "799.73", modified_density_in: "", weight_percent: "", density_percent: "", volume_percent: "", moisture_percent: "-7.5%", defect_percent: "-66.7%", organic_loss_label: "", organic_percent_label: "" },
     },
     EditCase {
         event: Event::Defects,
