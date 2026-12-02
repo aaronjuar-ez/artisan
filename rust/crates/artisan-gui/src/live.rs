@@ -1413,4 +1413,99 @@ pub(crate) mod tests {
         assert_eq!(view.specials[0].etype, NO_EVENT_TYPE);
         assert!(view.specials[0].bt.is_some());
     }
+
+    /// A background of 601 samples (one per second) with one custom event of type `etype` at
+    /// sample `at`. Its value is internal event value `value`.
+    fn background_with_event(at: usize, etype: i64, value: f64) -> Background {
+        let mut p = Profile::default();
+        let floats = |v: Vec<f64>| Value::List(v.into_iter().map(Value::Float).collect());
+        p.set("timex", floats((0..601).map(|i| i as f64).collect()));
+        p.set("temp1", floats(vec![200.0; 601]));
+        p.set("temp2", floats((0..601).map(|i| 50.0 + 0.2 * i as f64).collect()));
+        let mut bg = Background::from_profile(&p, &artisan_background::BackgroundSettings::default()).unwrap();
+        bg.events.push(artisan_background::BackgroundEvent { index: at, etype, value, text: "Dry".into() });
+        bg
+    }
+
+    #[test]
+    fn projections_run_ahead_of_the_live_curves_from_charge() {
+        let (mut s, clock) = session();
+        assert!(s.projections(100.0).bt.unwrap().tx.is_empty(), "nothing projected before CHARGE");
+        start_with_charge(&mut s, &clock);
+        for _ in 0..30 {
+            step(&mut s, &clock);
+        }
+        let last = *s.log.t.last().unwrap();
+        let charge = s.log.t[s.recorder().timeindex()[0] as usize];
+        let projected = s.projections(last + 120.0 - charge);
+        let bt = projected.bt.unwrap();
+        assert!(!bt.tx.is_empty());
+        assert_eq!(bt.tx[0], last);
+        assert!((bt.tx.last().unwrap() - (last + 120.0)).abs() < 1e-9);
+        // BT rises, so the projection rises from the last reading.
+        assert!(bt.temp.last().unwrap() > bt.temp.first().unwrap());
+    }
+
+    #[test]
+    fn playback_moves_the_slider_when_a_background_event_is_reached() {
+        let (mut s, clock) = session();
+        let slider = EventSlider { units: "%".into(), ..EventSlider::default() };
+        s.set_palette(palette_with(vec![], vec![slider]));
+        let bg = background_with_event(100, 0, artisan_units::events_external_to_internal_value(50));
+        start_with_charge(&mut s, &clock);
+        s.playback_tick(true, Some(&bg));
+        for _ in 0..200 {
+            if !s.specials.is_empty() {
+                break;
+            }
+            step(&mut s, &clock);
+            s.playback_tick(true, Some(&bg));
+        }
+        assert_eq!(s.specials.len(), 1, "the event is recorded once");
+        let ev = s.specials.get(0).unwrap().clone();
+        assert_eq!(ev.etype, 0);
+        assert!(ev.description.ends_with('%'), "{}", ev.description);
+        assert_eq!(s.slider_values_mut()[0], 50.0);
+        assert!(s.replay_message().is_none(), "the aid message clears once the event has passed");
+    }
+
+    #[test]
+    fn playback_shows_an_aid_message_before_the_event() {
+        let (mut s, clock) = session();
+        let slider = EventSlider { units: "%".into(), ..EventSlider::default() };
+        s.set_palette(palette_with(vec![], vec![slider]));
+        let bg = background_with_event(105, 0, artisan_units::events_external_to_internal_value(50));
+        start_with_charge(&mut s, &clock);
+        s.playback_tick(true, Some(&bg));
+        for _ in 0..200 {
+            if s.replay_message().is_some() {
+                break;
+            }
+            step(&mut s, &clock);
+            s.playback_tick(true, Some(&bg));
+        }
+        assert_eq!(s.replay_message(), Some("Dry in 5 s"));
+        assert!(s.specials.is_empty(), "the slider waits for the event time");
+    }
+
+    #[test]
+    fn playback_is_off_until_switched_on_and_skips_events_already_passed() {
+        let (mut s, clock) = session();
+        let slider = EventSlider { units: "%".into(), ..EventSlider::default() };
+        s.set_palette(palette_with(vec![], vec![slider]));
+        let bg = background_with_event(100, 0, artisan_units::events_external_to_internal_value(50));
+        start_with_charge(&mut s, &clock);
+        for _ in 0..110 {
+            step(&mut s, &clock);
+            s.playback_tick(false, Some(&bg));
+        }
+        assert!(s.specials.is_empty(), "playback off: nothing moves");
+        // Switched on after the event time: it is marked as replayed and does not fire late.
+        s.playback_tick(true, Some(&bg));
+        for _ in 0..20 {
+            step(&mut s, &clock);
+            s.playback_tick(true, Some(&bg));
+        }
+        assert!(s.specials.is_empty(), "an event already passed is not replayed");
+    }
 }
