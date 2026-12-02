@@ -107,7 +107,7 @@ pub fn compile(expr: &str) -> Result<Expression, CompileError> {
             _ => return Err(err(pos, "unsupported syntax")),
         }
     }
-    if expect_term && !steps.is_empty() || steps.is_empty() {
+    if expect_term {
         return Err(err(pos, "empty or incomplete expression"));
     }
     Ok(Expression { steps })
