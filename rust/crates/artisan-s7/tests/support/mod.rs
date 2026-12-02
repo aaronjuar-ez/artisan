@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -42,7 +42,6 @@ pub struct MockS7 {
     state: Arc<Mutex<State>>,
     shutdown: Arc<AtomicBool>,
     handle: Option<JoinHandle<()>>,
-    next_connection_id: Arc<AtomicU16>,
 }
 
 impl MockS7 {
@@ -53,7 +52,6 @@ impl MockS7 {
         let port = listener.local_addr().expect("addr").port();
         let state = Arc::new(Mutex::new(State { max_pdu: 480, ..State::default() }));
         let shutdown = Arc::new(AtomicBool::new(false));
-        let next_connection_id = Arc::new(AtomicU16::new(0));
         let (st, sd) = (Arc::clone(&state), Arc::clone(&shutdown));
         let handle = thread::spawn(move || {
             while !sd.load(Ordering::SeqCst) {
@@ -68,7 +66,7 @@ impl MockS7 {
                 }
             }
         });
-        MockS7 { port, state, shutdown, handle: Some(handle), next_connection_id }
+        MockS7 { port, state, shutdown, handle: Some(handle) }
     }
 
     pub fn port(&self) -> u16 {
@@ -128,10 +126,6 @@ impl MockS7 {
         self.state.lock().unwrap().connections
     }
 
-    /// Unused helper kept for connection bookkeeping in tests.
-    pub fn next_id(&self) -> u16 {
-        self.next_connection_id.fetch_add(1, Ordering::SeqCst)
-    }
 }
 
 impl Drop for MockS7 {
@@ -167,7 +161,7 @@ fn serve(mut stream: TcpStream, state: Arc<Mutex<State>>, shutdown: Arc<AtomicBo
     }
 }
 
-/// Reads one TPKT frame body. Returns None on timeout, None-equivalent empty on close.
+/// Reads one TPKT frame body; None on timeout or when the peer closed the connection.
 fn read_tpkt(stream: &mut TcpStream) -> Option<Vec<u8>> {
     let mut header = [0u8; 4];
     match stream.read_exact(&mut header) {
@@ -210,7 +204,10 @@ fn handle_s7(pdu: &[u8], state: &Arc<Mutex<State>>) -> Option<Vec<u8>> {
             p.extend_from_slice(&max.to_be_bytes());
             (p, Vec::new())
         }
-        0x04 => read_items(param, &state.lock().unwrap().clone_for_read(), state)?,
+        0x04 => {
+            let fail = state.lock().unwrap().fail_reads;
+            read_items(param, fail, state)?
+        }
         0x05 => write_items(param, data, state)?,
         _ => (vec![param[0]], vec![0x01]),
     };
@@ -224,22 +221,7 @@ fn handle_s7(pdu: &[u8], state: &Arc<Mutex<State>>) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Snapshot helper so the read path can run without holding the lock across the whole PDU.
-trait CloneForRead {
-    fn clone_for_read(&self) -> ReadSnapshot;
-}
-
-struct ReadSnapshot {
-    fail: bool,
-}
-
-impl CloneForRead for State {
-    fn clone_for_read(&self) -> ReadSnapshot {
-        ReadSnapshot { fail: self.fail_reads }
-    }
-}
-
-fn read_items(param: &[u8], snap: &ReadSnapshot, state: &Arc<Mutex<State>>) -> Option<(Vec<u8>, Vec<u8>)> {
+fn read_items(param: &[u8], fail: bool, state: &Arc<Mutex<State>>) -> Option<(Vec<u8>, Vec<u8>)> {
     let count = *param.get(1)? as usize;
     let mut resp_data = Vec::new();
     for i in 0..count {
@@ -249,7 +231,7 @@ fn read_items(param: &[u8], snap: &ReadSnapshot, state: &Arc<Mutex<State>>) -> O
             let mut st = state.lock().unwrap();
             st.reads.push(ReadRecord { area, db, start_byte: start, len });
         }
-        if snap.fail {
+        if fail {
             resp_data.extend_from_slice(&[0x05, 0x00, 0x00, 0x00]);
             continue;
         }
@@ -265,9 +247,7 @@ fn read_items(param: &[u8], snap: &ReadSnapshot, state: &Arc<Mutex<State>>) -> O
         resp_data.extend_from_slice(&((len * 8) as u16).to_be_bytes());
         resp_data.extend_from_slice(&bytes);
     }
-    let mut resp_param = vec![0x04, count as u8];
-    resp_param.shrink_to_fit();
-    Some((resp_param, resp_data))
+    Some((vec![0x04, count as u8], resp_data))
 }
 
 fn write_items(param: &[u8], data: &[u8], state: &Arc<Mutex<State>>) -> Option<(Vec<u8>, Vec<u8>)> {
