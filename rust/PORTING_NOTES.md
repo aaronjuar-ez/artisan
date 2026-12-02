@@ -23,7 +23,8 @@ copies Python behaviour that looks wrong. Each entry should be checked upstream.
 
 ## GUI (artisan-gui)
 
-- Bundles Liberation Sans and Mono (OFL-1.1, Arial-metric, derived from Arimo)
+- Bundles Liberation Sans and Mono (OFL-1.1, Arial-metric, derived from Arimo),
+  now in `artisan-ui/assets/fonts`
 - RoR now uses artisan-signal's `compute_deltas` with Artisan's default settings.
 - RoR is drawn in a band below the temperatures with its own labels. egui_plot
   has no independent second y-axis.

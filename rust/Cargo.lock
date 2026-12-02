@@ -271,6 +271,7 @@ dependencies = [
  "artisan-serial-devices",
  "artisan-settings",
  "artisan-signal",
+ "artisan-ui",
  "directories",
  "eframe",
  "egui_plot",
@@ -396,6 +397,25 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
 ]
+
+[[package]]
+name = "artisan-ui"
+version = "0.1.0"
+dependencies = [
+ "egui",
+]
+
+[[package]]
+name = "artisan-ui-comparator"
+version = "0.1.0"
+
+[[package]]
+name = "artisan-ui-designer"
+version = "0.1.0"
+
+[[package]]
+name = "artisan-ui-properties"
+version = "0.1.0"
 
 [[package]]
 name = "artisan-units"

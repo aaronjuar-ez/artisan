@@ -1,16 +1,14 @@
 //! Artisan desktop GUI. Usage: `artisan-gui [profile.alog|profile.json]`.
 
 mod app;
-mod chart;
+pub(crate) use artisan_ui::{chart, format, theme};
 mod control;
 mod device;
-mod format;
 mod live;
 mod model;
 mod prefs;
 mod ror;
 mod schedule;
-mod theme;
 
 use eframe::egui;
 use std::path::PathBuf;
