@@ -193,6 +193,11 @@ app_settings! {
     filter_drop_out_tmin: i64 = "minLimit" => 0;
     filter_drop_out_tmax: i64 = "maxLimit" => 1292;
     swap_delta_lcds: bool = "swapdeltalcds" => false;
+    /// Math formulas applied to the ET/BT readings and their rates of rise (main.py, no group).
+    et_function: String = "ETfunction" => String::new();
+    bt_function: String = "BTfunction" => String::new();
+    delta_et_function: String = "DeltaETfunction" => String::new();
+    delta_bt_function: String = "DeltaBTfunction" => String::new();
     /// Curve and canvas colours (`Colors`).
     palette: BTreeMap<String, String> = "Colors" => default_palette();
     autosave_flag: i64 = "autosaveflag" => 1;
