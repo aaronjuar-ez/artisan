@@ -584,12 +584,9 @@ impl<'a> Interp<'a> {
         let block = self.ys_block();
         if let Ok(ys) = block {
             for yv in yvals {
-                let key = format!("Y{yv}");
-                if !self.dict.contains_key(&key) {
-                    let idx: i64 = yv.parse::<i64>().map_err(|_| Fail)? - 1;
-                    if ys.len() as i64 > idx && idx > -1 {
-                        self.dict.insert(key, rd_value_v(ys[idx as usize]));
-                    }
+                let idx: i64 = yv.parse::<i64>().map_err(|_| Fail)? - 1;
+                if ys.len() as i64 > idx && idx > -1 {
+                    self.dict.entry(format!("Y{yv}")).or_insert(rd_value_v(ys[idx as usize]));
                 }
             }
             self.insert_ts(ops);

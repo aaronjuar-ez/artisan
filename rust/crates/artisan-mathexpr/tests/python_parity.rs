@@ -37,7 +37,7 @@ fn build_context(base: &Value, case: &Value) -> Context {
     let timeindex = ints8(&base["timeindex"]);
     let p1 = floats(&base["plotter_p1"]);
     let mut plotter_results = vec![p1];
-    plotter_results.extend(std::iter::repeat_n(Vec::new(), 8));
+    plotter_results.extend((0..8).map(|_| Vec::new()));
 
     let realtime = case["rt"].as_object().map(|o| RealTime {
         name: o["name"].as_str().unwrap_or_default().to_string(),
