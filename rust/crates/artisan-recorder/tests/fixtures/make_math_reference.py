@@ -2,6 +2,7 @@
 """Reference series for artisan-recorder's symbolic math, from Artisan's own Python code.
 
 Usage: python3 -I make_math_reference.py <repo root> <out.json> [scenario-name ...]
+(MATH_REF_TB=1 prints the traceback of every exception Artisan logs.)
 
 The sampling path is taken from src/artisanlib/canvas.py by ast: sample_processing() and the
 helpers it calls (input filter, decay average, RoR, eval_math_expression and its helpers).
