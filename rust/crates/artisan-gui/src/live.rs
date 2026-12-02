@@ -143,6 +143,12 @@ pub struct LiveSession {
     pid_sent_sv: Option<f64>,
     /// Whether the "not supported" message was shown for this session.
     pid_warned: bool,
+    /// Artisan command pieces still to run. Non-empty only while a `sleep` holds them back.
+    pending_commands: VecDeque<String>,
+    /// When the held-back commands may run again, on the session clock.
+    sleep_until: Option<Duration>,
+    /// `lastArtisanResult`, read by the `_` symbol of a command. Set by the PID switches.
+    last_result: Option<f64>,
 }
 
 /// Keys the recorder and the event lists own. Edits never overwrite them.
@@ -186,6 +192,9 @@ impl LiveSession {
             pid_output: Output::Unsupported,
             pid_sent_sv: None,
             pid_warned: false,
+            pending_commands: VecDeque::new(),
+            sleep_until: None,
+            last_result: None,
         }
     }
 
@@ -300,7 +309,13 @@ impl LiveSession {
 
     /// Seconds until the next reading is due, for `request_repaint_after`.
     pub fn wait(&self) -> Duration {
-        self.scheduler.wait(self.clock.now())
+        let now = self.clock.now();
+        let scheduled = self.scheduler.wait(now);
+        // A `sleep` in an Artisan command wakes the frame loop when it ends.
+        match self.sleep_until {
+            Some(until) => scheduled.min(until.saturating_sub(now)),
+            None => scheduled,
+        }
     }
 
     /// Replaces the palette. Sliders return to their minimum.
@@ -376,6 +391,10 @@ impl LiveSession {
     /// As [`LiveSession::poll`]. `background` is the loaded background profile, which the PID
     /// follows in background mode.
     pub fn poll_with(&mut self, background: Option<&Background>) -> Result<bool, String> {
+        if self.sleep_until.is_some_and(|until| self.clock.now() >= until) {
+            self.sleep_until = None;
+            self.resume_commands();
+        }
         if !self.recorder.is_monitoring() {
             return Ok(false);
         }
@@ -739,12 +758,36 @@ impl LiveSession {
 
     /// Runs a `;`-separated Artisan command. Each failure is reported in a message, and the
     /// commands after it still run.
+    /// A `sleep` does not block the GUI: the commands after it wait in `pending_commands` until
+    /// the clock passes the end of the sleep, and [`LiveSession::poll_with`] runs them then.
     pub fn run_artisan_command(&mut self, text: &str) {
-        for op in command::parse(text) {
-            if let Err(e) = self.run_op(op) {
-                self.note(e);
-            }
+        self.pending_commands.extend(command::pieces(text).into_iter().map(str::to_owned));
+        self.resume_commands();
+    }
+
+    /// Runs the pending pieces in order until one of them starts a sleep.
+    fn resume_commands(&mut self) {
+        while self.sleep_until.is_none() {
+            let Some(piece) = self.pending_commands.pop_front() else { break };
+            self.run_piece(&piece);
         }
+    }
+
+    /// Reads one piece with the `_` symbol replaced by the last result (`0` before any), and
+    /// carries it out. A failure is reported and the pieces after it still run.
+    fn run_piece(&mut self, piece: &str) {
+        let last = self.last_result.map_or_else(|| "0".to_owned(), |v| v.to_string());
+        let op = command::parse_one(&piece.replace('_', &last));
+        if let Err(e) = self.run_op(op) {
+            self.note(e);
+        }
+    }
+
+    /// Sets the software PID's settings, keeping the rest.
+    fn change_pid_settings(&mut self, change: impl FnOnce(&mut PidSettings)) {
+        let mut settings = self.pid.settings().clone();
+        change(&mut settings);
+        self.pid.set_settings(settings);
     }
 
     /// Carries out one parsed Artisan command. Returns the reason when it does not run.
