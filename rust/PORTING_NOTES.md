@@ -864,3 +864,19 @@ Deviations of the Rust port:
 - Not offered: RoastLog, RoastPATH and IKAWA URL (they download pages; the app makes no such
   requests), and Stronghold XLSX and ROEST, which have no Rust importer yet.
 - Default event type names are the English ones; Python passes the translated names.
+
+## Curve similarity (artisan-profile `similarity`)
+
+- `curve_similarity` ports `ApplicationWindow.curveSimilarity` (main.py:7146): the ET and BT
+  RMSE between the roast and its background from the phases DRY point to DROP, the background
+  shifted so both DROPs line up and interpolated like `numpy.interp` (with `-1` outside its
+  range). `-1`, NaN and infinite values are ignored pairwise.
+- The DRY start mirrors Python's reversed-array search: the lowest BT going back from the
+  sample before DROP (the latest on ties), then the first `argmin` of
+  `sign(bt - phases[1])` between them, plus one sample. A NaN sign wins `argmin`, as in numpy.
+- Checked against the real function on 18 cases built from profile1 (time shift, offsets,
+  waves, dropouts on either side, a cut background, other DROP indices, unset and
+  out-of-range DROPs): `tests/similarity_reference.rs`, fixture from
+  `tests/gen_similarity_reference.py`.
+- Difference: with no pair left, Python's masked arithmetic returns numpy's `masked` constant,
+  not `None`; Rust returns `None`.

@@ -8,6 +8,7 @@ mod analysis;
 mod artisan_csv;
 mod computed;
 mod phases;
+pub mod similarity;
 pub mod stats;
 mod util;
 
