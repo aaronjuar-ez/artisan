@@ -3,7 +3,9 @@
 
 use crate::format::temp_unit;
 use crate::ror::ror_per_min;
+use artisan_events::{EventProfile, SpecialEvent};
 use artisan_profile::{Profile, RoastEvent};
+use artisan_pyliteral::Value;
 
 /// A roast event placed on the time axis.
 #[derive(Debug, Clone, PartialEq)]
@@ -14,6 +16,21 @@ pub struct EventMark {
     pub t: f64,
     /// Bean temperature at the event, if available.
     pub bt: Option<f64>,
+}
+
+/// A special event (a button press, slider move or alarm record) placed on the time axis.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpecialMark {
+    /// Event type: `0..=3` for the custom types and slider events, `4` for untyped `--`.
+    pub etype: i64,
+    /// Seconds relative to CHARGE.
+    pub t: f64,
+    /// Bean temperature at the event, if finite.
+    pub bt: Option<f64>,
+    /// Internal event value.
+    pub value: f64,
+    /// Free text shown on hover.
+    pub description: String,
 }
 
 /// Values at one point in time. `None` means no finite value is available.
@@ -39,6 +56,8 @@ pub struct RoastView {
     /// BT rate of rise in degrees per minute (NaN where undefined).
     pub ror: Vec<f64>,
     pub events: Vec<EventMark>,
+    /// Special events, in recording order. Events outside the samples are dropped.
+    pub specials: Vec<SpecialMark>,
 }
 
 fn finite(v: f64) -> Option<f64> {
@@ -84,6 +103,9 @@ impl RoastView {
             "" => fallback_title.to_owned(),
             s => s.to_owned(),
         };
+        let specials = EventProfile::from_profile(&Value::from_str_map(profile.data.clone()))
+            .map(|p| p.events.into_vec())
+            .unwrap_or_default();
 
         RoastView {
             title,
@@ -93,7 +115,9 @@ impl RoastView {
             bt,
             ror,
             events,
+            specials: Vec::new(),
         }
+        .with_special_events(&specials)
     }
 
     /// Builds the view of a live recording. `ror` is the recorder's own ΔBT (NaN where undefined),
@@ -142,7 +166,42 @@ impl RoastView {
             bt: bt[..n].to_vec(),
             ror: ror[..n].to_vec(),
             events,
+            specials: Vec::new(),
         }
+    }
+
+    /// Places special events on the samples. An event whose index is outside the samples is
+    /// dropped. Its BT is the sample's BT when that is finite.
+    pub fn with_special_events(mut self, events: &[SpecialEvent]) -> Self {
+        let t = &self.t;
+        let bt = &self.bt;
+        self.specials = events
+            .iter()
+            .filter_map(|e| {
+                let i = usize::try_from(e.index_into_timex).ok()?;
+                Some(SpecialMark {
+                    etype: e.etype,
+                    t: *t.get(i)?,
+                    bt: bt.get(i).copied().and_then(finite),
+                    value: e.value,
+                    description: e.description.clone(),
+                })
+            })
+            .collect();
+        self
+    }
+
+    /// The `(t, value)` samples of slider `index` (event type `index`), in time order. These
+    /// are the points of that slider's step line.
+    pub fn slider_samples(&self, index: usize) -> Vec<(f64, f64)> {
+        let mut samples: Vec<(f64, f64)> = self
+            .specials
+            .iter()
+            .filter(|s| usize::try_from(s.etype) == Ok(index))
+            .map(|s| (s.t, s.value))
+            .collect();
+        samples.sort_by(|a, b| a.0.total_cmp(&b.0));
+        samples
     }
 
     /// Index of the sample whose time is closest to `t`.
@@ -322,5 +381,98 @@ mod live_tests {
         assert!(v.events.is_empty());
         assert!(v.ror.iter().all(|r| r.is_nan()));
         assert_eq!(v.unit, "\u{00b0}F");
+    }
+}
+
+#[cfg(test)]
+mod special_tests {
+    use super::*;
+    use artisan_events::SpecialEvent;
+
+    fn live_view() -> RoastView {
+        RoastView::from_live(
+            "Live".into(),
+            'C',
+            &[0.0, 10.0, 20.0, 30.0],
+            &[200.0, 201.0, 202.0, 203.0],
+            &[100.0, f64::NAN, 120.0, 130.0],
+            vec![],
+            [1, 0, 0, 0, 0, 0, 0, 0],
+        )
+    }
+
+    #[test]
+    fn events_are_placed_on_their_sample_with_bt() {
+        let events = [SpecialEvent::new(2, 0, 42.0, "Air")];
+        let v = live_view().with_special_events(&events);
+        assert_eq!(v.specials.len(), 1);
+        let m = &v.specials[0];
+        assert_eq!((m.etype, m.t, m.bt, m.value), (0, 10.0, Some(120.0), 42.0));
+        assert_eq!(m.description, "Air");
+    }
+
+    #[test]
+    fn event_with_no_finite_bt_has_no_bt() {
+        let v = live_view().with_special_events(&[SpecialEvent::new(1, 4, 0.0, "Tick")]);
+        assert_eq!(v.specials[0].bt, None);
+        assert_eq!(v.specials[0].etype, 4);
+    }
+
+    #[test]
+    fn events_outside_the_samples_and_negative_indexes_are_dropped() {
+        let events = [
+            SpecialEvent::new(-1, 0, 1.0, "neg"),
+            SpecialEvent::new(4, 0, 1.0, "past end"),
+            SpecialEvent::new(3, 1, 2.0, "last"),
+        ];
+        let v = live_view().with_special_events(&events);
+        let names: Vec<&str> = v.specials.iter().map(|s| s.description.as_str()).collect();
+        assert_eq!(names, vec!["last"]);
+    }
+
+    #[test]
+    fn slider_samples_group_one_type_in_time_order() {
+        let events = [
+            SpecialEvent::new(3, 1, 30.0, "b"),
+            SpecialEvent::new(1, 0, 10.0, "a"),
+            SpecialEvent::new(0, 1, 20.0, "c"),
+            SpecialEvent::new(2, 4, 99.0, "untyped"),
+        ];
+        let v = live_view().with_special_events(&events);
+        assert_eq!(v.slider_samples(1), vec![(0.0, 20.0), (30.0, 30.0)]);
+        assert_eq!(v.slider_samples(0), vec![(10.0, 10.0)]);
+        assert!(v.slider_samples(2).is_empty());
+    }
+
+    #[test]
+    fn loaded_profile_carries_its_special_events() {
+        let p = Profile::from_json_str(
+            r#"{
+                "timex": [0, 10, 20, 30],
+                "temp1": [200, 210, 220, 230],
+                "temp2": [100, 110, 120, 130],
+                "timeindex": [0, 0, 0, 0, 0, 0, 0, 0],
+                "specialevents": [1, 2],
+                "specialeventstype": [0, 4],
+                "specialeventsvalue": [42.0, 0.0],
+                "specialeventsStrings": ["Air", "Tick"]
+            }"#,
+        )
+        .unwrap();
+        let v = RoastView::from_profile(&p, "x");
+        let names: Vec<(&str, f64, Option<f64>)> = v
+            .specials
+            .iter()
+            .map(|s| (s.description.as_str(), s.t, s.bt))
+            .collect();
+        assert_eq!(names, vec![("Air", 10.0, Some(110.0)), ("Tick", 20.0, Some(120.0))]);
+        assert_eq!(v.specials[0].etype, 0);
+        assert_eq!(v.specials[0].value, 42.0);
+    }
+
+    #[test]
+    fn profile_without_special_events_has_none() {
+        let p = Profile::from_json_str(r#"{"timex":[0,1],"temp1":[1,2],"temp2":[1,2]}"#).unwrap();
+        assert!(RoastView::from_profile(&p, "x").specials.is_empty());
     }
 }

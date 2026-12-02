@@ -30,6 +30,8 @@ pub struct Prefs {
     pub serial_port: String,
     pub palette_path: String,
     pub alarms_path: String,
+    /// Whether event buttons, sliders and alarms may start external programs.
+    pub allow_programs: bool,
 }
 
 impl Default for Prefs {
@@ -44,6 +46,7 @@ impl Default for Prefs {
             serial_port: String::new(),
             palette_path: String::new(),
             alarms_path: String::new(),
+            allow_programs: false,
         }
     }
 }
@@ -68,6 +71,7 @@ impl Prefs {
             serial_port: app.comport,
             palette_path: s.get_str("Gui/palette", &d.palette_path),
             alarms_path: s.get_str("Gui/alarms", &d.alarms_path),
+            allow_programs: s.get_bool("Gui/allow_programs", d.allow_programs),
         }
     }
 
@@ -90,6 +94,7 @@ impl Prefs {
         out.set_f64("Gui/sim_speed", self.sim_speed);
         out.set_str("Gui/palette", &self.palette_path);
         out.set_str("Gui/alarms", &self.alarms_path);
+        out.set_bool("Gui/allow_programs", self.allow_programs);
         out
     }
 
@@ -160,6 +165,7 @@ mod tests {
             serial_port: "/dev/ttyUSB0".into(),
             palette_path: "/palettes/main.apal".into(),
             alarms_path: "/alarms/first.alrm".into(),
+            allow_programs: true,
         };
         prefs.save(&path).unwrap();
         assert_eq!(Prefs::load(&path), prefs);
@@ -176,6 +182,12 @@ mod tests {
         let back = Settings::load(&path).unwrap();
         assert_eq!(back.get_str("Other/keep", ""), "yes");
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn external_programs_are_off_by_default() {
+        assert!(!Prefs::default().allow_programs);
+        assert!(!Prefs::from_settings(&Settings::new()).allow_programs);
     }
 
     #[test]

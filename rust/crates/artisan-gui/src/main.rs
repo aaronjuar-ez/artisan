@@ -1,10 +1,12 @@
 //! Artisan desktop GUI. Usage: `artisan-gui [profile.alog|profile.json]`.
 
 mod app;
+mod command;
 pub(crate) use artisan_ui::{chart, format, theme};
 mod control;
 mod device;
 mod live;
+mod marks;
 mod model;
 mod prefs;
 mod ror;

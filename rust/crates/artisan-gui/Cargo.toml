@@ -14,6 +14,7 @@ artisan-serial-devices = { path = "../artisan-serial-devices" }
 artisan-events = { path = "../artisan-events" }
 artisan-alarms = { path = "../artisan-alarms" }
 artisan-settings = { path = "../artisan-settings" }
+artisan-pyliteral = { path = "../artisan-pyliteral" }
 directories = "5"
 eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "wayland", "x11", "clipboard", "links"] }
 egui_plot = "0.38.0"
