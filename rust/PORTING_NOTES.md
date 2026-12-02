@@ -312,3 +312,45 @@ thread.
 - Serial transport is fixed at 8N1. Fuji and Delta (which need a station
   number) can't be chosen yet.
 - Special events are saved but not drawn on the chart yet.
+- Chart fixes, found by running the app under Xvfb: lines no longer bridge
+  gaps (RoR after CHARGE drew a wedge), close event labels are stacked, and
+  the time axis has whole-minute ticks. Screenshot: `docs/gui.png`.
+
+## Background profile (artisan-background)
+
+Load, smoothing and RoR, lookups, alignment, moves, ET/BT projections, event
+playback and background-follow setpoints. Checked against the real canvas.py
+and pid_control.py methods (extracted by AST, Qt stubbed) on hundreds of
+seeded cases (`tests/fixtures/background_parity.json`).
+
+- Python quirks kept: the quadratic ET projection uses the ET span in the
+  numerator but BT spans in its checks; the last interpolation segment
+  returns the right-hand sample; `max(-L, min(L, NaN))` gives L.
+- The etype check `str(a == str(b))` in Python is always truthy. It is ported
+  as always true.
+- Not ported: delta projections, between-batch protocol (bbp), background
+  unit conversion, and manual PID/ramp-soak SV (follow mode only).
+
+## Designer (artisan-designer)
+
+The Python designer uses `UnivariateSpline` with the default smoothing
+(s = len(x)), not an interpolant. FITPACK's `curfit` (iopt=0, s>0) is ported
+from the scipy 1.18.1 sources and matches scipy to 1e-9 (157 univariate, 58
+designer-shaped and 90 splrep cases, plus an end-to-end run on profile1).
+
+- **SV command template (Python bug, mirrored).** The string lacks its `f`
+  prefix, so its braces come out literally.
+- Sampling step is 2 s, as canvas.py's `time_step_size`.
+- Not ported: the designer UI, mouse hit-testing, special-event time carry-over.
+
+## Roast properties (artisan-roast-properties)
+
+Roast Properties calculations and edit handlers, batch counter, cupping
+scores and presets, flavour wheel `.wg` files. Replayed against the real
+Python handlers on 1,800 edit cases, 120 commit cases, about 900 batch steps
+and 300 cupping cases. All 8 bundled wheels round-trip byte-exactly.
+
+- **total_yield / total_loss unit mix (Python quirk, mirrored).** Raw
+  defects weight is subtracted from gram-converted weights.
+- Not ported: energy and setup tabs, the plus stock/blend selectors, scale
+  and tare.

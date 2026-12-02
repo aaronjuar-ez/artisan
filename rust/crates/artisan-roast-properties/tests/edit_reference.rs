@@ -4,7 +4,7 @@
 use artisan_roast_properties::{EditEvent, RoastEdits};
 
 #[derive(Debug, Clone, Copy)]
-enum Event {
+pub enum Event {
     WeightIn,
     WeightOut,
     Defects,
@@ -20,7 +20,7 @@ enum Event {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct Inputs {
+pub struct Inputs {
     weight_in: &'static str,
     weight_out: &'static str,
     weight_out_ph: &'static str,
@@ -36,7 +36,7 @@ struct Inputs {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct Expect {
+pub struct Expect {
     error: bool,
     end_weight_est: bool,
     marked_weight_out: bool,
@@ -62,7 +62,7 @@ struct Expect {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct EditCase {
+pub struct EditCase {
     event: Event,
     inputs: Inputs,
     weight_unit: usize,

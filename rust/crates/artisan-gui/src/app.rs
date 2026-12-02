@@ -460,10 +460,16 @@ impl ArtisanApp {
         let xmin = view.t.first().copied().unwrap_or(0.0);
         let xmax = view.t.last().copied().unwrap_or(1.0).max(xmin + 1.0);
 
-        let et = chart::series_points(&view.t, &view.et, |y| y);
-        let bt = chart::series_points(&view.t, &view.bt, |y| y);
-        let ror = chart::series_points(&view.t, &view.ror, |r| layout.ror_to_y(r));
+        let et = chart::series_segments(&view.t, &view.et, |y| y);
+        let bt = chart::series_segments(&view.t, &view.bt, |y| y);
+        let ror = chart::series_segments(&view.t, &view.ror, |r| layout.ror_to_y(r));
         let marks = layout.y_marks();
+        let x_marks = chart::time_marks(xmin, xmax, 12);
+        // Stack event labels that would overlap: one label is ~70 px wide, so
+        // keep labels at least ~8% of the visible time span apart per row.
+        let event_times: Vec<f64> = view.events.iter().map(|e| e.t).collect();
+        let label_rows = chart::label_rows(&event_times, (xmax - xmin) * 0.08);
+        let label_step = (ymax - ymin) * 0.035;
 
         let plot = egui_plot::Plot::new(("roast", self.generation))
             .show_background(false)
@@ -504,6 +510,12 @@ impl ArtisanApp {
                         }
                     }),
             ])
+            .x_grid_spacer(move |_| {
+                x_marks
+                    .iter()
+                    .map(|&(value, step_size)| egui_plot::GridMark { value, step_size })
+                    .collect()
+            })
             .y_grid_spacer(move |_| {
                 marks
                     .iter()
@@ -515,12 +527,12 @@ impl ArtisanApp {
             if follow {
                 plot_ui.set_plot_bounds(PlotBounds::from_min_max([xmin, ymin], [xmax, ymax]));
             }
-            for ev in &view.events {
+            for (ev, row) in view.events.iter().zip(&label_rows) {
                 plot_ui.vline(VLine::new(ev.label, ev.t).color(p.secondary).width(1.0));
                 plot_ui.text(
                     Text::new(
                         ev.label,
-                        PlotPoint::new(ev.t, layout.temp_hi),
+                        PlotPoint::new(ev.t, layout.temp_hi - *row as f64 * label_step),
                         RichText::new(ev.label)
                             .size(EVENT_LABEL_SIZE)
                             .color(p.secondary),
@@ -528,17 +540,19 @@ impl ArtisanApp {
                     .anchor(Align2::LEFT_TOP),
                 );
             }
-            for (name, pts, color) in [
+            for (name, segments, color) in [
                 ("ET", &et, p.et),
                 ("BT", &bt, p.bt),
                 ("\u{0394}BT", &ror, p.bt_ror),
             ] {
-                let Some(&[x, y]) = pts.last() else { continue };
-                plot_ui.line(
-                    Line::new(name, PlotPoints::new(pts.clone()))
-                        .color(color)
-                        .width(1.5),
-                );
+                let Some(&[x, y]) = segments.last().and_then(|s| s.last()) else { continue };
+                for seg in segments {
+                    plot_ui.line(
+                        Line::new(name, PlotPoints::new(seg.clone()))
+                            .color(color)
+                            .width(1.5),
+                    );
+                }
                 plot_ui.text(
                     Text::new(name, PlotPoint::new(x, y), RichText::new(name).color(color))
                         .anchor(Align2::RIGHT_BOTTOM),

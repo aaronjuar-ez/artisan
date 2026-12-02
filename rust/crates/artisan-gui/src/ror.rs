@@ -120,3 +120,4 @@ mod profile_tests {
         assert!(mid > at_fc, "RoR should decline towards FCs: mid {mid}, fc {at_fc}");
     }
 }
+

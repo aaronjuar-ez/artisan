@@ -5,12 +5,20 @@
 //! `wheels.py` (and the matching `canvas.py`/`main.py` functions named in each module).
 //! Nothing here depends on a GUI toolkit.
 
+pub mod batches;
 pub mod calc;
+pub mod cupping;
+pub mod cupping_presets;
 pub mod edit;
 pub mod py;
+pub mod roast_properties;
+pub mod wheels;
 
 pub use calc::{
     calc_unit_volume, calc_volume, computed_weight_volume, volume_increase, weight_loss,
     CalcError, ComputedWeightVolume, WeightVolumeState,
 };
 pub use edit::{EditError, EditEvent, Labels, Marks, RoastEdits};
+pub use roast_properties::{clamp_beansize, CommitContext, Density, RoastProperties, COLOR_SYSTEMS};
+pub use batches::{BatchSettings, BatchState};
+pub use wheels::{Wheel, WheelError, WHEEL_KEYS as WHEEL_KEYS_PUB};

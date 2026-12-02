@@ -90,9 +90,13 @@ pub fn basis_values(t: &[f64], k: usize, x: f64, l: usize) -> Vec<f64> {
         for i in 1..=j {
             let li = l + i;
             let lj = li - j;
-            let f = hh[i - 1] / (t[li] - t[lj]);
-            h[i - 1] += f * (t[li] - x);
-            h[i] = f * (x - t[lj]);
+            if t[li] != t[lj] {
+                let f = hh[i - 1] / (t[li] - t[lj]);
+                h[i - 1] += f * (t[li] - x);
+                h[i] = f * (x - t[lj]);
+            } else {
+                h[i] = 0.0;
+            }
         }
     }
     h
@@ -125,8 +129,8 @@ mod tests {
     fn cubic_derivative_matches_finite_difference() {
         // cubic with four interior-free knots: a cubic polynomial x^3
         let t = vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
-        // Bernstein-like coefficients of x^3 on [0,1] for this knot vector: 0, 0, 1/3, 1
-        let c = vec![0.0, 0.0, 1.0 / 3.0, 1.0];
+        // x^3 is the Bernstein polynomial with coefficients 0, 0, 0, 1 on this knot vector
+        let c = vec![0.0, 0.0, 0.0, 1.0];
         let s = Spline { t, c, k: 3 };
         let x = 0.4;
         assert!((s.eval(x) - x * x * x).abs() < 1e-12);
