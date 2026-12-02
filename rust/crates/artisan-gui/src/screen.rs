@@ -15,6 +15,8 @@ pub enum Screen {
     Designer,
     /// Software PID settings and on/off.
     Pid,
+    /// Profile transposer: maps the loaded profile's events onto target times and temperatures.
+    Transpose,
 }
 
 impl Screen {
@@ -26,6 +28,7 @@ impl Screen {
             Screen::Compare => "Compare",
             Screen::Designer => "Designer",
             Screen::Pid => "PID",
+            Screen::Transpose => "Transposer",
         }
     }
 
@@ -42,6 +45,7 @@ impl Screen {
             "compare" => Some(Screen::Compare),
             "designer" => Some(Screen::Designer),
             "pid" => Some(Screen::Pid),
+            "transposer" => Some(Screen::Transpose),
             _ => None,
         }
     }
@@ -59,7 +63,7 @@ mod tests {
 
     #[test]
     fn tools_replace_the_chart() {
-        for screen in [Screen::Properties, Screen::Compare, Screen::Designer, Screen::Pid] {
+        for screen in [Screen::Properties, Screen::Compare, Screen::Designer, Screen::Pid, Screen::Transpose] {
             assert!(screen.is_tool(), "{screen:?}");
         }
     }
@@ -71,6 +75,7 @@ mod tests {
         assert_eq!(Screen::parse("PROPERTIES"), Some(Screen::Properties));
         assert_eq!(Screen::parse("roast"), Some(Screen::Roast));
         assert_eq!(Screen::parse("pid"), Some(Screen::Pid));
+        assert_eq!(Screen::parse("Transposer"), Some(Screen::Transpose));
         assert_eq!(Screen::parse("settings"), None);
         assert_eq!(Screen::parse(""), None);
     }

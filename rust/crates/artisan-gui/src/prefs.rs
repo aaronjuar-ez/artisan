@@ -36,6 +36,10 @@ pub struct Prefs {
     pub alarms_path: String,
     /// Whether event buttons, sliders and alarms may start external programs.
     pub allow_programs: bool,
+    /// Autosave each roast with CHARGE and DROP set, on OFF.
+    pub autosave: bool,
+    /// Folder for autosaved `.alog` files. Empty when none is set.
+    pub autosave_path: String,
     /// The background profile last loaded by the user. Empty when none.
     pub background_path: String,
     /// The software PID's settings, kept as one JSON value under `Gui/pid`.
@@ -56,6 +60,8 @@ impl Default for Prefs {
             palette_path: String::new(),
             alarms_path: String::new(),
             allow_programs: false,
+            autosave: false,
+            autosave_path: String::new(),
             background_path: String::new(),
             pid: PidSettings::for_mode('C'),
         }
@@ -84,6 +90,8 @@ impl Prefs {
             palette_path: s.get_str("Gui/palette", &d.palette_path),
             alarms_path: s.get_str("Gui/alarms", &d.alarms_path),
             allow_programs: s.get_bool("Gui/allow_programs", d.allow_programs),
+            autosave: s.get_bool("Gui/autosave", d.autosave),
+            autosave_path: s.get_str("Gui/autosave_path", &d.autosave_path),
             background_path: s.get_str("Gui/background", &d.background_path),
             pid: pid::settings_from_json(&s.get_str("Gui/pid", ""), &PidSettings::for_mode('C')),
         }
@@ -110,6 +118,8 @@ impl Prefs {
         out.set_str("Gui/palette", &self.palette_path);
         out.set_str("Gui/alarms", &self.alarms_path);
         out.set_bool("Gui/allow_programs", self.allow_programs);
+        out.set_bool("Gui/autosave", self.autosave);
+        out.set_str("Gui/autosave_path", &self.autosave_path);
         out.set_str("Gui/background", &self.background_path);
         out.set_str("Gui/pid", &pid::settings_to_json(&self.pid));
         out
@@ -186,6 +196,8 @@ mod tests {
             palette_path: "/palettes/main.apal".into(),
             alarms_path: "/alarms/first.alrm".into(),
             allow_programs: true,
+            autosave: true,
+            autosave_path: "/roasts/autosave".into(),
             background_path: "/roasts/background.alog".into(),
             pid: pid_settings(),
         };

@@ -1,6 +1,7 @@
 //! Artisan desktop GUI. Usage: `artisan-gui [profile.alog|profile.json]`.
 
 mod app;
+mod autosave;
 mod background;
 mod command;
 pub(crate) use artisan_ui::{chart, format, theme};

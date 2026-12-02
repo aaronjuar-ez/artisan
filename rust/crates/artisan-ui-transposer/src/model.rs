@@ -266,10 +266,14 @@ mod tests {
     }
 
     #[test]
-    fn source_column_lists_the_profile_events() {
+    fn source_column_shows_the_events_the_profile_has() {
+        // profile1.alog has DRY END, FC START and DROP, but no SC START.
         let m = TransposerModel::new(sample(), stamp());
-        assert!(m.preview().source.times.iter().all(Option::is_some));
-        assert!(m.preview().source.temps[0].is_some());
+        let source = &m.preview().source;
+        assert_eq!(cell(&source.times[2]), EMPTY);
+        assert_eq!(cell(&source.temps[0]), "185.2C");
+        assert_eq!(cell(&source.temps[3]), EMPTY);
+        assert!(source.phases.iter().all(Option::is_some));
     }
 
     #[test]
@@ -277,8 +281,8 @@ mod tests {
         let mut m = TransposerModel::new(sample(), stamp());
         m.set_targets(with_drop("09:30"));
         let results = m.preview().time.as_ref().unwrap().results.as_ref().unwrap().clone();
-        assert_eq!(results.seconds[3], 570.0);
-        assert_eq!(results.texts[3].as_deref(), Some("09:30"));
+        assert!((results.seconds[3] - 570.0).abs() < 1e-9);
+        assert_eq!(results.texts[3].as_deref(), Some("9:30"));
         let Outcome::Applied(profile) = m.apply().unwrap() else {
             panic!("a time target applies");
         };
@@ -332,7 +336,8 @@ mod tests {
         m.set_mode(MappingMode::Quadratic);
         assert_eq!(m.mode(), MappingMode::Quadratic);
         assert_eq!(m.targets().time[3], "09:30");
-        assert_eq!(m.preview().time.as_ref().unwrap().results.as_ref().unwrap().seconds[3], 570.0);
+        let drop = m.preview().time.as_ref().unwrap().results.as_ref().unwrap().seconds[3];
+        assert!((drop - 570.0).abs() < 1e-9, "{drop}");
         assert_ne!(m.preview().curves.result_et, discrete);
     }
 

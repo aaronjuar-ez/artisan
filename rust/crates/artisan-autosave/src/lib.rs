@@ -239,7 +239,7 @@ pub fn parse_prefix(fn_in: &str, state: &RoastState, preview: PreviewMode) -> St
     } else {
         state.roast_batch_nr
     };
-    let Some(fields) = fields(state, bnr, preview) else {
+    let Some(fields) = fields(state, bnr) else {
         return text;
     };
     let show_on = match preview {
@@ -278,13 +278,13 @@ pub fn parse_prefix(fn_in: &str, state: &RoastState, preview: PreviewMode) -> St
 /// The field table of `parseAutosaveprefix`. Order matters: the first name that matches
 /// wins, and the replacements are made one name at a time. `None` when Python raises here
 /// (a zero `green_density`), which makes `parseAutosaveprefix` return the unprocessed text.
-fn fields(state: &RoastState, bnr: i64, _preview: PreviewMode) -> Option<Vec<(&'static str, String)>> {
+fn fields(state: &RoastState, bnr: i64) -> Option<Vec<(&'static str, String)>> {
     let cp = |k: &str| state.computed.get(k).copied();
     let has = |k: &str| state.computed.contains_key(k);
     let drop = py::drop_trailing_zero;
     let repr = py::repr;
     let rd = &state.roast_date;
-    let zero_or = |k: &str| cp(k).map_or("0".to_string(), |v| repr(v));
+    let zero_or = |k: &str| cp(k).map_or("0".to_string(), repr);
     let setdecimal = |raw: f64| {
         drop(&if state.lcd_decimal_places { py::fixed(raw, 1) } else { py::fixed(raw, 0) })
     };

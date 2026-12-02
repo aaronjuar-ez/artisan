@@ -238,3 +238,54 @@ pub fn replace_field(text: &str, name: &str, replace: impl Fn(&str) -> Result<St
     }
     Ok(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repr_matches_python_float_repr() {
+        assert_eq!(repr(1e16), "1e+16");
+        assert_eq!(repr(1.5e15), "1500000000000000.0");
+        assert_eq!(repr(0.0001), "0.0001");
+        assert_eq!(repr(1e-5), "1e-05");
+        assert_eq!(repr(100.0), "100.0");
+        assert_eq!(repr(-0.0), "-0.0");
+        assert_eq!(repr(0.1 + 0.2), "0.30000000000000004");
+        assert_eq!(repr(1718.9999999999998), "1718.9999999999998");
+    }
+
+    #[test]
+    fn drop_and_float2str_strip_zeros_like_python() {
+        assert_eq!(drop_trailing_zero("100.0"), "100");
+        assert_eq!(drop_trailing_zero("0"), "0");
+        assert_eq!(drop_trailing_zero("-0.0"), "-0");
+        assert_eq!(float2str(0.0), "0");
+        assert_eq!(float2str(10.0), "10");
+    }
+
+    #[test]
+    fn divmod_follows_cpython_for_negatives() {
+        assert_eq!(divmod(-5.0, 60.0), (-1.0, 55.0));
+        assert_eq!(divmod(518.0, 60.0), (8.0, 38.0));
+    }
+
+    #[test]
+    fn templates_follow_re_rules() {
+        assert_eq!(expand_template("a\\\\b", ""), Ok("a\\b".to_string()));
+        assert_eq!(expand_template("\\012", ""), Ok("\n".to_string()));
+        assert_eq!(expand_template("\\g<0>!", "M"), Ok("M!".to_string()));
+        assert_eq!(expand_template("x\\.y", ""), Ok("x\\.y".to_string()));
+        assert!(expand_template("a\\d", "").is_err());
+        assert!(expand_template("a\\1", "").is_err());
+        assert!(expand_template("trailing\\", "").is_err());
+    }
+
+    #[test]
+    fn quoted_sections_need_one_or_more_characters() {
+        assert_eq!(strip_quoted("'a'b", '\'', true), "ab");
+        assert_eq!(strip_quoted("'a'b", '\'', false), "b");
+        assert_eq!(strip_quoted("''x'", '\'', true), "'x");
+        assert_eq!(strip_quoted("'open", '\'', true), "'open");
+    }
+}

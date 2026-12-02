@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
+use crate::autosave;
 use crate::background::{BackgroundValues, ShownBackground, ALIGN_EVENTS, NUDGES};
 use crate::chart::{self, ChartLayout};
 use crate::control::{self, Control, Effect, State, EVENT_BUTTONS};
@@ -20,6 +21,7 @@ use crate::screen::Screen;
 use crate::theme::{self, BODY_SIZE, EVENT_LABEL_SIZE, READOUT_SIZE};
 use crate::tools;
 use artisan_alarms::AlarmSet;
+use artisan_autosave::{plan_automatic_save, AutosaveEvent};
 use artisan_background::projection::Curve;
 use artisan_designer::DesignerOptions;
 use artisan_devices::clock::SystemClock;
@@ -100,6 +102,8 @@ pub struct ArtisanApp {
     /// What was last written to the settings file.
     saved_prefs: Prefs,
     prefs_path: Option<PathBuf>,
+    /// Whether monitoring was on at the last frame, to see OFF happen.
+    was_monitoring: bool,
     palette: Option<Palette>,
     alarms: Option<AlarmSet>,
     live: Option<LiveSession>,
@@ -166,6 +170,7 @@ impl ArtisanApp {
             prefs: Prefs::default(),
             saved_prefs: Prefs::default(),
             prefs_path: None,
+            was_monitoring: false,
             palette: None,
             alarms: None,
             live: None,
@@ -383,6 +388,43 @@ impl ArtisanApp {
         match result {
             Ok(()) => self.error = None,
             Err(e) => self.error = Some(e),
+        }
+    }
+
+    /// Autosaves at the moment monitoring stops (OFF), as Python does.
+    fn check_autosave(&mut self) {
+        let monitoring = self.live.as_ref().is_some_and(|live| live.state().monitoring);
+        if self.was_monitoring && !monitoring {
+            self.autosave_roast();
+        }
+        self.was_monitoring = monitoring;
+    }
+
+    /// Writes the roast that just ended to the autosave folder. Needs autosave on, and CHARGE and DROP set.
+    fn autosave_roast(&mut self) {
+        let settings = autosave::settings(&self.prefs);
+        if !settings.enabled {
+            return;
+        }
+        let Some(profile) = self.live.as_ref().map(LiveSession::profile) else {
+            return;
+        };
+        if !autosave::has_charge_and_drop(&profile) {
+            return;
+        }
+        let state = autosave::state(&profile, autosave::now());
+        let events = plan_automatic_save(&settings, &state, false, |dir| Path::new(dir).is_dir());
+        for event in events {
+            let AutosaveEvent::Alog { path } = event else {
+                continue;
+            };
+            // The PID keys in use are written with the roast, as Save does.
+            let mut saved = profile.clone();
+            self.active_pid().save_profile(&mut saved);
+            self.error = Some(match saved.save_alog(Path::new(&path)) {
+                Ok(()) => format!("Autosaved {path}"),
+                Err(e) => format!("Autosave failed for {path}: {e}"),
+            });
         }
     }
 
@@ -891,6 +933,17 @@ impl ArtisanApp {
             }
             ui.label(RichText::new("buttons and alarms may start them").color(secondary));
         });
+        row(ui, "Autosave", secondary, |ui| {
+            let on = self.prefs.autosave;
+            if ui.add(egui::Button::new("Autosave roasts").selected(on)).clicked() {
+                self.prefs.autosave = !on;
+            }
+            ui.add(
+                egui::TextEdit::singleline(&mut self.prefs.autosave_path)
+                    .hint_text("/folder for autosaved .alog files")
+                    .desired_width(f32::INFINITY),
+            );
+        });
         if scan_ports {
             self.scan_ports();
         }
@@ -1325,6 +1378,7 @@ impl eframe::App for ArtisanApp {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.poll_live(&ctx);
+        self.check_autosave();
         if self.screen.is_tool() {
             self.tool_frame(ui);
             self.persist_prefs();
