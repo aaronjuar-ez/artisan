@@ -297,6 +297,7 @@ dependencies = [
  "rumqttc",
  "rumqttd",
  "serde_json",
+ "thiserror 1.0.69",
  "tungstenite 0.29.0",
 ]
 

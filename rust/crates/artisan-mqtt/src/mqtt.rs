@@ -4,7 +4,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use rumqttc::{Client, ConnectReturnCode, Connection, Event, MqttOptions, Packet, QoS, Transport};
 use serde_json::Value;
