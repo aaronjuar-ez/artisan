@@ -66,8 +66,8 @@ fn targets_of(j: &J) -> TargetInputs {
     }
 }
 
-fn mode_of(j: &J) -> MappingMode {
-    MappingMode::from_index(j["mode"].as_i64().expect("mode")).expect("known mode")
+fn mode_of(doc: &J) -> MappingMode {
+    MappingMode::from_index(doc["mode"].as_i64().expect("mode")).expect("known mode")
 }
 
 fn stamp(tz: i64, epoch: i64) -> RoastStamp {
@@ -80,9 +80,8 @@ fn stamp(tz: i64, epoch: i64) -> RoastStamp {
     }
 }
 
-fn check_scenario(profile: &Profile, sc: &J, tz: i64) {
+fn check_scenario(profile: &Profile, mode: MappingMode, sc: &J, tz: i64) {
     let name = sc["name"].as_str().unwrap();
-    let mode = mode_of(sc);
     let transposer = Transposer::new(profile, mode, targets_of(sc));
 
     // time preview
@@ -182,8 +181,9 @@ fn transposer_scenarios_match_python() {
     for key in ["discrete", "linear", "quadratic"] {
         let doc = fixture(key);
         let tz = fixture("helpers")["timezone"].as_i64().unwrap();
+        let mode = mode_of(&doc);
         for sc in doc["scenarios"].as_array().unwrap() {
-            check_scenario(&profile, sc, tz);
+            check_scenario(&profile, mode, sc, tz);
             count += 1;
         }
     }

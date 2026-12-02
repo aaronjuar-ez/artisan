@@ -53,6 +53,9 @@
 //!   `IndexError` in some of these cases.
 //! * A non-finite fit coefficient prints as `NaN` where Python prints `nan`.
 //!   Otherwise the formula text is the same.
+//! * `fit_to_string` mirrors Python's trailing-zero stripping, which runs over
+//!   the whole text after each term. A constant of `10` therefore prints as `1`,
+//!   e.g. `-0.2500*x^2 + 1`. Kept on purpose to match the formula shown.
 //! * Python's `updateTempResults` keeps the old text in a result cell that has
 //!   no value. Here the result is `None`, and the caller should clear that cell.
 //! * Python's `applyTimeTransformation` keeps whatever `timex` the application

@@ -147,7 +147,6 @@ fn ramp_soak_progresses_with_explicit_times() {
     assert!((sv_at(260) - 150.0).abs() < 1e-9, "second soak");
     assert!((sv_at(310) - 150.0).abs() < 1e-9, "finished keeps the last SV");
 
-    assert!(events.contains(&PidEvent::On) || true);
     assert!(events.contains(&PidEvent::RampSoak(RampSoakEvent::RampStarted { segment: 1, sv: 100.0, duration: 100 })));
     assert!(events.contains(&PidEvent::RampSoak(RampSoakEvent::SoakStarted { segment: 1, sv: 100.0, duration: 100 })));
     assert!(events.contains(&PidEvent::RampSoak(RampSoakEvent::RampStarted { segment: 2, sv: 150.0, duration: 50 })));

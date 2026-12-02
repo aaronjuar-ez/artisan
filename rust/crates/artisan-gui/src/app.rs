@@ -3,20 +3,24 @@
 //! [`crate::model`] and the live session in [`crate::live`].
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::Duration;
 
+use crate::background::{BackgroundValues, ShownBackground, ALIGN_EVENTS, NUDGES};
 use crate::chart::{self, ChartLayout};
 use crate::control::{self, Control, Effect, State, EVENT_BUTTONS};
 use crate::device::{self, needs_station, SPEEDS};
 use crate::format::{self, reading};
 use crate::live::{self, LiveSession};
 use crate::marks;
-use crate::model::{Readout, RoastView};
+use crate::model::{join_ranges, range, Readout, RoastView};
 use crate::prefs::{self, Prefs, SourceKind};
 use crate::screen::Screen;
-use crate::theme::{self, EVENT_LABEL_SIZE, READOUT_SIZE};
+use crate::theme::{self, BODY_SIZE, EVENT_LABEL_SIZE, READOUT_SIZE};
 use crate::tools;
 use artisan_alarms::AlarmSet;
+use artisan_background::projection::Curve;
+use artisan_background::Direction;
 use artisan_designer::DesignerOptions;
 use artisan_devices::clock::SystemClock;
 use artisan_events::event::EVENT_SLIDERS;
@@ -27,7 +31,7 @@ use artisan_ui_comparator::ComparatorView;
 use artisan_ui_designer::DesignerView;
 use artisan_ui_properties::{DialogContext, DialogResult, RoastPropertiesView};
 use eframe::egui::{self, Align, Align2, Color32, Frame, FontFamily, FontId, Layout, Margin, RichText, Ui};
-use egui_plot::{AxisHints, HPlacement, Line, PlotBounds, PlotPoint, PlotPoints, Points, Text, VLine};
+use egui_plot::{AxisHints, HPlacement, Line, LineStyle, PlotBounds, PlotPoint, PlotPoints, Points, Text, VLine};
 
 /// Width of the events column.
 const EVENTS_WIDTH: f32 = 240.0;
@@ -52,6 +56,10 @@ const HIT_RADIUS: f32 = 8.0;
 const SCREEN_ENV: &str = "ARTISAN_GUI_SCREEN";
 /// Title of a profile made in the designer, shown until it is saved under a name.
 const DESIGNED_NAME: &str = "Designed profile";
+/// Environment variable that loads a background profile at startup. It is not remembered.
+const BACKGROUND_ENV: &str = "ARTISAN_GUI_BACKGROUND";
+/// How far past the last reading the live plot reaches when projections are shown, in seconds.
+const PROJECTION_SPAN_SECS: f64 = 120.0;
 
 pub struct ArtisanApp {
     /// A profile opened from a file. It takes precedence over the live run while shown.
@@ -89,6 +97,17 @@ pub struct ArtisanApp {
     palette: Option<Palette>,
     alarms: Option<AlarmSet>,
     live: Option<LiveSession>,
+    /// The background profile drawn behind the roast, aligned to the foreground. Shared with the
+    /// chart and readout for a frame, which is why it is reference counted.
+    background: Option<Rc<ShownBackground>>,
+    /// The path typed in the background row.
+    background_input: String,
+    /// Whether the background row is open.
+    show_background: bool,
+    /// Dotted projections of ET and BT ahead of the live readings.
+    show_projection: bool,
+    /// Background event playback while recording.
+    playback_on: bool,
 }
 
 impl ArtisanApp {
@@ -108,6 +127,7 @@ impl ArtisanApp {
         if let Some(path) = initial {
             app.load(&path);
         }
+        app.load_startup_background();
         if let Some(screen) = std::env::var(SCREEN_ENV).ok().as_deref().and_then(Screen::parse) {
             app.open_screen(screen);
         }
@@ -140,6 +160,11 @@ impl ArtisanApp {
             palette: None,
             alarms: None,
             live: None,
+            background: None,
+            background_input: String::new(),
+            show_background: false,
+            show_projection: false,
+            playback_on: false,
         }
     }
 
@@ -324,6 +349,7 @@ impl ArtisanApp {
         if let Err(e) = live.poll() {
             self.error = Some(e);
         }
+        live.playback_tick(self.playback_on, self.background.as_deref().map(ShownBackground::background));
         if live.state().monitoring {
             ctx.request_repaint_after(live.wait().max(MIN_REPAINT));
         }
@@ -403,6 +429,149 @@ impl ArtisanApp {
         }
     }
 
+    /// Loads the background named by `ARTISAN_GUI_BACKGROUND`, else the one remembered in the
+    /// preferences. The environment variable is not remembered.
+    fn load_startup_background(&mut self) {
+        let path = std::env::var(BACKGROUND_ENV).unwrap_or_else(|_| self.prefs.background_path.clone());
+        let path = path.trim().to_owned();
+        if path.is_empty() {
+            return;
+        }
+        self.background_input.clone_from(&path);
+        self.load_background(Path::new(&path), false);
+    }
+
+    /// Loads a background profile. Remembers its path in the preferences when `remember` is set
+    /// and the file loads. A failed load keeps the background already shown.
+    fn load_background(&mut self, path: &Path, remember: bool) {
+        match ShownBackground::load(path) {
+            Ok(background) => {
+                self.background = Some(Rc::new(background));
+                if remember {
+                    self.prefs.background_path = path.display().to_string();
+                }
+                self.error = None;
+            }
+            Err(e) => self.error = Some(e),
+        }
+    }
+
+    /// Loads the path typed in the background row.
+    fn load_background_input(&mut self) {
+        let path = self.background_input.trim().to_owned();
+        if path.is_empty() {
+            self.error = Some("Type the path of a background profile".into());
+            return;
+        }
+        self.load_background(Path::new(&path), true);
+    }
+
+    /// Removes the background and forgets its path.
+    fn clear_background(&mut self) {
+        self.background = None;
+        self.background_input.clear();
+        self.prefs.background_path.clear();
+        self.error = None;
+    }
+
+    /// Aligns the background to the foreground: the loaded profile if one is open, else the live
+    /// run. Re-aligns only when the foreground's CHARGE or the alignment choice changed.
+    fn align_background(&mut self) {
+        let Some(background) = self.background.as_mut() else {
+            return;
+        };
+        let result = match (&self.profile, self.live.as_ref()) {
+            (Some(profile), _) => Rc::make_mut(background).align_to(&profile.timex(), profile.timeindex(), false),
+            (None, Some(live)) => {
+                let recorder = live.recorder();
+                Rc::make_mut(background).align_to(recorder.timex(), recorder.timeindex(), live.state().recording)
+            }
+            (None, None) => return,
+        };
+        if let Err(e) = result {
+            self.error = Some(e);
+        }
+    }
+
+    /// The background row: the path with Load and Clear, then the alignment and nudges once a
+    /// background is loaded, then the live options.
+    fn background_bar(&mut self, ui: &mut Ui) {
+        let secondary = theme::palette(self.prefs.dark).secondary;
+        if let Some(err) = &self.error {
+            ui.label(RichText::new(err).color(secondary));
+        }
+        let loaded = self.background.as_deref().map(|bg| (bg.align_event(), bg.nudges()));
+        let mut load = false;
+        let mut clear = false;
+        row(ui, "Background", secondary, |ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.background_input)
+                    .hint_text("/path/to/profile.alog, .json or .csv")
+                    .desired_width(f32::INFINITY),
+            );
+            load |= ui.button("Load").clicked();
+            clear |= ui.add_enabled(loaded.is_some(), egui::Button::new("Clear")).clicked();
+        });
+
+        let mut align = None;
+        let mut nudge = None;
+        if let Some((current, (seconds, degrees))) = loaded {
+            row(ui, "Align", secondary, |ui| {
+                for (event, label) in ALIGN_EVENTS {
+                    if ui.add(egui::Button::new(label).selected(current == event)).clicked() {
+                        align = Some(event);
+                    }
+                }
+                ui.label(RichText::new(format!("moved {seconds:+} s, {degrees:+} \u{{00b0}}")).color(secondary));
+            });
+            row(ui, "Nudge", secondary, |ui| {
+                for (label, direction, step) in NUDGES {
+                    if ui.add(egui::Button::new(label)).clicked() {
+                        nudge = Some((direction, step));
+                    }
+                }
+            });
+        }
+
+        let mut toggle_projection = false;
+        let mut toggle_playback = false;
+        row(ui, "Live", secondary, |ui| {
+            toggle_projection |= ui.add(egui::Button::new("Projection").selected(self.show_projection)).clicked();
+            toggle_playback |= ui.add(egui::Button::new("Playback").selected(self.playback_on)).clicked();
+            let hint = if loaded.is_some() {
+                "dotted projections; background events play while recording"
+            } else {
+                "load a background to play its events"
+            };
+            ui.label(RichText::new(hint).color(secondary));
+        });
+
+        if load {
+            self.load_background_input();
+        }
+        if clear {
+            self.clear_background();
+        }
+        if let Some(event) = align {
+            if let Some(background) = self.background.as_mut() {
+                Rc::make_mut(background).choose_alignment(event);
+            }
+        }
+        if let Some((direction, step)) = nudge {
+            if let Some(background) = self.background.as_mut() {
+                if let Err(e) = Rc::make_mut(background).nudge(direction, step) {
+                    self.error = Some(e);
+                }
+            }
+        }
+        if toggle_projection {
+            self.show_projection = !self.show_projection;
+        }
+        if toggle_playback {
+            self.playback_on = !self.playback_on;
+        }
+    }
+
     /// Writes changed preferences to the settings file.
     fn persist_prefs(&mut self) {
         if self.prefs == self.saved_prefs {
@@ -432,6 +601,9 @@ impl ArtisanApp {
                 }
                 if ui.add(egui::Button::new("Events").selected(self.show_events)).clicked() {
                     self.show_events = !self.show_events;
+                }
+                if ui.add(egui::Button::new("Background").selected(self.show_background)).clicked() {
+                    self.show_background = !self.show_background;
                 }
                 if ui.add(egui::Button::new("Open").selected(self.show_path)).clicked() {
                     self.show_path = !self.show_path;
@@ -653,21 +825,33 @@ impl ArtisanApp {
         }
     }
 
-    fn readout_strip(&self, ui: &mut Ui, r: Readout, unit: &str, alarm: Option<&str>) {
+    /// The readout strip. `background` holds the background's ET and BT at the shown time, when a
+    /// background is loaded; they appear as small grey numbers under the ET and BT readings.
+    fn readout_strip(
+        &self,
+        ui: &mut Ui,
+        r: Readout,
+        unit: &str,
+        alarm: Option<&str>,
+        background: Option<BackgroundValues>,
+        replay: Option<&str>,
+    ) {
         let p = theme::palette(self.prefs.dark);
+        let bg_text = |v: Option<f64>| format!("BG {}", reading(v, 1));
         let cells = [
-            (format!("ET {unit}"), reading(r.et, 1)),
-            (format!("BT {unit}"), reading(r.bt, 1)),
-            ("\u{0394}BT \u{00b0}/min".to_owned(), reading(r.ror, 1)),
+            (format!("ET {unit}"), reading(r.et, 1), background.map(|b| bg_text(b.et))),
+            (format!("BT {unit}"), reading(r.bt, 1), background.map(|b| bg_text(b.bt))),
+            ("\u{0394}BT \u{00b0}/min".to_owned(), reading(r.ror, 1), None),
             (
                 "Time".to_owned(),
                 r.elapsed.map_or(format::EMPTY.to_owned(), format::format_mmss),
+                None,
             ),
         ];
         ui.vertical(|ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 40.0;
-                for (label, value) in cells {
+                for (label, value, bg_line) in cells {
                     ui.vertical(|ui| {
                         ui.label(RichText::new(label).color(p.secondary));
                         ui.label(
@@ -675,9 +859,15 @@ impl ArtisanApp {
                                 .font(FontId::new(READOUT_SIZE, FontFamily::Monospace))
                                 .color(p.text),
                         );
+                        if let Some(line) = bg_line {
+                            ui.label(RichText::new(line).size(BODY_SIZE).color(p.secondary));
+                        }
                     });
                 }
             });
+            if let Some(message) = replay {
+                ui.label(RichText::new(message).color(p.text));
+            }
             if let Some(message) = alarm {
                 ui.label(RichText::new(message).color(p.secondary));
             }
@@ -707,9 +897,26 @@ impl ArtisanApp {
     }
 
     /// The chart. With `follow`, the bounds track the data each frame so a live curve stays in view.
-    fn chart(&mut self, ui: &mut Ui, view: &RoastView, follow: bool) {
+    fn chart(&mut self, ui: &mut Ui, view: &RoastView, follow: bool, background: Option<&ShownBackground>) {
         let p = theme::palette(self.prefs.dark);
-        let layout = ChartLayout::new(view.temp_range(), view.ror_range());
+        let xmin = view.t.first().copied().unwrap_or(0.0);
+        let mut xmax = view.t.last().copied().unwrap_or(1.0).max(xmin + 1.0);
+        // Projections run ahead of the last reading, so the live plot makes room for them.
+        let projections = if follow && self.show_projection {
+            xmax += PROJECTION_SPAN_SECS;
+            self.live.as_ref().map(|live| live.projections(xmax))
+        } else {
+            None
+        };
+        let proj_et = projection_points(projections.as_ref().and_then(|pr| pr.et.as_ref()), view.origin);
+        let proj_bt = projection_points(projections.as_ref().and_then(|pr| pr.bt.as_ref()), view.origin);
+        let projected_temps = proj_et.iter().chain(&proj_bt).map(|pt| pt[1]);
+        let temp_range = join_ranges(
+            join_ranges(view.temp_range(), background.and_then(ShownBackground::temp_range)),
+            range(projected_temps),
+        );
+        let ror_range = join_ranges(view.ror_range(), background.and_then(ShownBackground::ror_range));
+        let layout = ChartLayout::new(temp_range, ror_range);
         let (ror_base, ymax) = layout.y_bounds();
         // The slider step band sits under the RoR band, and only takes room when shown.
         let step_height = if self.show_steps {
@@ -719,8 +926,16 @@ impl ArtisanApp {
         };
         let step_bottom = ror_base - layout.gap - step_height;
         let ymin = if self.show_steps { step_bottom } else { ror_base };
-        let xmin = view.t.first().copied().unwrap_or(0.0);
-        let xmax = view.t.last().copied().unwrap_or(1.0).max(xmin + 1.0);
+        // The background's curves on this roast's axis, drawn first so the roast sits on top.
+        let background_lines = background.map(|bg| {
+            let s = bg.series(view.origin);
+            (
+                chart::series_segments(&s.t, &s.et, |y| y),
+                chart::series_segments(&s.t, &s.bt, |y| y),
+                chart::series_segments(&s.t, &s.ror, |r| layout.ror_to_y(r)),
+                bg.event_times(view.origin),
+            )
+        });
 
         let et = chart::series_segments(&view.t, &view.et, |y| y);
         let bt = chart::series_segments(&view.t, &view.bt, |y| y);
@@ -819,6 +1034,21 @@ impl ArtisanApp {
             if follow {
                 plot_ui.set_plot_bounds(PlotBounds::from_min_max([xmin, ymin], [xmax, ymax]));
             }
+            if let Some((et_segs, bt_segs, ror_segs, events)) = &background_lines {
+                let hairline = theme::tint(p.secondary, p.canvas, 0.6);
+                for &t in events {
+                    plot_ui.vline(VLine::new("Background", t).color(hairline).width(1.0).style(LineStyle::dotted_dense()));
+                }
+                for (segments, color) in [
+                    (et_segs, theme::tint(p.et, p.canvas, 0.6)),
+                    (bt_segs, theme::tint(p.bt, p.canvas, 0.6)),
+                    (ror_segs, theme::tint(p.bt, p.canvas, 0.75)),
+                ] {
+                    for seg in segments {
+                        plot_ui.line(Line::new("Background", PlotPoints::new(seg.clone())).color(color).width(1.0));
+                    }
+                }
+            }
             for (ev, row) in view.events.iter().zip(&label_rows) {
                 plot_ui.vline(VLine::new(ev.label, ev.t).color(p.secondary).width(1.0));
                 plot_ui.text(
@@ -876,6 +1106,16 @@ impl ArtisanApp {
                         .anchor(Align2::RIGHT_BOTTOM),
                 );
             }
+            for (points, color) in [(&proj_et, p.et), (&proj_bt, p.bt)] {
+                if points.len() > 1 {
+                    plot_ui.line(
+                        Line::new("Projection", PlotPoints::new(points.clone()))
+                            .color(theme::tint(color, p.canvas, 0.35))
+                            .style(LineStyle::dotted_dense())
+                            .width(1.5),
+                    );
+                }
+            }
             plot_ui.pointer_coordinate().map(|p| p.x)
         });
         self.hover = response.inner;
@@ -904,6 +1144,19 @@ impl ArtisanApp {
             });
         });
     }
+}
+
+/// A projected curve as plot points, on the shown roast's axis (seconds from CHARGE). Points
+/// without a finite time or temperature are left out.
+fn projection_points(curve: Option<&Curve>, origin: f64) -> Vec<[f64; 2]> {
+    curve.map_or_else(Vec::new, |c| {
+        c.tx
+            .iter()
+            .zip(&c.temp)
+            .filter(|(x, y)| x.is_finite() && y.is_finite())
+            .map(|(x, y)| [x - origin, *y])
+            .collect()
+    })
 }
 
 /// What a tool screen finished in a frame: its Apply or Cancel, or the profile the designer made.
@@ -1020,6 +1273,15 @@ impl eframe::App for ArtisanApp {
                 .show(ui, |ui| self.device_bar(ui));
         }
 
+        if self.show_background {
+            egui::Panel::top("background_bar")
+                .frame(bar)
+                .show_separator_line(true)
+                .show(ui, |ui| self.background_bar(ui));
+        }
+        self.align_background();
+        let background = self.background.clone();
+
         // The readout: the hovered sample if the pointer is over the chart, else the latest values.
         let live_readout = self.live.as_ref().map(LiveSession::readout);
         let readout = match (shown, follow) {
@@ -1038,11 +1300,18 @@ impl eframe::App for ArtisanApp {
             .live
             .as_ref()
             .and_then(|l| l.messages().last().cloned());
+        let replay = self.live.as_ref().and_then(|l| l.replay_message().map(str::to_owned));
+        let background_values = match (&readout, shown, background.as_deref()) {
+            (Some((r, _)), Some(v), Some(bg)) => r.elapsed.map(|t| bg.values_at(t + v.origin)),
+            _ => None,
+        };
         if let Some((r, unit)) = readout {
             egui::Panel::top("readout")
                 .frame(bar)
                 .show_separator_line(true)
-                .show(ui, |ui| self.readout_strip(ui, r, unit, alarm.as_deref()));
+                .show(ui, |ui| {
+                    self.readout_strip(ui, r, unit, alarm.as_deref(), background_values, replay.as_deref())
+                });
         }
 
         if self.live.is_some() {
@@ -1081,7 +1350,7 @@ impl eframe::App for ArtisanApp {
         egui::CentralPanel::default()
             .frame(Frame::NONE.fill(p.canvas))
             .show(ui, |ui| match shown {
-                Some(view) => self.chart(ui, view, follow),
+                Some(view) => self.chart(ui, view, follow, background.as_deref()),
                 None => self.empty_state(ui),
             });
 
@@ -1103,6 +1372,42 @@ impl ArtisanApp {
 mod tests {
     use super::*;
     use artisan_profile::RoastEvent;
+
+    #[test]
+    fn background_is_loaded_remembered_and_cleared() {
+        let mut app = ArtisanApp::empty();
+        app.load_background(&sample_path(), true);
+        assert!(app.background.is_some());
+        assert_eq!(app.prefs.background_path, sample_path().display().to_string());
+        app.clear_background();
+        assert!(app.background.is_none());
+        assert!(app.prefs.background_path.is_empty());
+    }
+
+    #[test]
+    fn a_bad_background_is_reported_and_the_shown_one_kept() {
+        let mut app = ArtisanApp::empty();
+        app.load_background(&sample_path(), true);
+        app.load_background(Path::new("/nonexistent/bg.alog"), true);
+        assert!(app.error.as_deref().is_some_and(|e| e.starts_with("Could not open")));
+        assert!(app.background.is_some());
+        assert_eq!(app.prefs.background_path, sample_path().display().to_string());
+    }
+
+    #[test]
+    fn background_aligns_its_charge_to_the_loaded_profiles_charge() {
+        let foreground = Profile::load(sample_path()).unwrap();
+        let background = ShownBackground::load(&sample_path().with_extension("json")).unwrap();
+        let charge_bg = background.background().timeindex[0] as usize;
+        let charge_fg = foreground.event_index(artisan_profile::RoastEvent::Charge).unwrap();
+        let fg_time = foreground.timex()[charge_fg];
+        let mut app = ArtisanApp::empty();
+        app.show_profile(foreground, "profile1");
+        app.background = Some(Rc::new(background));
+        app.align_background();
+        let aligned = app.background.as_ref().unwrap().background();
+        assert!((aligned.time[charge_bg] - fg_time).abs() < 1e-9);
+    }
 
     #[test]
     fn open_during_frame_keeps_the_loaded_profile() {
