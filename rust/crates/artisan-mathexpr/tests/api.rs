@@ -22,7 +22,7 @@ fn eval(src: &str) -> f64 {
 
 #[test]
 fn parse_errors() {
-    assert_eq!(Expr::parse(""), Err(ParseError::Empty));
+    assert!(matches!(Expr::parse(""), Err(ParseError::Empty)));
     assert!(matches!(Expr::parse("Y1 +"), Err(ParseError::Syntax(_))));
     assert!(matches!(Expr::parse("1 2"), Err(ParseError::Syntax(_))));
     assert!(matches!(Expr::parse("B3"), Err(ParseError::Unsupported(_))));
@@ -58,7 +58,8 @@ fn errors_are_minus_one() {
     assert_eq!(eval("unknown_name + 1"), -1.0);
     assert_eq!(eval("x"), -1.0, "x is -1 without a realtime value");
     assert_eq!(eval("exp(1000)"), -1.0);
-    assert_eq!(eval("Y1[+50]"), -1.0, "index beyond the data is an error");
+    assert_eq!(eval("Y1[+50]"), 109.0, "forward shifts clip to the last sample");
+    assert_eq!(eval("Y1[-50]"), -1.0, "backward shifts before the first sample are errors");
     assert_eq!(eval("Y1 * (Y1{100})"), -1.0);
 }
 
@@ -66,7 +67,7 @@ fn errors_are_minus_one() {
 fn parse_once_evaluate_many() {
     let expr = Expr::parse("Y1[-2] + Y2[-1]").expect("parses");
     let c = ctx();
-    assert_eq!(expr.eval(&c), 104.0 + 54.0);
+    assert_eq!(expr.eval(&c), 101.0 + 52.0);
     let mut c2 = ctx();
     c2.t = 0.0;
     assert_eq!(expr.eval(&c2), -1.0, "t=0 gives index -1 and the value is an error");

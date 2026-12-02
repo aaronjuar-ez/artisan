@@ -277,11 +277,10 @@ impl PidPanel {
         let focused = ui.memory(|m| m.has_focus(id));
         let field = self.fields.entry(key).or_default();
         sync(field, &model, focused);
-        let response = ui.add(
-            TextEdit::singleline(&mut field.text)
-                .id(id)
-                .font(FontId::monospace(BODY_SIZE))
-                .desired_width(width),
+        let size = vec2(width, ui.spacing().interact_size.y);
+        let response = ui.add_sized(
+            size,
+            TextEdit::singleline(&mut field.text).id(id).font(FontId::monospace(BODY_SIZE)),
         );
         if response.lost_focus() {
             // Force a resync from the model on the next frame, whatever was typed.
@@ -297,7 +296,8 @@ impl PidPanel {
         let focused = ui.memory(|m| m.has_focus(id));
         let field = self.fields.entry(key).or_default();
         sync(field, &model, focused);
-        let response = ui.add(TextEdit::singleline(&mut field.text).id(id).desired_width(width));
+        let size = vec2(width, ui.spacing().interact_size.y);
+        let response = ui.add_sized(size, TextEdit::singleline(&mut field.text).id(id));
         if response.changed() {
             field.shown = field.text.clone();
             return Some(field.text.clone());

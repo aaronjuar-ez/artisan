@@ -79,8 +79,10 @@ impl eframe::App for Demo {
         egui::Panel::right("pid")
             .exact_size(400.0)
             .show(ui, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    self.panel.ui(ui, &mut self.ctl);
+                egui::Frame::new().inner_margin(egui::Margin::same(16)).show(ui, |ui| {
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        self.panel.ui(ui, &mut self.ctl);
+                    });
                 });
             });
 
