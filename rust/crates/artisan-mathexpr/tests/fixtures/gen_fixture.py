@@ -100,7 +100,7 @@ def make_canvas(bg, auc, rt, toff, stack):
     o.timex = timex; o.temp1 = temp1; o.temp2 = temp2
     o.delta1 = delta1; o.delta2 = delta2
     o.extratimex = extratimex; o.extratemp1 = extratemp1; o.extratemp2 = extratemp2
-    o.extradevices = len(extratimex)
+    o.extradevices = list(prof['extradevices'])
     o.timeindex = list(timeindex)
     o.specialevents = list(specialevents); o.specialeventstype = list(specialeventstype)
     o.specialeventsvalue = list(specialeventsvalue)

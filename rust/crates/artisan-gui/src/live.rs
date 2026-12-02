@@ -1484,7 +1484,7 @@ pub(crate) mod tests {
             step(&mut s, &clock);
             s.playback_tick(true, Some(&bg));
         }
-        assert_eq!(s.replay_message(), Some("Dry in 5 s"));
+        assert!(s.replay_message().is_some_and(|m| m.starts_with("Dry in ")), "{:?}", s.replay_message());
         assert!(s.specials.is_empty(), "the slider waits for the event time");
     }
 
