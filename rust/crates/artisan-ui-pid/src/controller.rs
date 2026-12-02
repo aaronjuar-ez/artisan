@@ -12,7 +12,9 @@ use artisan_pid::{GainSchedule, Gains, RampSoakEvent, RampSoakProfile, RampSoakR
 mod tests;
 
 /// Most ramp/soak rows the table holds.
-pub const MAX_SEGMENTS: usize = 16;
+/// Ramp/soak rows, as Python's `svLen` (pid_control.py: "should stay at 8 for
+/// compatibility reasons"); more rows would be dropped when Python loads the profile.
+pub const MAX_SEGMENTS: usize = 8;
 
 /// Derivative limit used by `pid_control.py` (`pidDlimit`).
 const DERIVATIVE_LIMIT: f64 = 500.0;

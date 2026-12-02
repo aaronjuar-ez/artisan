@@ -506,3 +506,20 @@ across background, AUC, realtime and offset contexts) to 1e-9, with identical
   operators and keyword arguments.
 - Pure evaluator: plotter-stack side effects and error logging are not
   emulated. Not wired into the recorder or alarms yet.
+
+## PID panel (artisan-ui-pid)
+
+`PidController` wraps artisan-pid with manual, ramp/soak and background-follow
+SV sources, on/off and profile load/save. Its duty output equals a bare
+artisan-pid PID over 600 steps. `PidPanel` is the egui panel. Screenshot:
+`docs/pid.png`, from the simulated-plant demo, taken before the row cap
+was lowered, so it shows "13 free".
+- The ramp/soak table holds at most 8 rows, as Python's `svLen` ("should
+  stay at 8 for compatibility reasons"). It was 16 in the first version,
+  which Python would silently truncate.
+- Not ported: positive/negative slider targets, invertControl, and the
+  derivative/output filter and windup settings in the panel (they keep the
+  artisan-pid defaults).
+- Setpoint weights are read back from profiles. Python writes them but never
+  reads them.
+- Not wired into the desktop app's live recording yet.

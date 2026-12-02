@@ -55,6 +55,7 @@ impl PidPanel {
         let mut toggle = None;
         let mut mode = None;
         let unit = artisan_ui::format::temp_unit(self.mode);
+        ui.add_space(8.0);
 
         // Power and readouts.
         ui.horizontal(|ui| {
@@ -130,16 +131,16 @@ impl PidPanel {
                 s.schedule.enabled = !scheduling;
             }
             ui.add_enabled_ui(scheduling, |ui| {
-                if ui.add(Button::new("PV").selected(!s.schedule.on_setpoint)).clicked() {
+                if ui.add(Button::new("PV").selected(scheduling && !s.schedule.on_setpoint)).clicked() {
                     s.schedule.on_setpoint = false;
                 }
-                if ui.add(Button::new("SV").selected(s.schedule.on_setpoint)).clicked() {
+                if ui.add(Button::new("SV").selected(scheduling && s.schedule.on_setpoint)).clicked() {
                     s.schedule.on_setpoint = true;
                 }
-                if ui.add(Button::new("x").selected(!s.schedule.quadratic)).clicked() {
+                if ui.add(Button::new("x").selected(scheduling && !s.schedule.quadratic)).clicked() {
                     s.schedule.quadratic = false;
                 }
-                if ui.add(Button::new("x\u{00b2}").selected(s.schedule.quadratic)).clicked() {
+                if ui.add(Button::new("x\u{00b2}").selected(scheduling && s.schedule.quadratic)).clicked() {
                     s.schedule.quadratic = true;
                 }
             });
