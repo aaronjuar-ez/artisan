@@ -198,6 +198,8 @@ app_settings! {
     bt_function: String = "BTfunction" => String::new();
     delta_et_function: String = "DeltaETfunction" => String::new();
     delta_bt_function: String = "DeltaBTfunction" => String::new();
+    /// Switch ON again after OFF (`flagKeepON`).
+    keep_on: bool = "KeepON" => false;
     /// Curve and canvas colours (`Colors`).
     palette: BTreeMap<String, String> = "Colors" => default_palette();
     autosave_flag: i64 = "autosaveflag" => 1;

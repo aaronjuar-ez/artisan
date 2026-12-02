@@ -109,6 +109,8 @@ pub struct ArtisanApp {
     prefs_path: Option<PathBuf>,
     /// Whether monitoring was on at the last frame, to see OFF happen.
     was_monitoring: bool,
+    /// When Keep ON switches ON again after an OFF (canvas.py waits 300 ms).
+    keep_on_at: Option<std::time::Instant>,
     palette: Option<Palette>,
     alarms: Option<AlarmSet>,
     live: Option<LiveSession>,
@@ -181,6 +183,7 @@ impl ArtisanApp {
             saved_prefs: Prefs::default(),
             prefs_path: None,
             was_monitoring: false,
+            keep_on_at: None,
             palette: None,
             alarms: None,
             live: None,
@@ -407,6 +410,7 @@ impl ArtisanApp {
         settings.delta_bt_function = MathFormula::new(self.prefs.delta_bt_function.clone());
         let recorder = Recorder::new(built.device, Box::new(clock.clone()), settings);
         let mut session = LiveSession::new(recorder, Box::new(clock), built.period);
+        session.set_keep_on(self.prefs.keep_on);
         session.set_pid_settings(self.prefs.pid.clone());
         session.set_pid_output(built.output);
         session.set_palette(self.palette.clone().unwrap_or_default());
@@ -457,8 +461,16 @@ impl ArtisanApp {
     /// Autosaves at the moment monitoring stops (OFF), as Python does.
     fn check_autosave(&mut self) {
         let monitoring = self.live.as_ref().is_some_and(|live| live.state().monitoring);
+        if let Some(live) = self.live.as_ref() {
+            // keepON(...) commands change the flag inside the session; it is a saved setting.
+            self.prefs.keep_on = live.keep_on();
+        }
         if self.was_monitoring && !monitoring {
             self.autosave_roast();
+            // OffMonitorCloseDown: with Keep ON and more than 10 samples, ON again after 300 ms.
+            if self.prefs.keep_on && self.live.as_ref().is_some_and(|l| l.sample_count() > 10) {
+                self.keep_on_at = Some(std::time::Instant::now() + KEEP_ON_DELAY);
+            }
         }
         self.was_monitoring = monitoring;
     }
@@ -1494,6 +1506,9 @@ fn formula_note(text: &str) -> String {
     }
 }
 
+/// Delay before Keep ON switches ON again (canvas.py `QTimer.singleShot(300, ...)`).
+const KEEP_ON_DELAY: Duration = Duration::from_millis(300);
+
 /// Room kept to the right of a path field for one or two short buttons ("Load", "Clear").
 const BUTTON_1: f32 = 64.0;
 const BUTTONS_2: f32 = 128.0;
@@ -1517,6 +1532,16 @@ impl eframe::App for ArtisanApp {
         let ctx = ui.ctx().clone();
         self.poll_live(&ctx);
         self.check_autosave();
+        if let Some(at) = self.keep_on_at {
+            if std::time::Instant::now() >= at {
+                self.keep_on_at = None;
+                if !self.live.as_ref().is_some_and(|l| l.state().monitoring) {
+                    self.dispatch(Control::Monitor);
+                }
+            } else {
+                ctx.request_repaint_after(at - std::time::Instant::now());
+            }
+        }
         if self.screen.is_tool() {
             self.tool_frame(ui);
             self.persist_prefs();
@@ -1768,6 +1793,26 @@ mod tests {
         // The profile file does not exist, so the run cannot start and the error says why.
         assert!(app.live.is_none());
         assert!(app.error.as_deref().is_some_and(|e| e.contains("nonexistent")));
+    }
+
+    #[test]
+    fn keep_on_switches_on_again_after_off_with_more_than_ten_samples() {
+        for (steps, restarts) in [(12, true), (8, false)] {
+            let (mut live, clock) = crate::live::tests::session();
+            live.apply(crate::control::Effect::StartMonitoring).unwrap();
+            for _ in 0..steps {
+                crate::live::tests::step(&mut live, &clock);
+            }
+            live.run_artisan_command("keepON(true)");
+            let mut app = ArtisanApp::empty();
+            app.live = Some(live);
+            app.check_autosave();
+            assert!(app.prefs.keep_on, "the command sets the saved flag");
+            app.dispatch(Control::Monitor);
+            assert!(!app.live.as_ref().unwrap().state().monitoring, "OFF");
+            app.check_autosave();
+            assert_eq!(app.keep_on_at.is_some(), restarts, "{steps} samples");
+        }
     }
 
     #[test]

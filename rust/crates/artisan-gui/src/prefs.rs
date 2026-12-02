@@ -54,6 +54,8 @@ pub struct Prefs {
     pub bt_function: String,
     pub delta_et_function: String,
     pub delta_bt_function: String,
+    /// Keep ON (`KeepON`): switch ON again after OFF.
+    pub keep_on: bool,
 }
 
 impl Default for Prefs {
@@ -80,6 +82,7 @@ impl Default for Prefs {
             bt_function: String::new(),
             delta_et_function: String::new(),
             delta_bt_function: String::new(),
+            keep_on: false,
         }
     }
 }
@@ -116,6 +119,7 @@ impl Prefs {
             bt_function: app.bt_function.clone(),
             delta_et_function: app.delta_et_function.clone(),
             delta_bt_function: app.delta_bt_function.clone(),
+            keep_on: app.keep_on,
         }
     }
 
@@ -129,6 +133,7 @@ impl Prefs {
         app.bt_function = self.bt_function.clone();
         app.delta_et_function = self.delta_et_function.clone();
         app.delta_bt_function = self.delta_bt_function.clone();
+        app.keep_on = self.keep_on;
         let mut out = app.apply_changes(base);
         out.set_bool("Gui/dark", self.dark);
         out.set_str(
@@ -234,6 +239,7 @@ mod tests {
             bt_function: String::new(),
             delta_et_function: String::new(),
             delta_bt_function: "x * 1.1".into(),
+            keep_on: true,
         };
         prefs.save(&path).unwrap();
         assert_eq!(Prefs::load(&path), prefs);

@@ -431,6 +431,11 @@ Runner: `LiveSession::run_artisan_command` and `run_op` in `live.rs`. Python:
 `main.py` action 20, the `elif cs.startswith(...)` chain.
 
 Supported (ported from Python's argument parsing):
+- `keepON(bool)`: sets Keep ON (saved as Artisan's `KeepON`). Only `yes`,
+  `true`, `t`, `1` enable it, compared without trimming, as main.py does. After
+  an OFF with more than 10 samples the app presses ON again 300 ms later
+  (canvas.py OffMonitorCloseDown). ON starts a fresh run, as Python's ON resets
+  the canvas; autosave runs first.
 - Buttons and alarms: `button(ON|START|OFF|<event>)`, `alarm(n,bool)`,
   `alarms(bool)`. `button(n,bool)` and other `button(<word>)` do nothing, with no
   message: Python only sets a button style or the last button's state, which the
@@ -473,9 +478,6 @@ Not supported (say "is not supported yet" on the message line):
 - `pidDerivativeFilter`, `pidDerivativeLimit`, `pidILF`, `pidIWP`, `pidIRoC`:
   `PidSettings` has none of these fields.
 - `tare(n)`: the device layer has no tare.
-- `keepON(bool)`: Python restarts monitoring 300 ms after OFF during a recording
-  (`canvas.py` OffMonitorCloseDown). A plain restart here would clear the run's
-  log, so this needs a decision first.
 - `playbackdropmode(n)`: `ReplayConfig` has no DROP playback.
 - `$` (the state of the pressed button) is not substituted.
 - Python has no `playback(bool)`. Its global playback switch is `playbackmode(n)`.

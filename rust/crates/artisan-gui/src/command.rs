@@ -25,6 +25,9 @@ pub enum Op {
     AlarmEnabled { number: i64, enabled: bool },
     /// `alarms(bool)`: `false` silences alarm actions. Alarms still fire and show their message.
     AlarmsEnabled(bool),
+    /// `keepON(bool)`: after OFF, switch ON again (`flagKeepON`). Only `yes`, `true`, `t`, `1`
+    /// (any case) enable it, as main.py checks.
+    KeepOn(bool),
     /// `button(n,bool)`, and `button(<word>)` other than the event names. Python sets a button's
     /// style or the state of the last pressed button. The GUI shows no button styles and does not
     /// port `$`, so this does nothing.
@@ -106,6 +109,9 @@ pub fn parse_one(cs: &str) -> Op {
             },
             _ => bad(),
         };
+    }
+    if let Some(arg) = call(cs, "keepON") {
+        return Op::KeepOn(matches!(arg.to_lowercase().as_str(), "yes" | "true" | "t" | "1"));
     }
     if let Some(arg) = call(cs, "alarms") {
         return Op::AlarmsEnabled(to_bool(arg));
@@ -336,6 +342,11 @@ mod tests {
 
     #[test]
     fn alarms_command_reads_the_boolean() {
+        assert_eq!(parse("keepON(True)"), vec![Op::KeepOn(true)]);
+        assert_eq!(parse("keepON(1)"), vec![Op::KeepOn(true)]);
+        // main.py compares the raw text: " true" (with a space) and "2" disable.
+        assert_eq!(parse("keepON( true)"), vec![Op::KeepOn(false)]);
+        assert_eq!(parse("keepON(2)"), vec![Op::KeepOn(false)]);
         assert_eq!(parse("alarms(false)"), vec![Op::AlarmsEnabled(false)]);
         assert_eq!(parse("alarms(1)"), vec![Op::AlarmsEnabled(true)]);
     }
@@ -488,7 +499,6 @@ mod tests {
             "pidIWP(true)",
             "pidDerivativeLimit(5)",
             "tare(1)",
-            "keepON(true)",
             "playbackdropmode(1)",
             "slider(1,true)",
             "resetCanvasColor",

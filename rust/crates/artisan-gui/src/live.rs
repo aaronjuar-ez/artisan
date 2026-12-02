@@ -135,6 +135,8 @@ pub struct LiveSession {
     replay_message: Option<String>,
     /// Playback switched by a Playback ON/OFF alarm, for the app to apply to its toggle.
     playback_request: Option<bool>,
+    /// `flagKeepON`: switch ON again after OFF. The app restarts the run; see `keep_on`.
+    keep_on: bool,
     /// The software PID. Its settings come from the preferences; a profile can change them.
     pid: PidController,
     /// Where the PID's output goes for this session's device.
@@ -188,6 +190,7 @@ impl LiveSession {
             replay_samples: 0,
             replay_message: None,
             playback_request: None,
+            keep_on: false,
             pid,
             pid_output: Output::Unsupported,
             pid_sent_sv: None,
@@ -258,6 +261,20 @@ impl LiveSession {
     }
 
     /// The playback aid message, if a background event is close.
+    /// Whether Keep ON is set (`flagKeepON`).
+    pub fn keep_on(&self) -> bool {
+        self.keep_on
+    }
+
+    pub fn set_keep_on(&mut self, on: bool) {
+        self.keep_on = on;
+    }
+
+    /// Number of samples in the run (`len(timex)`).
+    pub fn sample_count(&self) -> usize {
+        self.log.len()
+    }
+
     /// Takes the playback switch requested by a Playback ON/OFF alarm since the last call.
     /// canvas.py: `turn_playback_event_ON/OFF` set `backgroundPlaybackEvents`, the same flag the
     /// background dialog's checkbox shows.
@@ -816,6 +833,12 @@ impl LiveSession {
                     }
                     _ => Err(format!("There is no alarm {number}")),
                 }
+            }
+            Op::KeepOn(on) => {
+                self.keep_on = on;
+                // main.py's messages, including its "disable".
+                self.note(if on { "Keep ON enabled" } else { "Keep ON disable" });
+                Ok(())
             }
             Op::AlarmsEnabled(on) => {
                 self.silent_alarms = !on;
