@@ -37,7 +37,7 @@ fn read_int_float_bool_without_optimizer() {
     let mut port = port_for(&plc, &[]);
     port.settings_mut().optimizer = false;
     assert_eq!(port.read_int(5, 1, 0, false), Some(5678));
-    assert_eq!(port.read_float(5, 1, 2, false), Some(677.799_987_792_968_75));
+    assert_eq!(port.read_float(5, 1, 2, false), Some(f64::from(f32::from_bits(0x4429_7333))));
     assert_eq!(port.read_bool(5, 1, 6, 0, false), Some(true));
     assert_eq!(port.read_bool(5, 1, 6, 1, false), Some(false));
     assert_eq!(port.read_bool(5, 1, 6, 2, false), Some(true));
@@ -189,7 +189,8 @@ fn set_pid_scales_and_writes_all_registers() {
     }
     port.set_pid(1.5, 2.25, 3.0, 1).unwrap(); // x10
     assert_eq!(plc.get_bytes(AREA_DB, 5, 0, 2), 15i16.to_be_bytes().to_vec());
-    assert_eq!(plc.get_bytes(AREA_DB, 5, 2, 2), 23i16.to_be_bytes().to_vec()); // 22.5 rounds to even 22? see below
+    // 2.25 * 10 = 22.5 is rounded half to even, as Python's round() does => 22
+    assert_eq!(plc.get_bytes(AREA_DB, 5, 2, 2), 22i16.to_be_bytes().to_vec());
     assert_eq!(plc.get_bytes(AREA_DB, 5, 4, 2), 30i16.to_be_bytes().to_vec());
 }
 

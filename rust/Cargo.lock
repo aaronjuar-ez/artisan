@@ -200,6 +200,7 @@ dependencies = [
  "artisan-signal",
  "artisan-units",
  "serde_json",
+ "thiserror 1.0.69",
 ]
 
 [[package]]
@@ -356,6 +357,11 @@ dependencies = [
 [[package]]
 name = "artisan-roast-properties"
 version = "0.1.0"
+dependencies = [
+ "artisan-pyliteral",
+ "artisan-units",
+ "indexmap",
+]
 
 [[package]]
 name = "artisan-s7"

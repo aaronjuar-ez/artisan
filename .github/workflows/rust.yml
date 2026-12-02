@@ -20,7 +20,6 @@ jobs:
     env:
       WIP_EXCLUDES: >-
         --exclude artisan-gui
-        --exclude artisan-s7
         --exclude artisan-mqtt
         --exclude artisan-comparator
         --exclude artisan-designer

@@ -444,3 +444,91 @@ fn multiplier_for(code: u8) -> f64 {
         _ => 1.0,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::ChannelSettings;
+
+    fn port_with(channels: &[ChannelSettings]) -> S7Port {
+        let mut settings = S7Settings::default();
+        for (i, ch) in channels.iter().enumerate() {
+            settings.channels[i] = *ch;
+        }
+        S7Port::new(settings)
+    }
+
+    fn ch(area: u8, db: u16, start: u32, value_type: ValueType) -> ChannelSettings {
+        ChannelSettings { area, db_nr: db, start, value_type, ..ChannelSettings::default() }
+    }
+
+    #[test]
+    fn active_registers_int_type() {
+        let port = port_with(&[ch(1, 5, 10, ValueType::Int)]);
+        assert_eq!(port.active_register_sequences[&0][&5], vec![(10, 11)]);
+    }
+
+    #[test]
+    fn active_registers_float_type() {
+        let port = port_with(&[ch(1, 5, 10, ValueType::Float)]);
+        assert_eq!(port.active_register_sequences[&0][&5], vec![(10, 13)]);
+    }
+
+    #[test]
+    fn active_registers_bool_type() {
+        let port = port_with(&[ch(1, 5, 10, ValueType::Bit(0))]);
+        assert_eq!(port.active_register_sequences[&0][&5], vec![(10, 10)]);
+    }
+
+    #[test]
+    fn active_registers_combine_channels_on_same_db() {
+        let port = port_with(&[ch(1, 5, 10, ValueType::Int), ch(1, 5, 12, ValueType::Int)]);
+        assert_eq!(port.active_register_sequences[&0][&5], vec![(10, 13)]);
+    }
+
+    #[test]
+    fn disabled_channels_are_not_active() {
+        let port = port_with(&[ch(0, 5, 10, ValueType::Int)]);
+        assert!(port.active_register_sequences.is_empty());
+    }
+
+    #[test]
+    fn cache_readings_stores_bytes_per_register() {
+        let mut port = port_with(&[]);
+        port.cache_readings(1, 2, 10, &[0x12, 0x34]);
+        assert_eq!(port.readings_cache[&1][&2][&10], 0x12);
+        assert_eq!(port.readings_cache[&1][&2][&11], 0x34);
+    }
+
+    #[test]
+    fn min_time_wait_pauses_only_when_needed() {
+        let mut port = port_with(&[]);
+        port.set_min_time_between_requests(Duration::from_millis(50));
+        port.last_request = Instant::now() - Duration::from_secs(1);
+        let start = Instant::now();
+        port.wait_to_ensure_min_time_between_requests();
+        assert!(start.elapsed() < Duration::from_millis(20));
+        let before = port.last_request;
+        port.wait_to_ensure_min_time_between_requests();
+        assert!(port.last_request > before);
+    }
+
+    #[test]
+    fn multiplier_codes() {
+        assert_eq!(multiplier_for(0), 1.0);
+        assert_eq!(multiplier_for(1), 10.0);
+        assert_eq!(multiplier_for(2), 100.0);
+    }
+
+    #[test]
+    fn new_port_defaults_match_python() {
+        let port = S7Port::new(S7Settings::default());
+        assert!(!port.is_connected());
+        assert!(!port.comm_error());
+        assert_eq!(port.last_read_result(), 0.0);
+        assert_eq!(port.settings().port, 102);
+        assert_eq!(port.settings().host, "127.0.0.1");
+        assert!(port.settings().optimizer && port.settings().fail_on_cache_miss);
+        assert_eq!(port.settings().channels[0].db_nr, 1);
+    }
+}

@@ -168,3 +168,108 @@ pub fn process_channel_value(
         _ => res,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn int_big_endian_vectors_from_python_tests() {
+        // test_s7port: cached bytes 0x16,0x2E decode to 5678
+        assert_eq!(get_int(&[0x16, 0x2E], 0).unwrap(), 5678);
+        assert_eq!(get_int(&[0xFF, 0xFE], 0).unwrap(), -2);
+        assert_eq!(get_int(&[0x26, 0x94], 0).unwrap(), 9876);
+        assert_eq!(get_int(&[0x80, 0x00], 0).unwrap(), i16::MIN);
+    }
+
+    #[test]
+    fn int_set_wraps_to_16_bits() {
+        let mut b = [0u8; 2];
+        set_int(&mut b, 0, 1234).unwrap();
+        assert_eq!(b, [0x04, 0xD2]);
+        set_int(&mut b, 0, -1).unwrap();
+        assert_eq!(b, [0xFF, 0xFF]);
+        set_int(&mut b, 0, 0x1_0005).unwrap();
+        assert_eq!(b, [0x00, 0x05]);
+    }
+
+    #[test]
+    fn dint_roundtrip() {
+        let mut b = [0u8; 4];
+        set_dint(&mut b, 0, -100_000).unwrap();
+        assert_eq!(get_dint(&b, 0).unwrap(), -100_000);
+        assert_eq!(b, (-100_000i32).to_be_bytes());
+    }
+
+    #[test]
+    fn real_vectors_from_python_tests() {
+        // test_s7port: 0x44297333 and 0x43E4C7AE as IEEE single precision
+        assert_eq!(get_real(&[0x44, 0x29, 0x73, 0x33], 0).unwrap(), f64::from(f32::from_bits(0x4429_7333)));
+        assert_eq!(get_real(&[0x43, 0xE4, 0xC7, 0xAE], 0).unwrap(), f64::from(f32::from_bits(0x43E4_C7AE)));
+        let mut b = [0u8; 4];
+        set_real(&mut b, 0, 123.45).unwrap();
+        assert_eq!(b, 123.45f32.to_be_bytes());
+    }
+
+    #[test]
+    fn real_set_rejects_out_of_range() {
+        let mut b = [0u8; 4];
+        assert!(set_real(&mut b, 0, 1e300).is_err());
+        assert!(set_real(&mut b, 0, f64::INFINITY).is_ok(), "infinity is representable in f32");
+    }
+
+    #[test]
+    fn bool_get_and_set() {
+        let buf = [0b0000_0101u8];
+        assert!(get_bool(&buf, 0, 0).unwrap());
+        assert!(!get_bool(&buf, 0, 1).unwrap());
+        assert!(get_bool(&buf, 0, 2).unwrap());
+        let mut b = [0u8];
+        set_bool(&mut b, 0, 7, true).unwrap();
+        assert_eq!(b, [0x80]);
+        set_bool(&mut b, 0, 7, false).unwrap();
+        assert_eq!(b, [0x00]);
+        assert!(get_bool(&buf, 0, 8).is_err());
+        assert!(set_bool(&mut b, 0, 8, true).is_err());
+    }
+
+    #[test]
+    fn short_buffers_are_errors() {
+        assert!(get_int(&[0x01], 0).is_err());
+        assert!(get_real(&[0x01, 0x02, 0x03], 0).is_err());
+        assert!(get_bool(&[], 0, 0).is_err());
+    }
+
+    #[test]
+    fn python_round_is_half_to_even() {
+        assert_eq!(py_round(2.5).unwrap(), 2);
+        assert_eq!(py_round(3.5).unwrap(), 4);
+        assert_eq!(py_round(-2.5).unwrap(), -2);
+        assert_eq!(py_round(2.4).unwrap(), 2);
+        assert_eq!(py_round(-2.6).unwrap(), -3);
+        assert!(py_round(f64::NAN).is_err());
+    }
+
+    #[test]
+    fn dividers_and_codes() {
+        assert_eq!(Divider::from_code(0), Divider::None);
+        assert_eq!(Divider::from_code(1), Divider::Tenth);
+        assert_eq!(Divider::from_code(2), Divider::Hundredth);
+        assert_eq!(Divider::from_code(7), Divider::None);
+        assert_eq!(process_channel_value(1234.0, Divider::Tenth, TempUnit::None, TempUnit::None), 123.4);
+        assert_eq!(process_channel_value(1234.0, Divider::Hundredth, TempUnit::None, TempUnit::None), 12.34);
+        assert_eq!(process_channel_value(-1.0, Divider::Tenth, TempUnit::Celsius, TempUnit::Fahrenheit), -1.0);
+    }
+
+    #[test]
+    fn temperature_conversion_matches_python_formulas() {
+        assert_eq!(c_to_f_strict(0.0), 32.0);
+        assert_eq!(c_to_f_strict(100.0), 212.0);
+        assert_eq!(c_to_f_strict(-1.0), -1.0);
+        assert!((f_to_c_strict(212.0) - 100.0).abs() < 1e-12);
+        assert_eq!(f_to_c_strict(32.0), 0.0);
+        assert_eq!(process_channel_value(100.0, Divider::None, TempUnit::Celsius, TempUnit::Fahrenheit), 212.0);
+        assert_eq!(process_channel_value(100.0, Divider::None, TempUnit::Celsius, TempUnit::Celsius), 100.0);
+        assert_eq!(process_channel_value(100.0, Divider::None, TempUnit::None, TempUnit::Fahrenheit), 100.0);
+    }
+}
