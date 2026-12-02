@@ -407,8 +407,10 @@ mod tests {
     fn only_events_with_a_result_reach_the_chart_in_time_order() {
         // profile1.alog has no SC START, so a target for it must not draw a line at CHARGE.
         let mut m = TransposerModel::new(sample(), stamp());
-        let mut t = TargetInputs::default();
-        t.time = ["3:30".into(), "6:30".into(), "7:00".into(), "9:30".into()];
+        let t = TargetInputs {
+            time: ["3:30".into(), "6:30".into(), "7:00".into(), "9:30".into()],
+            ..TargetInputs::default()
+        };
         m.set_targets(t);
         let labels: Vec<_> = m.preview().curves.events.iter().map(|(_, l)| *l).collect();
         assert_eq!(labels, ["DRY END", "FC START", "DROP"]);
