@@ -133,6 +133,11 @@ impl Sheet {
         &self.name
     }
 
+    /// The rows, each padded to the sheet width; row 0 is the first row.
+    pub(crate) fn rows(&self) -> &[Vec<Cell>] {
+        &self.rows
+    }
+
     fn nrows(&self) -> usize {
         self.rows.len()
     }

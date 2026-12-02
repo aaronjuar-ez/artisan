@@ -954,3 +954,95 @@ Deviations of the Rust port:
   `tests/gen_similarity_reference.py`.
 - Difference: with no pair left, Python's masked arithmetic returns numpy's `masked` constant,
   not `None`; Rust returns `None`.
+
+## Alarm table editor (artisan-ui-alarms)
+
+An egui panel for the Alarms dialog (`src/artisanlib/alarms.py`, `AlarmDlg`). `AlarmTable`
+is the model without egui: the rows and the edit rules. `AlarmTableView::ui` draws it and
+returns an `AlarmTableOutcome` (Apply, Loaded, Saved, Failed). The `.alrm` writer was already in
+artisan-alarms (`AlarmSet::to_alrm_json`, checked against Python there), so that crate is
+unchanged.
+
+- Ported: the 12 columns with Python's combo-box lists and codes (From/Time through
+  `alarmtime2menuidx`/`menuidx2alarmtime`, Source through `buildAlarmSourceList`, Condition
+  `< > = ≠`, Action blank plus codes 0 to 25); Add (`addalarm` defaults), Insert (`insertalarm`),
+  Delete (`deletealarm`, with or without a selection), Clear, All On, All Off, Copy Table
+  (tab-separated); Load and Save of `.alrm` through a path field (the crate does the file IO);
+  the ten alarm sets with Store and Activate; Load from profile, Load from background, Pop Up
+  Timeout (0 to 120 s) and the label.
+- Apply returns `AlarmDialogState`: the table as `savealarms` would store it, the sets, the file
+  name and the options. The app copies these into `qmc.alarm*`.
+
+### Python quirks (line numbers in `src/artisanlib/alarms.py`)
+
+Mirrored unless marked otherwise.
+
+1. All On and All Off (`alarmson`, 388-394) rebuild the table from the `qmc` lists without
+   calling `savealarms` first. Edits not yet saved (descriptions, combo choices, If Alarm,
+   Value) are lost. **Not mirrored**: the port keeps them.
+2. Deleting a row moves a guard that names it to the row above, not to none (`deletealarm`,
+   616 and 623: `guard_value >= selected_row` sets the text to `guard_value`). Test
+   `delete_moves_references_and_points_one_at_the_row_above_the_deleted_one`.
+3. Negative alarm times wrap (`alarmtime2menuidx[-2]`, 873). A stored `-2` shows "If Alarm" and
+   is saved as `10`. The engine reads `-2` as START, so one Apply changes the alarm. Times that
+   Python cannot index (below `-12` or above `10`) raise in `setalarmtablerow`, which stops
+   `createalarmtable`; the port shows START for them.
+4. A source past the end of the list is shown as ET (`setCurrentIndex(3)`, 888) and saved as ET.
+   The loader sets BT for the same case (685-686). Both are kept.
+5. Condition and action codes with no entry: the condition shows `<` and is saved as 0 (902);
+   the action shows blank and is saved as -1 (940, and 801). Qt keeps the negative indices
+   `-1` (condition) and `-2` (action), which save as they are.
+6. A Value that does not parse is saved as 0.0 (`savealarms` 797-799), not the old value.
+7. The Value is shown to one decimal (`float2float`, 904) and the validator allows one decimal
+   (908). Python rounds a stored `1.25` to `1.2` the next time the dialog opens. The panel
+   rounds what it commits (`set_value_text`), so it shows what Apply returns. The model's save
+   path stores the typed value (`set_temperature_text`), which is what the replay checks.
+8. An offset of 60 minutes or more is not shown: `time2QTime` (main.py 4692) makes an invalid
+   QTime and the widget stays at 00:00, so the row saves as 0. Taken from Qt's QTime rules;
+   not run.
+9. The loader does not check list lengths (`importalarmsJSON`, 650-687). A file whose lists
+   differ in length loads and fails later. **Not mirrored**: the port rejects such a file. The
+   artisan-alarms loader already did this.
+10. A file without `alarmnegguards` gets 0 for every row (664), so every "But Not" is alarm 1.
+    Mirrored (the artisan-alarms loader defaults to 0).
+11. Closing the dialog applies it: `closeEvent` (744-746) calls `closealarms`, which saves, and
+    there is no Cancel. The port has only Apply. What closing the window means is left to the
+    app.
+12. A guard text naming no row (`-1 < guard_value < nalarms`, 773 and 782) is cleared on save
+    without a message. The port clears it when the cell is edited.
+13. Insert's default description ("Enter description", 497) is never used, because the row is a
+    copy of the selected row, description included.
+
+### Port decisions (not bugs)
+
+- Python's Add with a row selected copies that row. The port has Add (defaults) and Duplicate
+  (copy). Duplicate is new in the panel.
+- Python hides the Alarm Sets tab and the Load and Pop Up row outside expert mode. The port shows
+  both. The app can hide them.
+- The Source list uses `deltaLabelUTF8` "Delta" (Linux). The caller can set other names, and the
+  four Slider names of the Action column (`etypesf`, default Air, Drum, Damper, Burner).
+- Status and Value keep Python's header labels, although the task brief called them "Beep" and
+  "Temp".
+
+### Not ported
+
+- `.alog` profiles: the app loads them with the profile (`loadAlarmsFromProfile`). Load only
+  reads `.alrm`.
+- File dialogs (paths are typed), the Help button, the Qt validators that block keys (the
+  panel takes the text and clears what does not parse when it commits), the remembered column
+  widths, and the grey background for fired alarms (`alarmstate` is runtime state, not part of
+  `AlarmSet`).
+- Copy Table's Option or Alt form (prettytable). Only the tab-separated form is written.
+
+### Tests
+
+- `table.rs` (32 unit tests): the add defaults, duplicate, insert and delete with guard moves,
+  All On and Off, clear, guard, offset and value text, `comma2dot`, one-decimal rounding ties,
+  the coercions for time, source, condition and action, and the combo labels.
+- `tests/python_export.rs`: 8 hand-built tables. `tests/gen_export_reference.py` runs Python's
+  `savealarms` and `exportalarmsJSON`, taken from `alarms.py` by `ast` with stub widgets and
+  `comma2dot` from `util.py`. The Rust side sets the same cell states and must give the same
+  `.alrm` bytes. It also reads Python's output back to the same rows.
+- `view.rs` (13 tests): the panel draws both tabs in light and dark mode with a headless egui
+  context, the row operations keep the selection, Store and Activate, save then load, error
+  messages and Copy Table. The panel has not been looked at on screen.

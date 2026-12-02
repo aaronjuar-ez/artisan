@@ -495,10 +495,20 @@ impl AlarmTable {
         }
     }
 
-    /// The Value cell took `text`. See [`parse_temperature`].
+    /// The Value cell took `text`. See [`parse_temperature`]. The value is stored as typed.
     pub fn set_temperature_text(&mut self, i: usize, text: &str) {
         if let Some(row) = self.rows.get_mut(i) {
             row.temperature = parse_temperature(text);
+        }
+    }
+
+    /// The Value cell of the panel took `text`: as [`AlarmTable::set_temperature_text`], rounded
+    /// to one decimal. The panel shows one decimal, and the dialog's validator only lets one
+    /// through.
+    pub fn set_value_text(&mut self, i: usize, text: &str) {
+        self.set_temperature_text(i, text);
+        if let Some(row) = self.rows.get_mut(i) {
+            row.temperature = round1(row.temperature);
         }
     }
 
@@ -766,6 +776,15 @@ mod tests {
         // The table keeps the rounded value, as the widget text is what savealarms reads.
         let t = table_of(vec![Alarm { temperature: 1.25, ..Alarm::default() }]);
         assert_eq!(t.rows()[0].temperature, 1.2);
+    }
+
+    #[test]
+    fn value_typed_in_the_panel_is_shown_to_one_decimal() {
+        let mut t = table_of(vec![Alarm::default()]);
+        t.set_value_text(0, "12.34");
+        assert_eq!(t.rows()[0].temperature, 12.3);
+        t.set_temperature_text(0, "12.34");
+        assert_eq!(t.rows()[0].temperature, 12.34, "the save path stores what was typed");
     }
 
     #[test]

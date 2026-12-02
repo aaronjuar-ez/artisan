@@ -493,7 +493,7 @@ impl AlarmTableView {
         }
         // Value.
         if let Some(text) = self.text_cell(ui, Field::Temperature, i, temperature_text(row.temperature), WIDTHS[8]) {
-            self.table.set_temperature_text(i, &text);
+            self.table.set_value_text(i, &text);
         }
         // Action.
         let action_now = action_index(row.action);

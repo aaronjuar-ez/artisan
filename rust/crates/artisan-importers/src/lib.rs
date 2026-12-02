@@ -1,6 +1,6 @@
 //! Importers for roast logs written by other roasting software, ported from
-//! Artisan's `artisanlib` importers (cropster, giesen, loring, petroncini, rubasse,
-//! roastlog, roastpath).
+//! Artisan's `artisanlib` importers (cropster, giesen, loring, petroncini, roest,
+//! rubasse, roastlog, roastpath, stronghold).
 //!
 //! Every importer returns a [`Profile`]: an ordered map with the same keys and
 //! value shapes as the `ProfileData` dict built by the Python code. Write it as an
@@ -13,7 +13,8 @@
 //! # Differences from the Python importers
 //!
 //! - Numbers are written as floats where Python mixes ints and floats (for example
-//!   the -1 sentinels). Index lists, `timex` where Python uses ints, `roasterheating`,
+//!   the -1 sentinels, and Stronghold's integer cells, which the calamine reader
+//!   returns as floats). Index lists, `timex` where Python uses ints, `roasterheating`,
 //!   `roastepoch` and `roasttzoffset` keep their int type.
 //! - Rows that raise inside the Python per-row `try` are skipped as a whole. In Loring,
 //!   a row whose `Time` cannot be parsed is dropped; Python would continue with an
@@ -21,7 +22,7 @@
 //! - A Petroncini file name with an invalid date leaves the date keys unset; Python
 //!   writes empty strings.
 //! - Blank CSV lines are skipped by the `csv` reader. Python yields an empty row, which
-//!   makes Giesen fail and makes Rubasse emit a sample of -1 values.
+//!   makes Giesen and ROEST fail and makes Rubasse emit a sample of -1 values.
 //! - Exceptions that Python logs and skips are skipped silently; there is no logger.
 //! - Date parsing covers the formats the importers see (Qt patterns and a subset of
 //!   `dateutil`); see `datetime.rs`.
@@ -39,7 +40,9 @@ pub mod loring;
 pub mod petroncini;
 pub mod roastlog;
 pub mod roastpath;
+pub mod roest;
 pub mod rubasse;
+pub mod stronghold;
 
 mod csvio;
 mod datetime;
