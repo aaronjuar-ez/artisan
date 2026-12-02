@@ -135,6 +135,18 @@ fn dropouts_as_minus_one(v: &[f64]) -> Vec<f64> {
     v.iter().map(|&x| if x.is_nan() { -1.0 } else { x }).collect()
 }
 
+/// Smoothing parameters for the background curves (`smooth_list` call in `loadbackground`).
+fn smooth_params<'a>(settings: &BackgroundSettings, a_lin: &'a [f64]) -> SmoothParams<'a> {
+    SmoothParams {
+        window_len: settings.curvefilter,
+        decay_smoothing: !settings.optimal_smoothing,
+        a_lin: Some(a_lin),
+        medfilt_factor: settings.median_filter_factor,
+        filter_dropouts: settings.filter_dropouts,
+        ..SmoothParams::default()
+    }
+}
+
 /// `timetemparray2temp`: linear interpolation at `seconds`, or `None` where
 /// Python returns the `-1` sentinel.
 ///
@@ -278,19 +290,10 @@ impl Background {
             tb.last().copied().unwrap_or(0.0),
             tb.len(),
         );
-        let decay = !settings.optimal_smoothing;
-        let params = |a_lin: &[f64]| SmoothParams {
-            window_len: settings.curvefilter,
-            decay_smoothing: decay,
-            a_lin: Some(a_lin),
-            medfilt_factor: settings.median_filter_factor,
-            filter_dropouts: settings.filter_dropouts,
-            ..SmoothParams::default()
-        };
         let t1f = fill(&self.temp1);
         let t2f = fill(&self.temp2);
-        self.stemp1 = smooth_list(&tb, &t1f, &params(&tb_lin), true);
-        self.stemp2 = smooth_list(&tb, &t2f, &params(&tb_lin), true);
+        self.stemp1 = smooth_list(&tb, &t1f, &smooth_params(settings, &tb_lin), true);
+        self.stemp2 = smooth_list(&tb, &t2f, &smooth_params(settings, &tb_lin), true);
 
         self.extra_stemp1.clear();
         self.extra_stemp2.clear();
@@ -303,8 +306,8 @@ impl Background {
             );
             let a = fill(&self.extra_temp1[c]);
             let b = fill(&self.extra_temp2[c]);
-            self.extra_stemp1.push(smooth_list(&tx, &a, &params(&tx_lin), true));
-            self.extra_stemp2.push(smooth_list(&tx, &b, &params(&tx_lin), true));
+            self.extra_stemp1.push(smooth_list(&tx, &a, &smooth_params(settings, &tx_lin), true));
+            self.extra_stemp2.push(smooth_list(&tx, &b, &smooth_params(settings, &tx_lin), true));
         }
 
         self.recompute_deltas(settings);

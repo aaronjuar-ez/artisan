@@ -1,14 +1,16 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+//! Non-UI data model and calculations behind Artisan's Roast Properties dialog, plus the
+//! batch counter, cupping and flavour wheel helpers.
+//!
+//! Ported from `src/artisanlib/roast_properties.py`, `batches.py`, `cup_profile.py` and
+//! `wheels.py` (and the matching `canvas.py`/`main.py` functions named in each module).
+//! Nothing here depends on a GUI toolkit.
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+pub mod calc;
+pub mod edit;
+pub mod py;
 
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
-}
+pub use calc::{
+    calc_unit_volume, calc_volume, computed_weight_volume, volume_increase, weight_loss,
+    CalcError, ComputedWeightVolume, WeightVolumeState,
+};
+pub use edit::{EditError, EditEvent, Labels, Marks, RoastEdits};

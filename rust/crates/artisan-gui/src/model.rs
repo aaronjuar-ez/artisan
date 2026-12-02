@@ -96,6 +96,55 @@ impl RoastView {
         }
     }
 
+    /// Builds the view of a live recording. `ror` is the recorder's own ΔBT (NaN where undefined),
+    /// and `timeindex` places the events the same way `artisan_profile` reads them. Samples
+    /// beyond the shortest of `timex`, `et` and `bt` are ignored.
+    pub fn from_live(
+        title: String,
+        mode: char,
+        timex: &[f64],
+        et: &[f64],
+        bt: &[f64],
+        mut ror: Vec<f64>,
+        timeindex: [i64; 8],
+    ) -> Self {
+        let n = timex.len().min(et.len()).min(bt.len());
+        let indexed = |event: RoastEvent| {
+            let i = timeindex[event as usize];
+            let set = match event {
+                RoastEvent::Charge => i >= 0,
+                _ => i > 0,
+            };
+            (set && (i as usize) < n).then_some(i as usize)
+        };
+        let charge = indexed(RoastEvent::Charge)
+            .map(|i| timex[i])
+            .unwrap_or_else(|| timex.first().copied().unwrap_or(0.0));
+        let t: Vec<f64> = timex[..n].iter().map(|x| x - charge).collect();
+        ror.resize(n, f64::NAN);
+        let events = RoastEvent::ALL
+            .iter()
+            .filter_map(|&event| {
+                let i = indexed(event)?;
+                Some(EventMark {
+                    event,
+                    label: event.label(),
+                    t: t[i],
+                    bt: finite(bt[i]),
+                })
+            })
+            .collect();
+        RoastView {
+            title,
+            unit: temp_unit(mode),
+            t,
+            et: et[..n].to_vec(),
+            bt: bt[..n].to_vec(),
+            ror: ror[..n].to_vec(),
+            events,
+        }
+    }
+
     /// Index of the sample whose time is closest to `t`.
     fn nearest_index(&self, t: f64) -> Option<usize> {
         if self.t.is_empty() {
@@ -244,5 +293,34 @@ mod tests {
         assert_eq!(v.events[0].label, "CHARGE");
         assert_eq!(v.events[0].t, 0.0);
         assert_eq!(v.t.len(), p.timex().len());
+    }
+}
+
+#[cfg(test)]
+mod live_tests {
+    use super::*;
+
+    #[test]
+    fn live_view_places_events_and_passes_ror_through() {
+        let timex = [0.0, 10.0, 20.0, 30.0, 40.0];
+        let et = [200.0; 5];
+        let bt = [100.0, 110.0, 120.0, 130.0, 140.0];
+        let ror = vec![1.0, 2.0, 3.0, 4.0, 5.0];
+        // CHARGE at index 1, DRY END at index 3.
+        let v = RoastView::from_live("Live".into(), 'C', &timex, &et, &bt, ror.clone(), [1, 3, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(v.t, vec![-10.0, 0.0, 10.0, 20.0, 30.0]);
+        assert_eq!(v.ror, ror);
+        assert_eq!(v.unit, "\u{00b0}C");
+        let labels: Vec<(&str, f64)> = v.events.iter().map(|e| (e.label, e.t)).collect();
+        assert_eq!(labels, vec![("CHARGE", 0.0), ("DRY END", 20.0)]);
+    }
+
+    #[test]
+    fn live_view_without_events_starts_at_first_sample() {
+        let v = RoastView::from_live("x".into(), 'F', &[5.0, 6.0], &[1.0, 2.0], &[1.0, 2.0], vec![], [-1, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(v.t, vec![0.0, 1.0]);
+        assert!(v.events.is_empty());
+        assert!(v.ror.iter().all(|r| r.is_nan()));
+        assert_eq!(v.unit, "\u{00b0}F");
     }
 }

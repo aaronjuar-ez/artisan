@@ -107,7 +107,7 @@ mod tests {
     use serde_json::json;
 
     fn settings_with(channels: &[(&str, &str, TempMode)]) -> MqttSettings {
-        let mut s = MqttSettings::default();
+        let mut s = MqttSettings { topic: "#".to_string(), ..MqttSettings::default() };
         for (i, (topic, node, mode)) in channels.iter().enumerate() {
             s.channels[i] = ChannelSettings { topic: topic.to_string(), node: node.to_string(), mode: *mode };
         }

@@ -154,8 +154,8 @@ mod tests {
 
     #[test]
     fn dumps_escapes_like_ensure_ascii() {
-        assert_eq!(dumps(&json!("é"), true), r#""é""#);
-        assert_eq!(dumps(&json!("😀"), true), r#""😀""#);
+        assert_eq!(dumps(&json!("\u{e9}"), true), r#""\u00e9""#);
+        assert_eq!(dumps(&json!("\u{1f600}"), true), r#""\ud83d\ude00""#);
         assert_eq!(dumps(&json!("a\"b\\c\n\t\u{7f}"), true), r#""a\"b\\c\n\t\u007f""#);
         assert_eq!(dumps(&json!("\u{01}"), true), r#""\u0001""#);
     }

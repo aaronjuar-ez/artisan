@@ -535,6 +535,6 @@ mod tests {
     #[test]
     fn request_encoding_is_compact_and_ascii() {
         let req = json!({"command": "getData", "id": 7, "roasterID": 0, "name": "café"});
-        assert_eq!(encode_request(&req), r#"{"command":"getData","id":7,"roasterID":0,"name":"café"}"#);
+        assert_eq!(encode_request(&req), r#"{"command":"getData","id":7,"roasterID":0,"name":"caf\u00e9"}"#);
     }
 }

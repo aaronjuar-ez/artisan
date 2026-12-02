@@ -54,7 +54,8 @@ pub struct ProjectionInput<'a> {
     pub et_visible: bool,
 }
 
-/// The BT and ET projections. `None` means the projection was not updated.
+/// The BT and ET projections. `None` means the projection was not updated; an
+/// empty [`Curve`] means it should be cleared.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Projections {
     pub bt: Option<Curve>,
@@ -68,9 +69,10 @@ fn last_valid(v: &[f64]) -> Option<f64> {
 
 /// Computes both projections as `updateProjection` does.
 pub fn projections(inp: &ProjectionInput<'_>) -> Projections {
-    let none = Projections { bt: None, et: None };
+    // Python clears both projections when the top-level condition fails.
+    let cleared = Projections { bt: Some(Curve::empty()), et: Some(Curve::empty()) };
     if inp.timeindex[0] == -1 || inp.timeindex[6] != 0 || inp.timex.is_empty() {
-        return none;
+        return cleared;
     }
     let charge = inp.timex[inp.timeindex[0] as usize];
     let now = inp.timex[inp.timex.len() - 1];
@@ -84,7 +86,7 @@ pub fn projections(inp: &ProjectionInput<'_>) -> Projections {
         let et = quadratic(inp, inp.delta1, inp.ctemp1, now, inp.delta_bt_samples, inp.delta_et_samples, true);
         Projections { bt, et }
     } else {
-        none
+        Projections { bt: None, et: None }
     }
 }
 
