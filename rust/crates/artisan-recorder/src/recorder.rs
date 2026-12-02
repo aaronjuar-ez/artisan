@@ -568,7 +568,7 @@ impl Recorder {
             s.extra = (0..extra.len()).map(|_| Extra::default()).collect();
         }
 
-        // realtime values (Python RTtemp1/2, RTextratemp1/2, rateofchange1/2) as the formulas see them
+        // realtime values the formulas see (Python RTtemp1/2, RTextratemp1/2, rateofchange1/2)
         let n_extra = s.extra.len();
         let raw1: Vec<f64> = (0..n_extra)
             .map(|j| extra.get(j).and_then(|p| p.first).unwrap_or(DROPOUT))

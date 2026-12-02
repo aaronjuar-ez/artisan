@@ -1,18 +1,23 @@
 //! Symbolic math of the recorder against Artisan's own Python code.
 //!
 //! `fixtures/math_reference.json` holds the series that `canvas.py`'s `sample_processing` gives on
-//! `src/test/data/profile1.json` for five formula setups: no formulas, an ET offset, a virtual extra
-//! device `Y1-Y2` with a BT `Y2[-1]` smoothing and ΔBT, bad formulas with a ramp device, and chained
-//! formulas with the drop-duplicates filter. `fixtures/make_math_reference.py` regenerates it
+//! `src/test/data/profile1.json` for six formula setups: no formulas, an ET offset, a virtual extra
+//! device `Y1-Y2` with a BT `Y2[-1]` smoothing and ΔBT, bad formulas with a ramp device, chained
+//! formulas with the drop-duplicates filter, and a virtual device next to a ramp device under the
+//! same filter. `fixtures/make_math_reference.py` regenerates it
 //! (`python3 -I make_math_reference.py <repo root> <out.json>`, Python 3 with numpy).
 //!
-//! Each sample is pushed through [`Recorder::push_sample`] with the same readings and compared with
-//! the Python value to 1e-9. Dropouts are -1 on the Python side.
+//! Each sample is pushed through [`Recorder::push_sample`] with the same readings. Delta values are
+//! compared as they are pushed, and ET, BT and the extra channels as final arrays (the input
+//! filters repair earlier readings). Everything is compared to 1e-9. Dropouts are -1 on the Python
+//! side.
 
 use artisan_devices::simulator::{SimulatorDevice, SimulatorProfile};
 use artisan_devices::{ChannelPair, ManualClock};
 use artisan_profile::Profile;
-use artisan_recorder::{ExtraDeviceMath, MathFormula, ParseError, Recorder, RecorderSettings, TempMode};
+use artisan_recorder::{
+    ExtraDeviceMath, MathFormula, ParseError, Recorder, RecorderSettings, TempMode,
+};
 use serde_json::Value;
 
 const TOL: f64 = 1e-9;
