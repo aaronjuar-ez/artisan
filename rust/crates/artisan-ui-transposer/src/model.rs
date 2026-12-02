@@ -29,6 +29,28 @@ pub fn mode_label(mode: MappingMode) -> &'static str {
     }
 }
 
+/// Sentence case for table row labels, as DESIGN.md asks: `DRY END` becomes `Dry end`. The
+/// abbreviations FC and SC stay uppercase.
+pub fn sentence_case(label: &str) -> String {
+    let words: Vec<String> = label
+        .split_whitespace()
+        .enumerate()
+        .map(|(i, word)| {
+            let upper = word.to_uppercase();
+            if upper == "FC" || upper == "SC" {
+                upper
+            } else if i == 0 {
+                let lower = word.to_lowercase();
+                let mut chars = lower.chars();
+                chars.next().map(|c| c.to_uppercase().collect::<String>() + chars.as_str()).unwrap_or_default()
+            } else {
+                word.to_lowercase()
+            }
+        })
+        .collect();
+    words.join(" ")
+}
+
 /// A table cell's text: the value, or the dash the tables show when there is none.
 pub fn cell(text: &Option<String>) -> String {
     text.clone().unwrap_or_else(|| EMPTY.to_owned())
@@ -249,6 +271,15 @@ mod tests {
     fn mode_labels_follow_the_combo_box_order() {
         let labels: Vec<_> = MODES.iter().map(|m| mode_label(*m)).collect();
         assert_eq!(labels, ["Discrete", "Linear", "Quadratic"]);
+    }
+
+    #[test]
+    fn row_labels_are_sentence_case() {
+        assert_eq!(sentence_case("DRY END"), "Dry end");
+        assert_eq!(sentence_case("CHARGE"), "Charge");
+        assert_eq!(sentence_case("FC START"), "FC start");
+        assert_eq!(sentence_case("SC START"), "SC start");
+        assert_eq!(sentence_case(""), "");
     }
 
     #[test]

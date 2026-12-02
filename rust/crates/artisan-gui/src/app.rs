@@ -1017,7 +1017,11 @@ impl ArtisanApp {
             let on = self.weblcds.is_some();
             toggle_weblcds |= ui.add(egui::Button::new(if on { "On" } else { "Off" }).selected(on)).clicked();
             ui.add(egui::DragValue::new(&mut self.prefs.weblcds_port).range(1..=65535).prefix("port "));
-            ui.label(RichText::new("page at /artisan").color(secondary));
+            let status = match self.weblcds.as_ref().and_then(WebLcdHost::addr) {
+                Some(addr) => format!("running on port {}", addr.port()),
+                None => "page at /artisan".to_owned(),
+            };
+            ui.label(RichText::new(status).color(secondary));
         });
         if toggle_weblcds {
             if self.weblcds.is_some() {
@@ -1893,6 +1897,40 @@ mod tests {
         live.save(&path).unwrap();
         assert_eq!(Profile::load(&path).unwrap().title(), "Ethiopia Yirgacheffe");
         std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn transposer_needs_a_loaded_profile() {
+        let mut app = ArtisanApp::empty();
+        app.open_screen(Screen::Transpose);
+        assert_eq!(app.screen, Screen::Roast);
+        assert!(app.transposer.is_none());
+        assert!(app.error.is_some());
+    }
+
+    #[test]
+    fn transposer_apply_replaces_the_loaded_profile() {
+        let mut app = ArtisanApp::empty();
+        app.load(&sample_path());
+        app.open_screen(Screen::Transpose);
+        assert_eq!(app.screen, Screen::Transpose);
+        let mut moved = app.profile.clone().unwrap();
+        moved.set("title", artisan_pyliteral::Value::Str("Transposed".into()));
+        app.finish_transpose(Outcome::Applied(moved));
+        assert_eq!(app.screen, Screen::Roast);
+        assert!(app.transposer.is_none());
+        assert_eq!(app.profile.as_ref().unwrap().str_field("title"), Some("Transposed"));
+    }
+
+    #[test]
+    fn transposer_without_targets_leaves_the_profile() {
+        let mut app = ArtisanApp::empty();
+        app.load(&sample_path());
+        let before = app.profile.clone();
+        app.open_screen(Screen::Transpose);
+        app.finish_transpose(Outcome::Unchanged);
+        assert_eq!(app.screen, Screen::Roast);
+        assert_eq!(app.profile, before);
     }
 
     #[test]

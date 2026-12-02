@@ -210,6 +210,8 @@ mod tests {
             autosave_path: "/roasts/autosave".into(),
             background_path: "/roasts/background.alog".into(),
             pid: pid_settings(),
+            weblcds_on: true,
+            weblcds_port: 9001,
         };
         prefs.save(&path).unwrap();
         assert_eq!(Prefs::load(&path), prefs);

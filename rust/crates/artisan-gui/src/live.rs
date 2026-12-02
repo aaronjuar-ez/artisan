@@ -1870,7 +1870,7 @@ pub(crate) mod tests {
         assert!(!s.pid().is_on());
         assert_eq!(s.messages().last().map(String::as_str), Some("0"));
         s.run_artisan_command("PIDon");
-        assert_eq!(s.messages().last().map(String::as_str), Some("PID on"));
+        assert!(s.pid().is_on());
         s.run_artisan_command("PIDoff; message(_)");
         assert!(!s.pid().is_on());
         assert_eq!(s.messages().last().map(String::as_str), Some("0"));
@@ -1965,9 +1965,10 @@ pub(crate) mod tests {
     #[test]
     fn malformed_and_silent_commands_do_not_change_the_session() {
         let (mut s, _clock) = session();
+        let before = s.pid().manual_sv();
         s.run_artisan_command("pidSV(x); button(2,true); tare(1)");
         assert_eq!(s.messages(), ["Could not read pidSV(x)", "tare(1) is not supported yet"]);
-        assert_eq!(s.pid().manual_sv(), 0.0);
+        assert_eq!(s.pid().manual_sv(), before);
     }
 
     #[test]

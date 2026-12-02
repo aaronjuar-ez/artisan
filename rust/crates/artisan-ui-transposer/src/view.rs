@@ -2,24 +2,27 @@
 //! the state changes live in [`TransposerModel`](crate::model::TransposerModel).
 
 use crate::model::{
-    cell, mode_label, Curves, Outcome, Preview, TransposerModel, MODES, PHASES, TEMP_EVENTS,
-    TIME_EVENTS,
+    cell, mode_label, sentence_case, Curves, Outcome, Preview, TransposerModel, MODES, PHASES,
+    TEMP_EVENTS, TIME_EVENTS,
 };
 use artisan_profile::Profile;
 use artisan_transposer::{
     fixup_time_input, is_valid_time_input, MappingMode, RoastStamp, TargetInputs,
 };
+use artisan_ui::chart::time_marks;
 use artisan_ui::format::format_mmss;
 use artisan_ui::theme::{self, Palette, EVENT_LABEL_SIZE};
 use egui::{Align, Button, Frame, Layout, Margin, RichText, ScrollArea, TextEdit, Ui, Vec2};
-use egui_plot::{Line, LineStyle, Plot, PlotPoint, PlotPoints, Text, VLine};
+use egui_plot::{AxisHints, GridMark, Line, LineStyle, Plot, PlotPoint, PlotPoints, Text, VLine};
 
 /// Width of the targets column.
 const COLUMN_WIDTH: f32 = 440.0;
 /// Width of a target field.
-const TARGET_WIDTH: f32 = 72.0;
+const TARGET_WIDTH: f32 = 88.0;
 /// Smallest chart height.
 const MIN_CHART_HEIGHT: f32 = 240.0;
+/// Number of time marks on the chart's x axis at most.
+const TIME_MARKS: usize = 8;
 
 /// The transposer screen: mode, target tables and preview chart.
 pub struct TransposerView {
@@ -39,7 +42,13 @@ struct Requests {
 
 impl TransposerView {
     pub fn new(profile: Profile, stamp: RoastStamp) -> Self {
-        Self { model: TransposerModel::new(profile, stamp), done: None }
+        let mut view = Self { model: TransposerModel::new(profile, stamp), done: None }; // TMP-VISUAL
+        if std::env::var("TMP_TRANSPOSE_DEMO").is_ok() { // TMP-VISUAL
+            let mut t = TargetInputs::default(); // TMP-VISUAL
+            t.time = ["3:30".into(), "6:30".into(), String::new(), "9:30".into()]; // TMP-VISUAL
+            view.model.set_targets(t); // TMP-VISUAL
+        } // TMP-VISUAL
+        view // TMP-VISUAL
     }
 
     /// The state this view shows.
@@ -92,6 +101,16 @@ impl TransposerView {
         Frame::NONE.inner_margin(Margin::symmetric(16, 8)).show(ui, |ui| {
             ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 ui.horizontal(|ui| {
+                    requests.apply |= ui.add(Button::new("Apply")).clicked();
+                    if ui.add(Button::new("Clear targets").frame(false)).clicked() {
+                        requests.clear = true;
+                    }
+                });
+                if let Some(error) = &preview.error {
+                    ui.label(RichText::new(error).color(p.text));
+                }
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
                     ui.label(RichText::new("Mapping").color(p.secondary));
                     for mode in MODES {
                         let selected = self.model.mode() == mode;
@@ -117,16 +136,6 @@ impl TransposerView {
                 edited |= temperature_table(ui, preview, &mut targets, &p);
                 ui.add_space(16.0);
 
-                if let Some(error) = &preview.error {
-                    ui.label(RichText::new(error).color(p.text));
-                    ui.add_space(8.0);
-                }
-                ui.horizontal(|ui| {
-                    requests.apply |= ui.add(Button::new("Apply")).clicked();
-                    if ui.add(Button::new("Clear targets").frame(false)).clicked() {
-                        requests.clear = true;
-                    }
-                });
             });
         });
         if edited {
@@ -152,7 +161,7 @@ fn time_table(ui: &mut Ui, preview: &Preview, targets: &mut TargetInputs, p: &Pa
     egui::Grid::new("transposer_time").num_columns(4).spacing([16.0, 8.0]).show(ui, |ui| {
         header(ui, &["", "Profile", "Target", "Result"], p);
         for (i, event) in TIME_EVENTS.iter().enumerate() {
-            ui.label(RichText::new(*event).color(p.text));
+            ui.label(RichText::new(sentence_case(event)).color(p.text));
             ui.label(RichText::new(cell(&preview.source.times[i])).color(p.secondary));
             edited |= target_field(ui, &mut targets.time[i], "mm:ss", true);
             let result = results.and_then(|r| r.texts[i].clone());
@@ -171,7 +180,7 @@ fn phase_table(ui: &mut Ui, preview: &Preview, targets: &mut TargetInputs, p: &P
     egui::Grid::new("transposer_phases").num_columns(5).spacing([16.0, 8.0]).show(ui, |ui| {
         header(ui, &["", "Profile", "Time", "%", "Result"], p);
         for (i, phase) in PHASES.iter().enumerate() {
-            ui.label(RichText::new(*phase).color(p.text));
+            ui.label(RichText::new(sentence_case(phase)).color(p.text));
             ui.label(RichText::new(cell(&preview.source.phases[i])).color(p.secondary));
             edited |= target_field(ui, &mut targets.phase_time[i], "mm:ss", true);
             edited |= target_field(ui, &mut targets.phase_percent[i], "%", false);
@@ -189,9 +198,9 @@ fn temperature_table(ui: &mut Ui, preview: &Preview, targets: &mut TargetInputs,
     egui::Grid::new("transposer_temp").num_columns(4).spacing([16.0, 8.0]).show(ui, |ui| {
         header(ui, &["", "Profile", "Target", "Result"], p);
         for (i, event) in TEMP_EVENTS.iter().enumerate() {
-            ui.label(RichText::new(*event).color(p.text));
+            ui.label(RichText::new(sentence_case(event)).color(p.text));
             ui.label(RichText::new(cell(&preview.source.temps[i])).color(p.secondary));
-            edited |= target_field(ui, &mut targets.temp[i], "\u{00b0}", false);
+            edited |= target_field(ui, &mut targets.temp[i], "", false);
             let result = preview.temp.as_ref().and_then(|t| t.texts[i].clone());
             ui.label(RichText::new(cell(&result)).color(p.text));
             ui.end_row();
@@ -210,7 +219,10 @@ fn header(ui: &mut Ui, labels: &[&str], p: &Palette) {
 /// A target field. Time fields complete a partial entry when focus leaves, as the dialog's
 /// validator does (`12` becomes `12:00`). Returns whether the text changed.
 fn target_field(ui: &mut Ui, text: &mut String, hint: &str, time: bool) -> bool {
-    let response = ui.add(TextEdit::singleline(text).hint_text(hint).desired_width(TARGET_WIDTH));
+    let response = ui.add_sized(
+        [TARGET_WIDTH, 24.0],
+        TextEdit::singleline(text).hint_text(hint),
+    );
     let mut changed = response.changed();
     if time && response.lost_focus() {
         let fixed = fixup_time_input(text);
@@ -225,13 +237,26 @@ fn target_field(ui: &mut Ui, text: &mut String, hint: &str, time: bool) -> bool 
 /// The preview chart: ET and BT of the profile (dashed) and of the result (solid), with the
 /// result's events as hairlines. Curves are labelled at their right end.
 fn chart(ui: &mut Ui, curves: &Curves, p: &Palette, height: f32) {
+    let marks = time_marks_for(curves);
     Plot::new("transposer_chart")
         .height(height)
+        .show_background(false)
+        .show_grid(true)
+        .grid_color(p.hairline)
+        .show_x(false)
+        .show_y(false)
         .allow_zoom(false)
         .allow_drag(false)
         .allow_scroll(false)
-        .show_background(false)
-        .x_axis_formatter(|mark, _| format_mmss(mark.value))
+        .allow_boxed_zoom(false)
+        .allow_double_click_reset(false)
+        .custom_x_axes(vec![AxisHints::new_x()
+            .formatter(|m, _| format_mmss(m.value))
+            .tick_label_color(p.secondary)])
+        .custom_y_axes(vec![AxisHints::new_y().tick_label_color(p.secondary)])
+        .x_grid_spacer(move |_| {
+            marks.iter().map(|&(value, step_size)| GridMark { value, step_size }).collect()
+        })
         .show(ui, |plot_ui| {
             let dashed = LineStyle::dashed_dense();
             plot_ui.line(Line::new("ET profile", PlotPoints::from(curves.profile_et.clone())).color(p.et).style(dashed));
@@ -251,4 +276,21 @@ fn chart(ui: &mut Ui, curves: &Curves, p: &Palette, height: f32) {
                 }
             }
         });
+}
+
+/// Time marks for the chart's x axis, spanning every curve.
+fn time_marks_for(curves: &Curves) -> Vec<(f64, f64)> {
+    let xs = curves
+        .profile_et
+        .iter()
+        .chain(&curves.profile_bt)
+        .chain(&curves.result_et)
+        .chain(&curves.result_bt)
+        .map(|p| p[0]);
+    let (min, max) = xs.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), x| (lo.min(x), hi.max(x)));
+    if min.is_finite() && max > min {
+        time_marks(min, max, TIME_MARKS)
+    } else {
+        Vec::new()
+    }
 }
