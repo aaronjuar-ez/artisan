@@ -197,20 +197,33 @@ fn compute(original: &Profile, mode: MappingMode, targets: &TargetInputs, stamp:
     let temp = transposer.preview_temp().map_err(&mut note).ok();
     let transposed = transposer.apply(stamp).map_err(&mut note).ok();
     let result_profile = transposed.as_ref().map(|t| &t.profile);
-    let event_seconds = time.as_ref().and_then(|t| t.results.as_ref()).map(|r| r.seconds);
-    let curves = curves(original, result_profile, event_seconds);
+    let events = result_events(time.as_ref());
+    let curves = curves(original, result_profile, &events);
     Preview { source, time, temp, transposed, error, curves }
+}
+
+/// The result's events for the chart: only those the profile has (the table shows a dash for the
+/// others), in time order.
+fn result_events(time: Option<&TimePreview>) -> Vec<(f64, &'static str)> {
+    let Some(results) = time.and_then(|t| t.results.as_ref()) else {
+        return Vec::new();
+    };
+    let mut events: Vec<(f64, &'static str)> = TIME_EVENTS
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| results.texts[*i].is_some())
+        .map(|(i, label)| (results.seconds[i], *label))
+        .collect();
+    events.sort_by(|a, b| a.0.total_cmp(&b.0));
+    events
 }
 
 /// Chart curves for the loaded profile and, when there is one, the result. Each profile is
 /// shifted so its CHARGE is at zero, as the Python chart does.
-pub fn curves(original: &Profile, result: Option<&Profile>, events: Option<[f64; 4]>) -> Curves {
+pub fn curves(original: &Profile, result: Option<&Profile>, events: &[(f64, &'static str)]) -> Curves {
     let (profile_et, profile_bt) = profile_curves(original);
     let (result_et, result_bt) = result.map(profile_curves).unwrap_or_default();
-    let events = events
-        .map(|s| s.into_iter().zip(TIME_EVENTS).collect())
-        .unwrap_or_default();
-    Curves { profile_et, profile_bt, result_et, result_bt, events }
+    Curves { profile_et, profile_bt, result_et, result_bt, events: events.to_vec() }
 }
 
 /// ET and BT points of one profile. Dropouts (`-1` or non-finite values) are left out.
@@ -375,7 +388,7 @@ mod tests {
     #[test]
     fn curves_skip_dropouts_and_shift_to_charge() {
         let p = sample();
-        let c = curves(&p, None, None);
+        let c = curves(&p, None, &[]);
         assert!(c.result_et.is_empty() && c.events.is_empty());
         assert!(c.profile_et.iter().all(|[t, v]| t.is_finite() && v.is_finite()));
         let timex = p.timex();
@@ -385,9 +398,21 @@ mod tests {
     }
 
     #[test]
-    fn events_are_labelled_in_table_order() {
-        let c = curves(&sample(), None, Some([60.0, 120.0, 180.0, 240.0]));
-        let labels: Vec<_> = c.events.iter().map(|(_, l)| *l).collect();
-        assert_eq!(labels, TIME_EVENTS);
+    fn events_are_kept_as_given() {
+        let events = [(60.0, "DRY END"), (240.0, "DROP")];
+        assert_eq!(curves(&sample(), None, &events).events, events.to_vec());
+    }
+
+    #[test]
+    fn only_events_with_a_result_reach_the_chart_in_time_order() {
+        // profile1.alog has no SC START, so a target for it must not draw a line at CHARGE.
+        let mut m = TransposerModel::new(sample(), stamp());
+        let mut t = TargetInputs::default();
+        t.time = ["3:30".into(), "6:30".into(), "7:00".into(), "9:30".into()];
+        m.set_targets(t);
+        let labels: Vec<_> = m.preview().curves.events.iter().map(|(_, l)| *l).collect();
+        assert_eq!(labels, ["DRY END", "FC START", "DROP"]);
+        let times: Vec<f64> = m.preview().curves.events.iter().map(|(t, _)| *t).collect();
+        assert!(times.windows(2).all(|w| w[0] <= w[1]));
     }
 }

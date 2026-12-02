@@ -9,7 +9,7 @@ use artisan_profile::Profile;
 use artisan_transposer::{
     fixup_time_input, is_valid_time_input, MappingMode, RoastStamp, TargetInputs,
 };
-use artisan_ui::chart::time_marks;
+use artisan_ui::chart::{label_rows, time_marks};
 use artisan_ui::format::format_mmss;
 use artisan_ui::theme::{self, Palette, EVENT_LABEL_SIZE};
 use egui::{Align, Button, Frame, Layout, Margin, RichText, ScrollArea, TextEdit, Ui, Vec2};
@@ -23,6 +23,10 @@ const TARGET_WIDTH: f32 = 88.0;
 const MIN_CHART_HEIGHT: f32 = 240.0;
 /// Number of time marks on the chart's x axis at most.
 const TIME_MARKS: usize = 8;
+/// Labels closer than this share of the chart width are stacked.
+const LABEL_GAP: f64 = 0.12;
+/// Height of one stacked event label, as a share of the chart height.
+const LABEL_STEP: f64 = 0.05;
 
 /// The transposer screen: mode, target tables and preview chart.
 pub struct TransposerView {
@@ -42,13 +46,7 @@ struct Requests {
 
 impl TransposerView {
     pub fn new(profile: Profile, stamp: RoastStamp) -> Self {
-        let mut view = Self { model: TransposerModel::new(profile, stamp), done: None }; // TMP-VISUAL
-        if std::env::var("TMP_TRANSPOSE_DEMO").is_ok() { // TMP-VISUAL
-            let mut t = TargetInputs::default(); // TMP-VISUAL
-            t.time = ["3:30".into(), "6:30".into(), String::new(), "9:30".into()]; // TMP-VISUAL
-            view.model.set_targets(t); // TMP-VISUAL
-        } // TMP-VISUAL
-        view // TMP-VISUAL
+        Self { model: TransposerModel::new(profile, stamp), done: None }
     }
 
     /// The state this view shows.
@@ -263,11 +261,15 @@ fn chart(ui: &mut Ui, curves: &Curves, p: &Palette, height: f32) {
             plot_ui.line(Line::new("BT profile", PlotPoints::from(curves.profile_bt.clone())).color(p.bt).style(dashed));
             plot_ui.line(Line::new("ET", PlotPoints::from(curves.result_et.clone())).color(p.et).width(1.5));
             plot_ui.line(Line::new("BT", PlotPoints::from(curves.result_bt.clone())).color(p.bt).width(1.5));
-            let top = plot_ui.plot_bounds().max()[1];
-            for (t, label) in &curves.events {
+            let bounds = plot_ui.plot_bounds();
+            let (top, span) = (bounds.max()[1], bounds.height());
+            let times: Vec<f64> = curves.events.iter().map(|(t, _)| *t).collect();
+            let rows = label_rows(&times, bounds.width() * LABEL_GAP);
+            for ((t, label), row) in curves.events.iter().zip(rows) {
                 plot_ui.vline(VLine::new(*label, *t).color(p.secondary).width(1.0));
                 let text = RichText::new(*label).size(EVENT_LABEL_SIZE).color(p.secondary);
-                plot_ui.text(Text::new(*label, PlotPoint::new(*t, top), text));
+                let y = top - span * LABEL_STEP * (row as f64 + 1.0);
+                plot_ui.text(Text::new(*label, PlotPoint::new(*t, y), text));
             }
             for (name, series, color) in [("ET", &curves.result_et, p.et), ("BT", &curves.result_bt, p.bt)] {
                 if let Some(last) = series.last() {
