@@ -204,9 +204,15 @@ Fuji and DTA frames match golden output from the real Python code.
   sends one byte. Rust always sends two.
 - **Failed reads (deliberate change).** Fuji and DTA return `None`. Python
   returned -0.1 or the last value.
-- Serial line settings (7E1/8E1/8O1) come from `line_settings(id)`.
-  `artisan_devices::serial::SerialSettings` has no parity or stop-bit fields
-  yet.
+- Serial line settings (7E1/8E1/8O1) come from `line_settings(id)`, and
+  `LineSettings::serial_settings(port)` turns them into a full
+  `SerialSettings` (data bits, parity, stop bits, flow control, timeout).
+  Mark/space parity is config-only: the serialport crate can't set it.
+- Fuji and Delta DTA open via `device_for_id_with(id, transport, &DeviceOptions)`
+  with station numbers (defaults as Python's controlETpid/readBTpid). Reading
+  BT from the other controller type, which Python allows, is not ported.
+- `Transport::reset_input_buffer/reset_output_buffer` are called where Python
+  calls them. `available_ports()` lists serial ports for a device picker.
 
 ## Settings (artisan-settings)
 
