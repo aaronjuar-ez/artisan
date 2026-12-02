@@ -26,4 +26,4 @@ Core API wishes:
 
 - `Profile::from_bytes(&[u8], Format)` / `to_bytes` so callers need not go through files.
 - A builder to create a profile from `timex/temp1/temp2/timeindex` plus metadata.
-- `artisan-ble` Lebrew codec: `feed` appends to an unbounded buffer until a NUL separator arrives; a misbehaving peripheral can grow it without limit (reported to the core session).
+- `artisan-ble` Lebrew: the pending buffer is now capped (`lebrew::MAX_PENDING`) and `on_connected` starts measuring, so a colour readout is the only missing piece for colour meters.

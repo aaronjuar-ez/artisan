@@ -178,10 +178,10 @@ impl Recorder {
             elapsed_s: elapsed,
             et: temp(r.et),
             bt: temp(r.bt),
-            // The engine repeats the last rate for dropouts and seeds it with 0, so a
-            // channel without a current reading (e.g. ET of a bean-only probe) has no RoR.
-            ror_et: if r.et.is_some() { rate(r.delta_et) } else { f64::NAN },
-            ror_bt: if r.bt.is_some() { rate(r.delta_bt) } else { f64::NAN },
+            // The engine reports no rate for a channel that never had a reading (e.g. ET of
+            // a bean-only probe) and, as Artisan does, repeats the last rate during dropouts.
+            ror_et: rate(r.delta_et),
+            ror_bt: rate(r.delta_bt),
             charged: self.index_of(RoastEvent::Charge).is_some(),
             dropped: self.index_of(RoastEvent::Drop).is_some(),
         }

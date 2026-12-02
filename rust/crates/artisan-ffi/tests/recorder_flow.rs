@@ -76,3 +76,19 @@ fn fahrenheit_recorder_reports_in_settings_unit() {
     assert!((r.bt - 100.0).abs() < 1e-6);
     assert!(r.elapsed_s == 0.0);
 }
+
+#[test]
+fn bean_only_probe_has_no_et_rate() {
+    // A BT-only device (e.g. BlueDOT) never reports ET: ΔET must be missing, not 0.
+    let rec = RoastRecorder::new("bt only".into(), TempUnit::Celsius);
+    let settings = default_analysis_settings();
+    let mut last = None;
+    for i in 0..60 {
+        let t = i as f64;
+        last = Some(rec.push_sample(t, f64::NAN, 100.0 + t / 6.0, settings.clone()));
+    }
+    let r = last.unwrap();
+    assert!(r.et.is_nan());
+    assert!(r.ror_et.is_nan(), "ΔET was {}", r.ror_et);
+    assert!(r.ror_bt.is_finite() && (r.ror_bt - 10.0).abs() < 2.0, "ΔBT was {}", r.ror_bt);
+}
