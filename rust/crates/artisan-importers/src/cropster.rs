@@ -214,7 +214,7 @@ fn sheet_from_range(name: String, range: &Range<Data>) -> Sheet {
     };
     let (nrows, ncols) = (r1 as usize + 1, c1 as usize + 1);
     let mut rows = vec![vec![Cell::Empty; ncols]; nrows];
-    for ((r, c), data) in range.cells() {
+    for (r, c, data) in range.cells() {
         let (ar, ac) = (r + r0 as usize, c + c0 as usize);
         rows[ar][ac] = cell_from_data(data);
     }

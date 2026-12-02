@@ -86,8 +86,8 @@ pub(crate) const CURVE_PREFIXA: &[&str] = &["Curva - Temp.", "Courbe Temp.", "Cu
 pub(crate) const CURVE_POSTFIXA: &[&str] = &["temp.", "temperature", "temp.", " 온도", "温度。", "温度"];
 
 pub(crate) const FLOAT_TAG_LABELS_TRANS: &[(&str, usize, &[&str])] = &[
-    ("whole_color", Some(26), &["Roast value", "Röstwert", "Nivel de tueste", "Couleur de torréfaction", "Grado di tostatura", "Grau de torra", "Степень обжарки", "로스트 값", "焙煎数値", "烘焙色值", "烘焙色值"]),
-    ("ground_color", Some(27), &["Roast value 2", "Röstwert 2", "Nivel de tueste 2", "Couleur de torréfaction 2", "Grado di tostatura 2", "Grau de torra 2", "Степень обжарки 2", "로스트 값 2", "ロースト値２", "烘焙色值 2", "烘焙色值 2"]),
+    ("whole_color", 26, &["Roast value", "Röstwert", "Nivel de tueste", "Couleur de torréfaction", "Grado di tostatura", "Grau de torra", "Степень обжарки", "로스트 값", "焙煎数値", "烘焙色值", "烘焙色值"]),
+    ("ground_color", 27, &["Roast value 2", "Röstwert 2", "Nivel de tueste 2", "Couleur de torréfaction 2", "Grado di tostatura 2", "Grau de torra 2", "Степень обжарки 2", "로스트 값 2", "ロースト値２", "烘焙色值 2", "烘焙色值 2"]),
 ];
 
 pub(crate) const STRING_TAG_LABELS_TRANS: &[(&str, Option<usize>, &[&str])] = &[

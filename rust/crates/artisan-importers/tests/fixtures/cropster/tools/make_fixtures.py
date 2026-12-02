@@ -538,6 +538,31 @@ def build_files():
         print(f"files/{name}: xls/xlsx written, expected from real xlrd")
 
 
+CHUNK_BYTES = 700_000  # each committed fixture stays well under 1 MB
+
+
+def write_variant_chunks(out_cases):
+    """Packs the cases into variants-NN.json files of at most CHUNK_BYTES each."""
+    for old in os.listdir(FIX):
+        if old.startswith("variants") and old.endswith(".json"):
+            os.remove(os.path.join(FIX, old))
+    chunks, current, size = [], [], 0
+    for case in out_cases:
+        text = json.dumps(case, ensure_ascii=False, separators=(",", ":"))
+        if current and size + len(text) > CHUNK_BYTES:
+            chunks.append(current)
+            current, size = [], 0
+        current.append(case)
+        size += len(text)
+    if current:
+        chunks.append(current)
+    for i, chunk in enumerate(chunks, start=1):
+        path = os.path.join(FIX, f"variants-{i:02d}.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"note": TZ_NOTE, "cases": chunk}, f, ensure_ascii=False, separators=(",", ":"))
+    return len(chunks)
+
+
 def main():
     os.environ.setdefault("TZ", "UTC")
     build_files()
@@ -545,9 +570,8 @@ def main():
     for c in cases:
         exp = expected_for(c["spec"])
         out_cases.append({"name": c["name"], "spec": c["spec"], "expected": exp})
-    with open(os.path.join(FIX, "variants.json"), "w", encoding="utf-8") as f:
-        json.dump({"note": TZ_NOTE, "cases": out_cases}, f, ensure_ascii=False, indent=1)
-    print(f"variants.json: {len(out_cases)} cases")
+    n = write_variant_chunks(out_cases)
+    print(f"variants-*.json: {len(out_cases)} cases in {n} chunks")
 
 
 if __name__ == "__main__":

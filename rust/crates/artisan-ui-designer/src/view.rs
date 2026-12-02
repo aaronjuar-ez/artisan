@@ -545,3 +545,66 @@ fn set_field(field: &mut Field, text: String) {
     field.text = text.clone();
     field.shown = text;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{pos2, vec2, Rect, RawInput};
+
+    fn sample() -> Profile {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../src/test/data/profile1.alog");
+        Profile::load(path).expect("sample profile loads")
+    }
+
+    fn run_frames(view: &mut DesignerView, frames: usize) {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx, false);
+        for _ in 0..frames {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1100.0, 700.0))),
+                ..Default::default()
+            };
+            let _ = ctx.run_ui(input, |ui| view.ui(ui));
+        }
+    }
+
+    #[test]
+    fn view_renders_sample_profile() {
+        let mut view = DesignerView::from_profile(sample(), 0, DesignerOptions::default()).unwrap();
+        run_frames(&mut view, 3);
+    }
+
+    #[test]
+    fn view_renders_default_and_degenerate_designers() {
+        let d = Designer::new_default('F', true, true, DesignerOptions::default()).unwrap();
+        let mut view = DesignerView::new(d, sample());
+        run_frames(&mut view, 2);
+
+        // two points: the spline cannot be fitted; the view must still draw
+        let mut tiny = Designer::new_default('C', false, false, DesignerOptions::default()).unwrap();
+        tiny.timex.truncate(2);
+        tiny.temp1.truncate(2);
+        tiny.temp2.truncate(2);
+        let mut view = DesignerView::new(tiny, sample());
+        run_frames(&mut view, 2);
+    }
+
+    #[test]
+    fn create_profile_converts_and_keeps_mode() {
+        let view = DesignerView::from_profile(sample(), 0, DesignerOptions::default()).unwrap();
+        let p = view.create_profile().unwrap();
+        assert_eq!(p.mode(), 'C');
+        assert_eq!(p.timex().len(), p.temp1().len());
+        assert!(p.timex().len() > 100, "one-second grid");
+        assert_eq!(p.title(), sample().title(), "other keys kept from the base profile");
+    }
+
+    #[test]
+    fn take_profile_returns_created_once() {
+        let mut view = DesignerView::from_profile(sample(), 0, DesignerOptions::default()).unwrap();
+        assert!(view.take_profile().is_none());
+        view.created = Some(view.create_profile().unwrap());
+        assert!(view.take_profile().is_some());
+        assert!(view.take_profile().is_none());
+    }
+}

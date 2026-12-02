@@ -64,7 +64,10 @@ for n, typ in (("float_tag_labels_trans", "usize"), ("string_tag_labels_trans", 
         continue
     rows = []
     for tag, pos, trans in ns[n]:
-        p = "None" if pos is None else f"Some({pos})"
+        if typ == "usize":
+            p = str(pos)
+        else:
+            p = "None" if pos is None else f"Some({pos})"
         rows.append(f"    ({rs_str(tag)}, {p}, {rs_list(trans)}),")
     lines.append(f"pub(crate) const {const_name(n)}: &[(&str, {typ}, &[&str])] = &[")
     lines.extend(rows)
