@@ -420,6 +420,13 @@ dependencies = [
 [[package]]
 name = "artisan-transposer"
 version = "0.1.0"
+dependencies = [
+ "artisan-profile",
+ "artisan-pyliteral",
+ "artisan-units",
+ "serde_json",
+ "thiserror 1.0.69",
+]
 
 [[package]]
 name = "artisan-ui"
@@ -455,6 +462,10 @@ dependencies = [
  "egui_plot",
  "thiserror 1.0.69",
 ]
+
+[[package]]
+name = "artisan-ui-pid"
+version = "0.1.0"
 
 [[package]]
 name = "artisan-ui-properties"
