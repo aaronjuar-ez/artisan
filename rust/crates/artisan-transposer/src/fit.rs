@@ -147,8 +147,8 @@ mod tests {
     fn fit_strings() {
         assert_eq!(fit_to_string(None), "");
         assert_eq!(fit_to_string(Some(&[1.0, 0.0])), "x");
-        assert_eq!(fit_to_string(Some(&[0.5, -3.0])), "0.5*x - 3");
-        assert_eq!(fit_to_string(Some(&[-0.25, 0.0, 10.0])), "-0.25*x^2 + 10");
+        assert_eq!(fit_to_string(Some(&[0.5, -3.0])), "0.5000*x - 3");
+        assert_eq!(fit_to_string(Some(&[-0.25, 0.0, 10.0])), "-0.2500*x^2 + 10");
         assert_eq!(fit_to_string(Some(&[0.0, 0.0, 0.0])), "");
     }
 
