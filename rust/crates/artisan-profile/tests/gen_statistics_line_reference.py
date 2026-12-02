@@ -98,9 +98,6 @@ class _Font:
     def get_family(self):
         return 'sans'
 
-class _Patches:
-    pass
-
 weight_units = ('g', 'Kg', 'lb', 'oz')
 
 def right_to_left(locale):

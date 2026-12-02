@@ -440,7 +440,8 @@ impl Profile {
         c
     }
 
-    fn triple(&self, key: &str) -> Option<(f64, f64, String)> {
+    /// A `[value, value, unit]` field such as `weight` or `volume`, `None` if it is not that shape.
+    pub(crate) fn triple(&self, key: &str) -> Option<(f64, f64, String)> {
         let seq = self.get(key)?.as_seq()?;
         if seq.len() < 3 {
             return None;

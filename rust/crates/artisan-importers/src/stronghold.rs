@@ -16,7 +16,8 @@ use crate::util::{encode_local_strict, py_float, py_round, raise, string_to_seco
 use crate::{file_stem, ImportError, ImportOptions};
 
 /// Control columns that become special events, with their Artisan event type.
-const EVENT_COLUMNS: [(&str, i64); 5] = [("DrumHeater", 0), ("DrumSpeed", 1), ("Halogen", 2), ("Air", 3), ("Blower", 4)];
+const EVENT_COLUMNS: [(&str, i64); 5] =
+    [("DrumHeater", 0), ("DrumSpeed", 1), ("Halogen", 2), ("Air", 3), ("Blower", 4)];
 
 /// Machine layout chosen by the header width.
 struct Layout {

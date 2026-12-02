@@ -5,17 +5,22 @@
 //! the numbers behind it are built here. Placement and drawing belong to the GUI.
 //!
 //! Checked against the Python code run on `src/test/data/profile1.alog` and modified copies
-//! (`tests/gen_stats_reference.py`, `tests/stats_reference.rs`).
+//! (`tests/gen_stats_reference.py`, `tests/stats_reference.rs`; `tests/gen_statistics_line_reference.py`,
+//! `tests/statistics_line_reference.rs` for the statistics line).
 //!
-//! Not ported: the statistics line of `writecharacteristics` (its modes 0 to 3, which need
-//! curveSimilarity), the other summary types (title, date, weights, roaster, cupping, BBP), the
-//! right-to-left layout, and the phase fills (`statisticsflags[1]`), which are geometry.
+//! The statistics line that `writecharacteristics` writes under the chart is ported for
+//! `statisticsmode` 0 and 1 ([`statistics_line`]). Not ported: its modes 2 and 3 (energy and CO2),
+//! the other summary types (title, date, weights, roaster, cupping, BBP), the right-to-left
+//! layout, and the phase fills (`statisticsflags[1]`), which are geometry.
 
 use crate::analysis::AucParams;
-use crate::computed::{AucBegin, ComputedInfo};
-use crate::util::round_even;
+use crate::computed::{default_auc_base, AucBegin, ComputedInfo, ComputedOptions, RoastData};
+use crate::similarity::{curve_similarity, SimilarityCurves};
+use crate::util::{at, float2float, round_even, volume_increase, weight_loss, weight_unit_index};
 use crate::Profile;
-use artisan_units::string_from_seconds;
+use artisan_units::{abbrev_string, render_weight, string_from_seconds};
+use artisan_pyliteral::Value;
+use chrono::{DateTime, Datelike, FixedOffset, Timelike};
 
 /// The statistics settings that change the text (Artisan's `statisticsflags` and
 /// `LCDdecimalplaces`, `percent_decimals`).
@@ -337,4 +342,371 @@ fn trim_lines(text: &str, max_chars: usize) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+// ---- the statistics line (`writecharacteristics`, statisticsmode 0 and 1)
+
+/// Which statistics line to write (`statisticsmode`). Modes 2 and 3 (energy and CO2) are not
+/// ported.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LineMode {
+    /// Mode 0: `MET=`, `RoR=`, `AUC=`, `CM=` (only with a background) and `FC=`.
+    Standard,
+    /// Mode 1: roast date and time, beans, total time, weight, weight loss, volume increase and
+    /// colours. Artisan's default.
+    #[default]
+    RoastProperties,
+}
+
+/// The settings that change the statistics line.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StatsLineOptions {
+    /// Whether the line is written at all (`statisticsflags[3]`).
+    pub show: bool,
+    pub mode: LineMode,
+    /// `LCDdecimalplaces` as a switch: MET has one decimal when true, none when false.
+    pub lcd_decimals: bool,
+    /// The AUC settings (`AUCbegin`, `AUCbaseFlag`, `AUCbase`), and `percent_decimals` for the
+    /// percentages of mode 1.
+    pub computed: ComputedOptions,
+    /// Offset of the zone the roast date is shown in, in seconds east of UTC. Artisan shows the
+    /// local time at `roastepoch` (`QDateTime.fromSecsSinceEpoch`), so the caller supplies the
+    /// viewer's offset at that instant.
+    pub utc_offset_seconds: i32,
+}
+
+impl Default for StatsLineOptions {
+    /// Artisan's defaults: statistics on, mode 1, one decimal for MET, UTC.
+    fn default() -> Self {
+        Self {
+            show: true,
+            mode: LineMode::RoastProperties,
+            lcd_decimals: true,
+            computed: ComputedOptions::default(),
+            utc_offset_seconds: 0,
+        }
+    }
+}
+
+/// The statistics line under the chart (`writecharacteristics`), or `None` where Python writes
+/// no line: statistics off, no CHARGE, a value that cannot be computed (Python's exception
+/// stops the label), or no roast date for mode 1.
+///
+/// `background` is the background profile. It is only used for CM in mode 0.
+pub fn statistics_line(
+    profile: &Profile,
+    background: Option<&Profile>,
+    opts: &StatsLineOptions,
+) -> Option<String> {
+    if !opts.show {
+        return None;
+    }
+    let data = profile.roast_data();
+    // The statistics are written only after CHARGE (`timeindex[0] > -1`).
+    if data.ti[0] <= -1 {
+        return None;
+    }
+    match opts.mode {
+        LineMode::Standard => standard_line(&data, background, opts),
+        LineMode::RoastProperties => roast_properties_line(profile, &data, opts),
+    }
+}
+
+fn auc_params(data: &RoastData, opts: &StatsLineOptions) -> AucParams {
+    AucParams {
+        begin: opts.computed.auc_begin,
+        base_from_bt: opts.computed.auc_base_from_bt,
+        base: opts.computed.auc_base.unwrap_or_else(|| default_auc_base(data.mode)),
+    }
+}
+
+/// Mode 0: `MET=213.6C   RoR=12.6C/min   AUC=541C*min   CM=4.0/2.0C   FC=1:39min`.
+fn standard_line(
+    data: &RoastData,
+    background: Option<&Profile>,
+    opts: &StatsLineOptions,
+) -> Option<String> {
+    let roast = data.roast(auc_params(data, opts));
+    let ti = data.ti;
+    let mode = data.mode;
+    let tp = roast.find_tp();
+    // LP is BT at TP (1000 when there is no TP index). `temp2[TP]` raises when out of range.
+    let lp = if tp >= 0 { at(&data.bt, tp)? } else { 1000.0 };
+
+    // MET: highest ET from TP to DROP, or to the end without a DROP. Python's max() raises on an
+    // empty slice, which leaves out the MET part.
+    let et_range = if ti[6] > 0 && tp < ti[6] {
+        py_slice(&data.et, tp, Some(ti[6]))
+    } else {
+        py_slice(&data.et, tp, None)
+    };
+    let met = et_range
+        .iter()
+        .copied()
+        .reduce(|best, v| if v > best { v } else { best })
+        .filter(|&m| m > 0.0)
+        .map(|m| {
+            let text = if opts.lcd_decimals {
+                format!("{m:.1}")
+            } else {
+                format!("{m:.0}")
+            };
+            format!("MET={text}{mode}   ")
+        });
+
+    // RoR: BT rise from TP to DROP, per minute. The DROP index is used even when it is 0.
+    let ror = {
+        let bt_drop = at(&data.bt, ti[6])?;
+        let span = at(&data.timex, ti[6])? - at(&data.timex, ti[0])?;
+        if span == 0.0 {
+            return None;
+        }
+        format!("{:.1}", ((bt_drop - lp) / span) * 60.0)
+    };
+
+    // AUC: the BT area from the AUC begin event, which Python takes from `ts(tp=TP_index)[2]`.
+    let (_, _, auc_bt, _) = roast.ts_at(None, None, Some(tp));
+
+    // CM: curve similarity against the background (`curveSimilarity`), (ET, BT) RMSE.
+    let (det, dbt) = match background {
+        Some(bg) => {
+            let b = bg.roast_data();
+            let roast_curves = SimilarityCurves {
+                timex: &data.timex,
+                temp1: &data.et,
+                temp2: &data.bt,
+                drop: drop_index(ti[6]),
+            };
+            let bg_curves = SimilarityCurves {
+                timex: &b.timex,
+                temp1: &b.et,
+                temp2: &b.bt,
+                drop: drop_index(b.ti[6]),
+            };
+            curve_similarity(&roast_curves, &bg_curves, data.dry_target)
+        }
+        None => (None, None),
+    };
+
+    // FC: FCs to FCe, or FCs to DROP without FCe. Python keeps the string from `[1:]`, which
+    // drops the first character: the leading zero of `01:39`, so `1:39`, and the first digit of
+    // `10:17`, so `0:17`.
+    let span = |a: i64, b: i64| Some(at(&data.timex, a)? - at(&data.timex, b)?);
+    let fc_secs = if ti[2] > 0 && ti[3] > 0 {
+        span(ti[3], ti[2])
+    } else if ti[2] > 0 && ti[6] > 0 {
+        span(ti[6], ti[2])
+    } else {
+        None
+    };
+    let fc = fc_secs.map(|s| string_from_seconds(s, true).chars().skip(1).collect::<String>());
+
+    let txt = |v: Option<f64>| match v {
+        Some(x) if x != -1.0 && !x.is_nan() => format!("{x:.1}"),
+        _ => "\u{2013}\u{2013}".to_owned(),
+    };
+    let mut line = met.unwrap_or_default();
+    line.push_str(&format!("RoR={ror}{mode}/min   AUC={auc_bt}C*min"));
+    if det.is_some() || dbt.is_some() {
+        line.push_str(&format!("   CM={}/{}{mode}", txt(det), txt(dbt)));
+    }
+    if let Some(fc) = fc {
+        line.push_str(&format!("   FC={fc}min"));
+    }
+    Some(line)
+}
+
+/// Mode 1: `5/30/25, 15:32   Ethiopia Guji Shakiso, f…   |   10:17   2kg   -14.1%   10.2%`.
+fn roast_properties_line(profile: &Profile, data: &RoastData, opts: &StatsLineOptions) -> Option<String> {
+    let sep = "   ";
+    let pd = opts.computed.percent_decimals;
+
+    // `roastdate` is the local time at roastepoch. The date uses the en_US short format
+    // `M/d/yy` that Qt gives for QLocale().
+    let epoch = profile.roast_epoch()?;
+    let offset = FixedOffset::east_opt(opts.utc_offset_seconds)?;
+    let when = DateTime::from_timestamp(epoch, 0)?.with_timezone(&offset);
+    let date = format!(
+        "{}/{}/{:02}",
+        when.month(),
+        when.day(),
+        when.year().rem_euclid(100)
+    );
+    // `roastdate.time().toString()[:-3]`
+    let time = format!("{:02}:{:02}", when.hour(), when.minute());
+    let mut msg = date;
+    if time != "00:00" {
+        msg = format!("{msg}, {time}");
+    }
+
+    if let Some(beans) = profile.str_field("beans").filter(|b| !b.is_empty()) {
+        msg.push_str(&format!("{sep}{}", abbrev_string(&beans.replace('\n', " "), 25)));
+    }
+
+    // Total time: CHARGE to DROP. Without a DROP the end is the last sample.
+    let n = data.timex.len() as i64;
+    let start = if data.ti[0] != -1 && data.ti[0] < n {
+        at(&data.timex, data.ti[0])?
+    } else {
+        0.0
+    };
+    let end = if data.ti[6] > 0 && data.ti[6] < n {
+        at(&data.timex, data.ti[6])?
+    } else {
+        *data.timex.last()?
+    };
+    let total = end - start;
+    if total > 0.0 {
+        msg.push_str(&format!("{sep}|{sep}{}", string_from_seconds(total, false)));
+    }
+
+    if let Some((green, roasted, unit)) = profile.triple("weight") {
+        if green != 0.0 {
+            let idx = weight_unit_index(&unit)? as isize;
+            let amount = render_weight(green, idx, idx, false, 0, true).ok()?;
+            msg.push_str(&format!("{sep}{amount}"));
+            if roasted != 0.0 {
+                msg.push_str(&format!("{sep}{}%", neg_percent(weight_loss(green, roasted), pd)));
+            }
+        }
+    }
+
+    if let Some((green, roasted, _)) = profile.triple("volume") {
+        if green != 0.0 && roasted != 0.0 {
+            let gain = volume_increase(green, roasted);
+            msg.push_str(&format!("{sep}{}%", rounded_percent(gain, pd)));
+        }
+    }
+
+    // Colours: whole and ground both set, or only ground. Whole alone shows nothing.
+    let whole = profile.get("whole_color").filter(|v| is_truthy(v));
+    let ground = profile.get("ground_color").filter(|v| is_truthy(v));
+    match (whole, ground) {
+        (Some(w), Some(g)) => msg.push_str(&format!("{sep}#{}/{}", py_float2str(w), py_float2str(g))),
+        (None, Some(g)) => msg.push_str(&format!("{sep}#{}", py_float2str(g))),
+        _ => {}
+    }
+    Some(msg)
+}
+
+/// The DROP index for curve similarity: `None` when DROP is not set (`timeindex[6]` is 0).
+fn drop_index(drop: i64) -> Option<usize> {
+    (drop > 0).then_some(drop as usize)
+}
+
+/// Python's `v[start:end]` (negative bounds count from the end, bounds are clamped).
+fn py_slice(v: &[f64], start: i64, end: Option<i64>) -> &[f64] {
+    let n = v.len() as i64;
+    let norm = |i: i64| if i < 0 { (i + n).max(0) } else { i.min(n) };
+    let (s, e) = (norm(start), end.map_or(n, norm));
+    if s >= e {
+        &[]
+    } else {
+        &v[s as usize..e as usize]
+    }
+}
+
+/// Python truthiness of a stored value, as `if self.whole_color` sees it.
+fn is_truthy(v: &Value) -> bool {
+    match v {
+        Value::None => false,
+        Value::Bool(b) => *b,
+        Value::Int(i) => *i != 0,
+        Value::Float(f) => *f != 0.0,
+        Value::Str(s) => !s.is_empty(),
+        _ => true,
+    }
+}
+
+/// Python's `float2str` on a colour: `f'{n}'` with trailing zeros and then dots removed. For an
+/// int this drops the zeros of the number itself: 40 gives `4`.
+fn py_float2str(v: &Value) -> String {
+    let text = match v {
+        Value::Int(i) => i.to_string(),
+        Value::Float(f) => py_float_repr(*f),
+        Value::Bool(b) => (if *b { "True" } else { "False" }).to_owned(),
+        _ => String::new(),
+    };
+    text.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
+/// `float2float(x, pd)` as Python prints it: an int when `pd` is 0, else a float.
+fn rounded_percent(x: f64, pd: usize) -> String {
+    if pd == 0 {
+        (round_even(x) as i64).to_string()
+    } else {
+        py_float_repr(float2float(x, pd))
+    }
+}
+
+/// `-1*float2float(loss, pd)` as Python prints it, so a zero loss reads `-0.0`.
+fn neg_percent(loss: f64, pd: usize) -> String {
+    if pd == 0 {
+        (-(round_even(loss) as i64)).to_string()
+    } else {
+        py_float_repr(-float2float(loss, pd))
+    }
+}
+
+/// Python's `repr()` of a float: the shortest text that reads back as the same value, with an
+/// exponent outside 1e-4 to 1e16 (`1e-05`).
+fn py_float_repr(x: f64) -> String {
+    if x.is_nan() {
+        return "nan".to_owned();
+    }
+    if x.is_infinite() {
+        return if x > 0.0 { "inf" } else { "-inf" }.to_owned();
+    }
+    if x != 0.0 && !(1e-4..1e16).contains(&x.abs()) {
+        let text = format!("{x:e}");
+        let (mantissa, exp) = text.split_once('e').unwrap_or((&text, "0"));
+        let exp: i32 = exp.parse().unwrap_or(0);
+        let sign = if exp < 0 { '-' } else { '+' };
+        return format!("{mantissa}e{sign}{:02}", exp.abs());
+    }
+    format!("{x:?}")
+}
+
+#[cfg(test)]
+mod line_tests {
+    use super::*;
+
+    #[test]
+    fn float_repr_matches_python() {
+        assert_eq!(py_float_repr(14.0), "14.0");
+        assert_eq!(py_float_repr(14.1), "14.1");
+        assert_eq!(py_float_repr(-0.0), "-0.0");
+        assert_eq!(py_float_repr(1e-5), "1e-05");
+        assert_eq!(py_float_repr(1e16), "1e+16");
+        assert_eq!(py_float_repr(1e15), "1000000000000000.0");
+    }
+
+    #[test]
+    fn colour_text_drops_trailing_zeros_of_ints_too() {
+        // Python: float2str(40) is f'{40}'.rstrip('0') = '4'; float2str(40.0) is '40'.
+        assert_eq!(py_float2str(&Value::Int(40)), "4");
+        assert_eq!(py_float2str(&Value::Int(45)), "45");
+        assert_eq!(py_float2str(&Value::Float(40.0)), "40");
+        assert_eq!(py_float2str(&Value::Float(55.5)), "55.5");
+    }
+
+    #[test]
+    fn python_slices() {
+        let v = [1.0, 2.0, 3.0, 4.0];
+        assert_eq!(py_slice(&v, 1, Some(3)), &[2.0, 3.0]);
+        assert_eq!(py_slice(&v, 2, None), &[3.0, 4.0]);
+        assert_eq!(py_slice(&v, -1, None), &[4.0]);
+        assert!(py_slice(&v, 9, None).is_empty());
+        assert!(py_slice(&v, 3, Some(1)).is_empty());
+    }
+
+    #[test]
+    fn percent_text_follows_the_int_or_float_branch() {
+        // float2float(x, 0) is an int, so -1*int of a zero loss is "0", not "-0.0".
+        assert_eq!(neg_percent(0.0, 0), "0");
+        assert_eq!(neg_percent(0.0, 1), "-0.0");
+        assert_eq!(neg_percent(14.05, 0), "-14");
+        assert_eq!(rounded_percent(10.2, 0), "10");
+        assert_eq!(rounded_percent(10.24, 1), "10.2");
+    }
 }

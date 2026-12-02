@@ -81,11 +81,16 @@ Tested against an in-process tokio-modbus TCP server. Known differences:
 
 Phase bar text (`writestatistics`) and summary lines (`statsSummary`), checked against
 the Python code run on profile1.alog and modified copies (`tests/gen_stats_reference.py`,
-15 bar and 8 summary cases, exact strings and 1e-9 numbers).
+15 bar and 8 summary cases, exact strings and 1e-9 numbers). The statistics line under the
+chart (`writecharacteristics`, modes 0 and 1) is checked by `tests/gen_statistics_line_reference.py`
+and `tests/statistics_line_reference.rs`: 44 cases, 39 with a line and 5 with none, 5 of them
+with a background for CM.
 
 Scope. Ported: phase times and shares, phase rises and rates, the AUC line, and the
-Drying, Maillard and Finishing lines. Not ported: `writecharacteristics`'s statistics
-line (modes 0 to 3; mode 0 needs curveSimilarity), the other summary types (title,
+Drying, Maillard and Finishing lines. Ported too: the statistics line for `statisticsmode`
+0 (MET, RoR, AUC, CM, FC) and 1 (date, beans, total time, weight, weight loss, volume
+increase, colours), as `artisan_profile::stats::statistics_line`. Not ported: the statistics
+line for modes 2 and 3 (energy and CO2), the other summary types (title,
 date, roaster, weights, density, cupping, BBP and so on: codes 1 to 15, 17 to 27,
 31 to 36), right-to-left layout, and the phase fills (geometry, drawn by the GUI).
 
@@ -113,6 +118,61 @@ date, roaster, weights, density, cupping, BBP and so on: codes 1 to 15, 17 to 27
 - **Deviation: GUI summary shows four lines, not Artisan's default set.** The default
   `summarystatstypes` includes many items that are not ported (see Scope).
 
+The statistics line (`writecharacteristics`, modes 0 and 1, left to right only):
+
+- **AUC on the line is the BT area (mirrored).** canvas.py:15813 does
+  `_,_,tsb,_ = self.aw.ts(tp=TP_index)`, which takes index 2 of `profileAUC`'s return
+  (main.py:24399), the BT area. The stored `computed['AUC']` (main.py:16660) is the same
+  value. The label says `AUC=` but it is not the ET area.
+- **`ts(tp=...)` treats TP index 0 as not given (mirrored).** main.py:24357 is `if tp:`.
+  When findTPint finds no TP and returns 0, an AUC that starts at TP searches the TP again.
+  `Roast::ts_at` copies this.
+- **The FC period loses its first character (likely bug, mirrored).** canvas.py:15806 and
+  15808 take `stringfromseconds(...)[1:]` with the default leading zero, so `01:39` shows
+  `1:39` and `10:17` shows `0:17`. The Rust text is built the same way.
+- **RoR reads DROP even when DROP is unset (mirrored).** canvas.py:15812 indexes
+  `temp2[timeindex[6]]` and `timex[timeindex[6]]`, so with no DROP it reads index 0 and gives
+  a negative rate (`RoR=-3.4C/min` in the reference case `m0_no_drop`). The divisor is 0
+  only when DROP and CHARGE share a timestamp; then Python raises ZeroDivisionError and no
+  line is written.
+- **MET runs to the end without DROP (mirrored).** canvas.py:15793 uses `temp1[TP:]` when
+  there is no DROP. MET is left out when the maximum is not above 0 (canvas.py:15840), and
+  `LCDdecimalplaces` picks `%.1f` or `%.0f` (canvas.py:15799). The Arabic branch is skipped.
+- **CM shows `––` for a missing value and is left out only when both are missing
+  (canvas.py:15820, 15843).** With no background, `curveSimilarity` gives `(None, None)`
+  (main.py `curveSimilarity`), so the line has no CM part.
+- **Total time runs to the last sample without DROP (canvas.py:15852).** `timex[-1]` is
+  used when DROP is 0. A DROP before CHARGE gives a negative total, which is then left out
+  (`> 0` test).
+- **Weight loss is `-0.0%` when roasted weight exceeds green (likely bug, mirrored).**
+  canvas.py:15887 prints `-1*float2float(weight_loss(...))`. `weight_loss` gives `0.0`
+  (main.py:25726), and `-1*0.0` prints `-0.0`. With `percent_decimals` 0, `float2float`
+  returns an int (util.py:754), so the same case prints `0%`.
+- **Colours lose trailing zeros of the number itself (likely bug, mirrored).**
+  `float2str` (util.py:767-768) is `f'{n}'.rstrip('0').rstrip('.')`, so the int colour 40
+  prints `4` and 100 prints `1`. A float 40.0 prints `40`. The Rust port follows the stored
+  type (`Value::Int` or `Value::Float`). Whole colour alone shows nothing (canvas.py:15890
+  and 15892 are the left-to-right `if`/`elif`).
+- **Date and time (mode 1).** canvas.py:15850 uses `roastdate.time().toString()[:-3]`
+  and omits `00:00` (canvas.py:15877, left-to-right). The date uses `QLocale().dateFormat(ShortFormat)`,
+  which depends on the locale; the port uses the English short format `M/d/yy`. The zone is
+  the local time at `roastepoch` (main.py:15981). `roasttzoffset` is not used on load (the
+  comment at canvas.py:1244 says so), so the Rust port takes the zone's offset as an input.
+  The GUI gives the local zone at roastepoch (chrono `Local`).
+- **No `roastepoch`, no line (deviation).** main.py:15981 sets `roastdate` only when the
+  profile has `roastepoch`. Otherwise Python keeps the date from the last roast or the
+  session, which the file cannot give. The port returns no line.
+- **Exceptions leave no line (mirrored).** A Python exception inside `writecharacteristics`
+  is caught at canvas.py:16027, which logs it, and `set_xlabel` is not called, so the chart
+  keeps its old text. The port returns `None`.
+- **Statistics off or no CHARGE shows the default xlabel (canvas.py:16022).** That is not a
+  statistics line, so the port returns `None`.
+- **Default mode is 1 (canvas.py:651).** The GUI shows mode 1 and needs no background.
+- **Deviation: the alarm TP is not used.** profileAUC prefers `TPalarmtimeindex` (runtime
+  state, main.py:24350 area) over the searched TP. The port always searches.
+- **Deviation: the GUI passes no background.** So CM never shows in the GUI until
+  `app.rs` passes the background profile (see the report of the port).
+
 ## PID (artisan-pid)
 
 Checked against traces from the original pid.py and the extracted
@@ -137,6 +197,60 @@ unmodified Python importers on synthetic fixtures. Cropster is not ported yet
   instead of extending, so the `'Timestamp' in` check never matches.
 - **Loring burner events.** The fraction burner/100 is rounded to 0 or 1
   instead of a percent.
+
+### Stronghold and ROEST importers (artisan-importers)
+
+`stronghold.rs` ports `extractProfileStrongholdXLSX` and `roest.rs` ports
+`extractProfileRoestCSV` only (the network functions are not ported). Both are
+checked against the unmodified Python extractors (`tests/fixtures/tools/harness.py`)
+on the 9 Stronghold and 2 ROEST samples, and on edge cases from
+`tools/make_fixtures.py`. Key order and values must match. Python bugs mirrored on
+purpose:
+
+- **Stronghold missing-ET branch writes temp2 (dead code, mirrored).**
+  stronghold.py:119 sets `temp2` where `temp1` is meant. Every layout has an ET
+  column, so the branch never runs on real files.
+- **Stronghold `etypes[0]` is overwritten.** stronghold.py:166-167 sets it to
+  `<alt_etypes[1]>HS`, so the sanity list gives `DrumHS`.
+- **Stronghold drops rows whose Time is not text.** stronghold.py:93 runs
+  `stringtoseconds(str(value))`. A numeric or time-formatted cell becomes a string
+  with no `mm:ss` or `hhhmm` form, so the row is skipped.
+- **Stronghold IT/DT conversion is unguarded.** stronghold.py:129 and 133 call
+  `float()` outside the per-row try. An empty cell fails the whole import, while
+  a bad Time only skips its row.
+- **Stronghold S8X/S9X size is int 0.** stronghold.py:76 is commented out, so
+  `roastersize` stays at the initial `0`.
+- **Stronghold first control value of -1 is no event.** stronghold.py:153
+  starts `last_value` at -1.
+- **Stronghold unknown header width.** The 9/10/12/13 dispatch has no `else`
+  (stronghold.py:55-78). The profile then has only `roastertype` and
+  `roasterheating`.
+- **ROEST drum flip-back.** roest.py:355-370: the last drum event is removed, then
+  the heater state is reset (362-363, where the drum state is meant), then a new
+  drum event is appended anyway.
+- **ROEST missing "Drum temp" column.** roest.py:271 appends the -1 to `extra2`
+  (inlet) instead of `extra1`. The two lists then differ in length, which
+  Artisan may not expect.
+- **ROEST unguarded numbers.** The temperature, Power, Fan, RPM and Exhaust/Target
+  reads (roest.py:244, 249, 269, 274, 279, 284, 289, 303, 308, 314) are not in a
+  try. A bad or empty value fails the whole import. The event lines (325, 352,
+  378) are guarded, but they read the same columns. A missing Event column
+  raises KeyError (lines 258, 262).
+- **ROEST row width.** `zip(..., strict=True)` at line 233 fails the whole import
+  on a row of another width.
+- **ROEST title regex.** roest.py:173 leaves `.csv` unescaped and `re.match`
+  anchors only at the start. A batch name with a `-` in it gets no title and no
+  `roastbatchnr`.
+- **ROEST heater value uses the external mapping, fan and drum do not.** Heater
+  is `eventsExternal2InternalValue(round(v))` (roest.py:392). Fan and drum are
+  `v/10 + 1` (340, 366).
+- **ROEST CHARGE with no data rows.** The init at roest.py:229 leaves CHARGE at
+  -1, which is written as-is.
+
+Allowed differences (see `lib.rs`): Stronghold integer cells come out as floats
+(calamine), and an ET/BT date cell is its Excel serial (Python gives a datetime).
+ROEST skips blank CSV lines, where Python fails. Stronghold needs no flavor
+labels, so there is no `*_with_flavors` variant.
 
 ## Bluetooth (artisan-ble)
 
@@ -1021,8 +1135,8 @@ Mirrored unless marked otherwise.
   both. The app can hide them.
 - The Source list uses `deltaLabelUTF8` "Delta" (Linux). The caller can set other names, and the
   four Slider names of the Action column (`etypesf`, default Air, Drum, Damper, Burner).
-- Status and Value keep Python's header labels, although the task brief called them "Beep" and
-  "Temp".
+- The headers are Python's (`createalarmtable`: Status, Value), not the names in the task
+  brief ("Temp").
 
 ### Not ported
 
@@ -1036,13 +1150,13 @@ Mirrored unless marked otherwise.
 
 ### Tests
 
-- `table.rs` (32 unit tests): the add defaults, duplicate, insert and delete with guard moves,
+- `table.rs` (31 unit tests): the add defaults, duplicate, insert and delete with guard moves,
   All On and Off, clear, guard, offset and value text, `comma2dot`, one-decimal rounding ties,
   the coercions for time, source, condition and action, and the combo labels.
 - `tests/python_export.rs`: 8 hand-built tables. `tests/gen_export_reference.py` runs Python's
   `savealarms` and `exportalarmsJSON`, taken from `alarms.py` by `ast` with stub widgets and
   `comma2dot` from `util.py`. The Rust side sets the same cell states and must give the same
   `.alrm` bytes. It also reads Python's output back to the same rows.
-- `view.rs` (13 tests): the panel draws both tabs in light and dark mode with a headless egui
+- `view.rs` (12 tests): the panel draws both tabs in light and dark mode with a headless egui
   context, the row operations keep the selection, Store and Activate, save then load, error
   messages and Copy Table. The panel has not been looked at on screen.

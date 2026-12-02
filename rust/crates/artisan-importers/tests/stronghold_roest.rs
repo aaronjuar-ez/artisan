@@ -108,7 +108,7 @@ fn test_import_view(mut keys: Vec<(String, Json)>) -> Vec<(String, Json)> {
         let mut packed: Vec<(Json, Json, Json, Json)> = (0..ev.len())
             .map(|i| (ev[i].clone(), ty[i].clone(), st[i].clone(), va[i].clone()))
             .collect();
-        packed.sort_by(|a, b| a.0.as_i64().cmp(&b.0.as_i64()));
+        packed.sort_by_key(|t| t.0.as_i64());
         let set = |keys: &mut Vec<(String, Json)>, k: &str, v: Vec<Json>| {
             if let Some(slot) = keys.iter_mut().find(|(n, _)| n == k) {
                 slot.1 = Json::Array(v);

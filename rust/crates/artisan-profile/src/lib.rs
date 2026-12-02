@@ -123,6 +123,10 @@ impl Profile {
     pub fn set(&mut self, key: &str, v: Value) {
         self.data.insert(key.to_owned(), v);
     }
+    /// Removes a key, keeping the order of the others.
+    pub fn remove(&mut self, key: &str) -> Option<Value> {
+        self.data.shift_remove(key)
+    }
     pub fn str_field(&self, key: &str) -> Option<&str> {
         self.get(key).and_then(Value::as_str)
     }
@@ -163,6 +167,10 @@ impl Profile {
             }
         }
         ti
+    }
+    /// Epoch seconds of the roast start (`roastepoch`), if the file has one.
+    pub fn roast_epoch(&self) -> Option<i64> {
+        self.get("roastepoch").and_then(Value::as_i64)
     }
     /// Index into `timex` of the given event, or `None` if it is not set.
     pub fn event_index(&self, ev: RoastEvent) -> Option<usize> {

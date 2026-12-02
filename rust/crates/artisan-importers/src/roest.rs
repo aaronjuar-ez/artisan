@@ -132,16 +132,11 @@ pub fn parse(text: &str, file_name: &str, opts: &ImportOptions<'_>) -> Result<Pr
     p.insert("extradevices".into(), ints(&[202, 203, 204, 205, 206, 50]));
     p.insert("extratimex".into(), list((0..6).map(|_| list(timex.clone())).collect()));
     p.insert("extraname1".into(), strs(&["DT", "{3}", "{1}", "cracks", "XT", "total cracks"]));
-    p.insert(
-        "extratemp1".into(),
-        list(vec![floats(&extra[0]), floats(&extra[2]), floats(&extra[4]), floats(&extra[6]), floats(&extra[8]), floats(&extra[10])]),
-    );
+    let pick = |idx: &[usize]| list(idx.iter().map(|&k| floats(&extra[k])).collect());
+    p.insert("extratemp1".into(), pick(&[0, 2, 4, 6, 8, 10]));
     p.insert("extramathexpression1".into(), strs(&[""; 6]));
     p.insert("extraname2".into(), strs(&["IT", "{0}", "event", "pressure", "target", "Extra 2"]));
-    p.insert(
-        "extratemp2".into(),
-        list(vec![floats(&extra[1]), floats(&extra[3]), floats(&extra[5]), floats(&extra[7]), floats(&extra[9]), floats(&extra[11])]),
-    );
+    p.insert("extratemp2".into(), pick(&[1, 3, 5, 7, 9, 11]));
     p.insert("extramathexpression2".into(), strs(&[""; 6]));
     p.insert(
         "extraCurveVisibility1".into(),
@@ -207,7 +202,7 @@ fn drum_step(drum: &mut Ctl, heater: &mut Ctl, ev: &mut SpecialEvents, i: i64, v
     Ok(())
 }
 
-/// One power sample, which drives the heater event (roest.py:369-395). The value goes
+/// One power sample, which drives the heater event (roest.py:376-394). The value goes
 /// through the external-to-internal mapping, unlike the fan and drum values.
 fn heater_step(
     heater: &mut Ctl,
