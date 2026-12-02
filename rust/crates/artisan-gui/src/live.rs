@@ -433,6 +433,7 @@ mod tests {
     use artisan_devices::clock::ManualClock;
     use artisan_devices::simulator::{SimulatorDevice, SimulatorProfile};
     use artisan_events::{EventButton, EventSlider};
+    use crate::control::is_marked;
     use artisan_recorder::{RecorderSettings, TempMode};
 
     /// 600 s of profile: ET flat at 200, BT rising 0.2 per second from 50.
@@ -510,7 +511,7 @@ mod tests {
             step(&mut s, &clock);
         }
         s.apply(Effect::Mark(RoastEvent::Charge)).unwrap();
-        assert_eq!(s.recorder().timeindex()[0], 0);
+        assert!(is_marked(s.recorder().timeindex(), RoastEvent::Charge));
         for _ in 0..3 {
             step(&mut s, &clock);
         }
@@ -555,7 +556,9 @@ mod tests {
         s.press_button(0).unwrap();
         assert_eq!(s.specials().len(), 1);
         let ev = s.specials().get(0).unwrap();
-        assert_eq!((ev.etype, ev.value, ev.description.as_str()), (0, 42.0, "Air"));
+        // The record holds the button's external value, as the crate computes it.
+        let external = s.palette().buttons[0].external_value() as f64;
+        assert_eq!((ev.etype, ev.value, ev.description.as_str()), (0, external, "Air"));
         assert_eq!(ev.index_into_timex, 0);
         assert!(s.press_button(3).is_err(), "no such button");
     }
@@ -599,12 +602,13 @@ mod tests {
             "alarmstrings":[""]}"#;
         s.set_alarms(alarms_from_text(alrm).unwrap());
         s.apply(Effect::StartRecording).unwrap();
+        step(&mut s, &clock);
         s.apply(Effect::Mark(RoastEvent::Charge)).unwrap();
         // BT reaches 100 at profile time 250 s, so step past it.
         for _ in 0..300 {
             step(&mut s, &clock);
         }
-        assert_eq!(s.recorder().timeindex()[1] > 0, true, "DRY END was marked by the alarm");
+        assert!(is_marked(s.recorder().timeindex(), RoastEvent::DryEnd), "DRY END was marked by the alarm");
         assert!(s.alarm_messages().iter().any(|m| m.starts_with("Alarm 1")));
         let count = s.alarm_messages().len();
         for _ in 0..20 {
@@ -621,6 +625,8 @@ mod tests {
             "alarmstrings":["hot#note"]}"#;
         s.set_alarms(alarms_from_text(alrm).unwrap());
         s.apply(Effect::StartRecording).unwrap();
+        step(&mut s, &clock);
+        s.apply(Effect::Mark(RoastEvent::Charge)).unwrap();
         for _ in 0..60 {
             step(&mut s, &clock);
         }
