@@ -482,8 +482,12 @@ mod tests {
         let ctx = egui::Context::default();
         artisan_ui::theme::apply(&ctx, false);
         let mut v = view_with_pair();
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| v.ui(ui));
         let mut empty = ComparatorView::new(CompareSettings::default());
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| empty.ui(ui));
+        for _ in 0..2 {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| v.ui(ui));
+            out.textures_delta.clear();
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| empty.ui(ui));
+            out.textures_delta.clear();
+        }
     }
 }

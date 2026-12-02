@@ -25,9 +25,11 @@ pub use uuid::{uuid, Uuid};
 pub mod acaia;
 pub mod bluedot;
 pub mod colortrack;
+pub mod ikawa;
 pub mod kaleido;
 pub mod lebrew;
 pub mod mugma;
+pub mod santoker_cube;
 pub mod santoker_r;
 
 /// A device name prefix used for discovery, with an optional required manufacturer data key.
@@ -127,6 +129,11 @@ pub enum Reading {
     ColorSample(f64),
     /// Lebrew RoastSee NEXT measurement set.
     Lebrew(lebrew::Snapshot),
+    /// IKAWA machine status (fan, heater, state, humidity, ...). BT and ET are also sent as
+    /// [`Reading::BeanTemperature`] and [`Reading::EnvironmentTemperature`].
+    Ikawa(ikawa::Status),
+    /// Santoker Cube value or roast milestone that has no dedicated variant.
+    SantokerCube(santoker_cube::Event),
     /// A write the device needs performed (handshake, notification configuration).
     /// Must be performed in order relative to the other readings.
     Send(Write),

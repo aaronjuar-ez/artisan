@@ -583,7 +583,7 @@ impl ArtisanApp {
                     .collect()
             });
 
-        let mut response = plot.show(ui, |plot_ui| {
+        let response = plot.show(ui, |plot_ui| {
             if follow {
                 plot_ui.set_plot_bounds(PlotBounds::from_min_max([xmin, ymin], [xmax, ymax]));
             }

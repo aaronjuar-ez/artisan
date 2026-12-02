@@ -1,5 +1,5 @@
 //! Importers for roast logs written by other roasting software, ported from
-//! Artisan's `artisanlib` importers (giesen, loring, petroncini, rubasse,
+//! Artisan's `artisanlib` importers (cropster, giesen, loring, petroncini, rubasse,
 //! roastlog, roastpath).
 //!
 //! Every importer returns a [`Profile`]: an ordered map with the same keys and
@@ -33,6 +33,7 @@ use std::path::{Path, PathBuf};
 
 use artisan_pyliteral::Value;
 
+pub mod cropster;
 pub mod giesen;
 pub mod loring;
 pub mod petroncini;

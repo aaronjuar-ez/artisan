@@ -439,8 +439,9 @@ mod special_tests {
             SpecialEvent::new(2, 4, 99.0, "untyped"),
         ];
         let v = live_view().with_special_events(&events);
-        assert_eq!(v.slider_samples(1), vec![(0.0, 20.0), (30.0, 30.0)]);
-        assert_eq!(v.slider_samples(0), vec![(10.0, 10.0)]);
+        // CHARGE is at index 1 here, so index 0 is at t = -10 s and index 3 at t = 20 s.
+        assert_eq!(v.slider_samples(1), vec![(-10.0, 20.0), (20.0, 30.0)]);
+        assert_eq!(v.slider_samples(0), vec![(0.0, 10.0)]);
         assert!(v.slider_samples(2).is_empty());
     }
 

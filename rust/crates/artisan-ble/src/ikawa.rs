@@ -390,3 +390,308 @@ pub fn frame(payload: &[u8]) -> Vec<u8> {
     out.push(FRAME_CHAR);
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hex(s: &str) -> Vec<u8> {
+        (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+    }
+
+    /// Expected status after each notification, from the Python `IKAWA_BLE.processData`.
+    /// `updated` is true when Python would wake the data-received condition.
+    fn expect_0() -> Status {
+        Status {
+            bean_temperature: Some(210.5),
+            environment_temperature: Some(198.0),
+            setpoint: Some(200.0),
+            fan_rpm: Some(12000.0),
+            heater: Some(40u64),
+            fan: Some(50u32),
+            state: Some(3u32),
+            ambient_pressure: Some(1013.0),
+            absolute_humidity: Some(12.34),
+            humidity_roc: Some(-4.5),
+            humidity_roc_direction: Some(2u32),
+            board_temperature: Some(35.0),
+        }
+    }
+    fn expect_1() -> Status {
+        Status {
+            bean_temperature: Some(99.9),
+            environment_temperature: Some(123.4),
+            setpoint: Some(200.0),
+            fan_rpm: None,
+            heater: Some(40u64),
+            fan: Some(50u32),
+            state: Some(3u32),
+            ambient_pressure: Some(1012.0),
+            absolute_humidity: None,
+            humidity_roc: None,
+            humidity_roc_direction: None,
+            board_temperature: None,
+        }
+    }
+    fn expect_2() -> Status {
+        Status {
+            bean_temperature: Some(200.0),
+            environment_temperature: Some(150.0),
+            setpoint: Some(200.0),
+            fan_rpm: None,
+            heater: Some(40u64),
+            fan: Some(50u32),
+            state: Some(3u32),
+            ambient_pressure: Some(1006.0),
+            absolute_humidity: None,
+            humidity_roc: None,
+            humidity_roc_direction: None,
+            board_temperature: None,
+        }
+    }
+    fn expect_3() -> Status {
+        Status {
+            bean_temperature: Some(100.0),
+            environment_temperature: Some(90.0),
+            setpoint: Some(200.0),
+            fan_rpm: None,
+            heater: Some(40u64),
+            fan: Some(50u32),
+            state: Some(125u32),
+            ambient_pressure: Some(1006.0),
+            absolute_humidity: None,
+            humidity_roc: None,
+            humidity_roc_direction: None,
+            board_temperature: None,
+        }
+    }
+    fn expect_4() -> Status {
+        Status {
+            bean_temperature: Some(100.0),
+            environment_temperature: Some(90.0),
+            setpoint: Some(200.0),
+            fan_rpm: None,
+            heater: Some(40u64),
+            fan: Some(50u32),
+            state: Some(125u32),
+            ambient_pressure: Some(1006.0),
+            absolute_humidity: None,
+            humidity_roc: None,
+            humidity_roc_direction: None,
+            board_temperature: None,
+        }
+    }
+    fn expect_5() -> Status {
+        Status {
+            bean_temperature: Some(310.0),
+            environment_temperature: None,
+            setpoint: Some(0.1),
+            fan_rpm: None,
+            heater: Some(2u64),
+            fan: Some(0u32),
+            state: Some(1u32),
+            ambient_pressure: Some(1006.0),
+            absolute_humidity: None,
+            humidity_roc: None,
+            humidity_roc_direction: None,
+            board_temperature: None,
+        }
+    }
+    fn expect_6() -> Status {
+        Status {
+            bean_temperature: Some(310.0),
+            environment_temperature: None,
+            setpoint: Some(0.1),
+            fan_rpm: None,
+            heater: Some(2u64),
+            fan: Some(0u32),
+            state: Some(1u32),
+            ambient_pressure: Some(1006.0),
+            absolute_humidity: None,
+            humidity_roc: None,
+            humidity_roc_direction: None,
+            board_temperature: None,
+        }
+    }
+    fn expect_7() -> Status {
+        Status {
+            bean_temperature: Some(310.0),
+            environment_temperature: None,
+            setpoint: Some(0.1),
+            fan_rpm: None,
+            heater: Some(2u64),
+            fan: Some(0u32),
+            state: Some(1u32),
+            ambient_pressure: Some(1006.0),
+            absolute_humidity: None,
+            humidity_roc: None,
+            humidity_roc_direction: None,
+            board_temperature: None,
+        }
+    }
+    fn expect_8() -> Status {
+        Status {
+            bean_temperature: Some(310.0),
+            environment_temperature: None,
+            setpoint: Some(0.1),
+            fan_rpm: None,
+            heater: Some(2u64),
+            fan: Some(0u32),
+            state: Some(1u32),
+            ambient_pressure: Some(1006.0),
+            absolute_humidity: None,
+            humidity_roc: None,
+            humidity_roc_direction: None,
+            board_temperature: None,
+        }
+    }
+    fn expect_9() -> Status {
+        Status {
+            bean_temperature: Some(310.0),
+            environment_temperature: None,
+            setpoint: Some(0.1),
+            fan_rpm: None,
+            heater: Some(2u64),
+            fan: Some(0u32),
+            state: Some(1u32),
+            ambient_pressure: Some(1006.0),
+            absolute_humidity: None,
+            humidity_roc: None,
+            humidity_roc_direction: None,
+            board_temperature: None,
+        }
+    }
+    fn expect_10() -> Status {
+        Status::default()
+    }
+    fn expect_11() -> Status {
+        Status {
+            bean_temperature: Some(0.0),
+            environment_temperature: Some(0.0),
+            setpoint: Some(200.0),
+            fan_rpm: None,
+            heater: Some(40u64),
+            fan: Some(50u32),
+            state: Some(3u32),
+            ambient_pressure: None,
+            absolute_humidity: Some(0.0),
+            humidity_roc: None,
+            humidity_roc_direction: None,
+            board_temperature: Some(25.5),
+        }
+    }
+    #[test]
+    fn replays_python_notification_sequence() {
+        let mut dev = Ikawa::new();
+        let expected: Vec<(&str, &[&str], bool, fn() -> Status)> = vec![
+            ("full", &["7e0807100d6a3508e80710b9101880012003281430013802400348d00f50e01258de0260bc0fb001b410b801b70fd001d209d80159e00102e801f50763107e"], true, expect_0),
+            ("filtered_only_pressure_avg", &["7e0808100d6a1f08e8071880012003281430013802400348d00fb001e707b801d209e801f3078c3f7e"], true, expect_1),
+            ("pressure_avg_third", &["7e0809100d6a1d08e80710d00f1880012003281430013802400348d00f60dc0be801e8073ce37e"], true, expect_2),
+            ("escaped_split", &["7e080a", "100d6a", "18087d5e10e807188001207d5d281430013802400348d00f608407c5a17e"], true, expect_3),
+            ("bad_crc", &["7e080b100d6a1908e80710b8171880012003281430013802400348d00f60d4162ccb7e"], false, expect_4),
+            ("missing_required_decodes_with_defaults", &["7e080c100d6a110801180120012801380140014801109c188d577e"], true, expect_5),
+            ("truncated_decode_error", &["7e080e100d6a32080140c07e"], false, expect_6),
+            ("other_resp", &["7e080d100c6202080091157e"], false, expect_7),
+            ("garbage_notification", &["010203"], false, expect_8),
+            ("two_frames_one_notification", &["7e080e100d6a1908e80710d7081880012003281430013802400348d00f60d808dd0f7e7e080f100d6a1908e80710ae111880012003281430013802400348d00f60af11c1987e"], false, expect_9),
+            ("clear_data", &[], false, expect_10),
+            ("board_only", &["7e0810100d6a1d08e80710001880012003281430013802400348d00f58ff016000d0010031177e"], true, expect_11),
+        ];
+        for (name, chunks, updated, expect) in expected {
+            let mut readings = Vec::new();
+            if chunks.is_empty() {
+                // An empty chunk list stands for clear_data (Python clearData on timeout).
+                dev.clear_data();
+            }
+            for c in chunks {
+                readings.extend(dev.feed(NOTIFY, &hex(c)));
+            }
+            let has_status = readings.iter().any(|r| matches!(r, Reading::Ikawa(_)));
+            assert_eq!(has_status, updated, "{name}: status reading");
+            assert_eq!(*dev.status(), expect(), "{name}: status");
+            if has_status {
+                assert!(readings.contains(&Reading::Ikawa(dev.status().clone())), "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn status_request_frames_match_python() {
+        let mut dev = Ikawa::new();
+        assert_eq!(dev.status_request(), hex("7e080b10014b477e"));
+        assert_eq!(dev.status_request(), hex("7e080b100279dc7e"));
+        assert_eq!(dev.status_request(), hex("7e080b100368557e"));
+    }
+
+    #[test]
+    fn sequence_wraps_like_python() {
+        let mut dev = Ikawa::new();
+        dev.seq = 32766;
+        assert_eq!(dev.status_request(), hex("7e080b10feff01df037e"));
+        assert_eq!(dev.status_request(), hex("7e080b10005ace7e"));
+        assert_eq!(dev.status_request(), hex("7e080b10014b477e"));
+    }
+
+    #[test]
+    fn crc16_matches_python() {
+        assert_eq!(crc16(&hex(""), 0xFFFF).to_be_bytes().to_vec(), hex("ffff"));
+        assert_eq!(crc16(&hex("01"), 0xFFFF).to_be_bytes().to_vec(), hex("1e0e"));
+        assert_eq!(crc16(&hex("313233343536373839"), 0xFFFF).to_be_bytes().to_vec(), hex("6f91"));
+        assert_eq!(crc16(&hex("080b1001"), 0xFFFF).to_be_bytes().to_vec(), hex("4b47"));
+        assert_eq!(crc16(&hex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"), 0xFFFF).to_be_bytes().to_vec(), hex("cfc3"));
+    }
+
+    #[test]
+    fn escape_matches_python() {
+        assert_eq!(escape(&hex("7d7e5d5e00ff7d")), hex("7d5d7d5e5d5e00ff7d5d"));
+        assert_eq!(unescape(&hex("7d5d7d5e5d5e00ff7d5d")).unwrap(), hex("7d7e5d5e00ff7d"));
+    }
+
+    #[test]
+    fn unescape_trailing_escape_is_kept() {
+        assert_eq!(unescape(&[0x01, ESCAPE_CHAR]).unwrap(), vec![0x01, ESCAPE_CHAR]);
+    }
+
+    #[test]
+    fn heartbeat_only_when_connected() {
+        let mut dev = Ikawa::new();
+        assert!(dev.heartbeat().is_empty());
+        assert!(dev.on_connected().is_empty());
+        let writes = dev.heartbeat();
+        assert_eq!(writes, vec![Write {
+            characteristic: WRITE,
+            data: hex("7e080b10014b477e"),
+            with_response: true,
+        }]);
+        assert_eq!(dev.heartbeat_interval(), Some(POLL_INTERVAL));
+        dev.on_disconnected();
+        assert!(dev.heartbeat().is_empty());
+    }
+
+    #[test]
+    fn clear_data_resets_including_ambient_pressure() {
+        let mut dev = Ikawa::new();
+        dev.feed(NOTIFY, &hex(FULL_FRAME_HEX));
+        assert!(dev.status().ambient_pressure.is_some());
+        dev.clear_data();
+        assert_eq!(*dev.status(), Status::default());
+    }
+
+    const FULL_FRAME_HEX: &str = "7e0807100d6a3508e80710b9101880012003281430013802400348d00f50e01258de0260bc0fb001b410b801b70fd001d209d80159e00102e801f50763107e";
+
+    #[test]
+    fn state_names() {
+        assert_eq!(state_name(3), "ROASTING");
+        assert_eq!(state_name(99), "UNKNOWN");
+    }
+
+    #[test]
+    fn decode_frame_reading_order() {
+        let mut dev = Ikawa::new();
+        let out = dev.feed(NOTIFY, &hex(FULL_FRAME_HEX));
+        assert_eq!(out.len(), 3);
+        assert_eq!(out[0], Reading::BeanTemperature(210.5));
+        assert_eq!(out[1], Reading::EnvironmentTemperature(198.0));
+        assert!(matches!(out[2], Reading::Ikawa(_)));
+    }
+}

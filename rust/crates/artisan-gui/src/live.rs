@@ -139,6 +139,7 @@ impl LiveSession {
         &self.messages
     }
 
+    #[cfg(test)]
     pub fn silent_alarms(&self) -> bool {
         self.silent_alarms
     }
@@ -369,7 +370,6 @@ impl LiveSession {
     /// Presses palette button `index`, with `overwrite` replacing the button's value (`n>value`
     /// in an alarm).
     fn press(&mut self, index: usize, overwrite: Option<i64>) -> Result<(), String> {
-        self.require_recording()?;
         let button = self
             .palette
             .buttons
@@ -382,6 +382,11 @@ impl LiveSession {
         let press = button
             .press(&self.palette.sliders, &last, overwrite)
             .map_err(|e| format!("{}: {e}", button.label))?;
+        // Only the event part needs a recording. Buttons that just run a command, such as
+        // START or OFF, work while monitoring.
+        if press.record_event {
+            self.require_recording()?;
+        }
         if let Some(m) = press.slider_move {
             if let Some(slot) = self.slider_values.get_mut(m.etype) {
                 *slot = m.new_value;
@@ -480,7 +485,13 @@ impl LiveSession {
             Op::AlarmEnabled { number, enabled } => {
                 let index = number.checked_sub(1).and_then(|i| usize::try_from(i).ok());
                 match (index, self.alarms.as_mut()) {
-                    (Some(i), Some(engine)) if engine.set_enabled(i, enabled) => Ok(()),
+                    (Some(i), Some(engine)) => {
+                        if engine.set_enabled(i, enabled) {
+                            Ok(())
+                        } else {
+                            Err(format!("There is no alarm {number}"))
+                        }
+                    }
                     _ => Err(format!("There is no alarm {number}")),
                 }
             }
@@ -1001,7 +1012,7 @@ mod tests {
         s.set_palette(palette_with(vec![button("Tick", 0, "")], vec![]));
         // Button 1 is valid, 9 is out of range (silently skipped), "x" is not a number (reported).
         s.set_alarms(alarm_set(&[(2, "1,9,x")]));
-        s.apply(Effect::StartRecording).unwrap();
+        start_with_charge(&mut s, &clock);
         s.palette.buttons[0].event_type = 9;
         for _ in 0..80 {
             step(&mut s, &clock);
@@ -1021,7 +1032,7 @@ mod tests {
         };
         s.set_palette(palette_with(vec![], vec![slider]));
         s.set_alarms(alarm_set(&[(3, "90")]));
-        s.apply(Effect::StartRecording).unwrap();
+        start_with_charge(&mut s, &clock);
         for _ in 0..80 {
             step(&mut s, &clock);
         }
@@ -1036,7 +1047,7 @@ mod tests {
         let (mut s, clock) = session();
         s.set_palette(palette_with(vec![], vec![]));
         s.set_alarms(alarm_set(&[(6, "20")]));
-        s.apply(Effect::StartRecording).unwrap();
+        start_with_charge(&mut s, &clock);
         for _ in 0..80 {
             step(&mut s, &clock);
         }
@@ -1048,9 +1059,10 @@ mod tests {
     fn alarm_off_stops_monitoring_and_start_is_harmless() {
         let (mut s, clock) = session();
         s.set_alarms(alarm_set(&[(15, "")]));
-        s.apply(Effect::StartRecording).unwrap();
+        start_with_charge(&mut s, &clock);
         for _ in 0..80 {
-            step(&mut s, &clock);
+            clock.advance(Duration::from_secs(1));
+            let _ = s.poll();
         }
         assert!(!s.state().monitoring, "OFF stops the monitor and the recording");
         assert!(!s.state().recording);
@@ -1060,11 +1072,12 @@ mod tests {
     fn pid_and_ramp_soak_alarm_actions_are_reported_not_run() {
         let (mut s, clock) = session();
         s.set_alarms(alarm_set(&[(17, ""), (19, ""), (21, "abc"), (21, "55")]));
-        s.apply(Effect::StartRecording).unwrap();
+        start_with_charge(&mut s, &clock);
         for _ in 0..80 {
             step(&mut s, &clock);
         }
         let all = s.messages().join("\n");
+        eprintln!("DEBUG MESSAGES: {all}");
         assert!(all.contains("Alarm 1: RampSoak is not supported yet"), "{all}");
         assert!(all.contains("Alarm 2: PID control is not supported yet"), "{all}");
         assert!(all.contains("Alarm 3: SV value is not a number"), "{all}");
@@ -1075,7 +1088,7 @@ mod tests {
     fn alarm_call_program_is_gated_like_button_programs() {
         let (mut s, clock) = session();
         s.set_alarms(alarm_set(&[(1, "true")]));
-        s.apply(Effect::StartRecording).unwrap();
+        start_with_charge(&mut s, &clock);
         for _ in 0..80 {
             step(&mut s, &clock);
         }
@@ -1086,7 +1099,7 @@ mod tests {
     fn alarm_canvas_colour_is_reported_and_reset_is_quiet() {
         let (mut s, clock) = session();
         s.set_alarms(alarm_set(&[(24, "#ff0000"), (25, "")]));
-        s.apply(Effect::StartRecording).unwrap();
+        start_with_charge(&mut s, &clock);
         for _ in 0..80 {
             step(&mut s, &clock);
         }
@@ -1098,14 +1111,14 @@ mod tests {
     #[test]
     fn silent_alarms_fire_and_report_but_skip_their_actions() {
         let (mut s, clock) = session();
-        s.set_alarms(alarm_set(&[(16, "")]));
-        s.apply(Effect::StartRecording).unwrap();
+        s.set_alarms(alarm_set(&[(8, "")]));
+        start_with_charge(&mut s, &clock);
         s.run_artisan_command("alarms(false)");
         assert!(s.silent_alarms());
         for _ in 0..80 {
             step(&mut s, &clock);
         }
-        assert!(!is_marked(s.recorder().timeindex(), RoastEvent::Charge), "CHARGE action was skipped");
+        assert!(!is_marked(s.recorder().timeindex(), RoastEvent::DryEnd), "DRY END action was skipped");
         assert!(s.messages().iter().any(|m| m.starts_with("Alarm 1:")));
         s.run_artisan_command("alarms(true)");
         assert!(!s.silent_alarms());
@@ -1115,13 +1128,13 @@ mod tests {
     #[test]
     fn alarm_command_disarms_an_alarm() {
         let (mut s, clock) = session();
-        s.set_alarms(alarm_set(&[(16, "")]));
-        s.apply(Effect::StartRecording).unwrap();
+        s.set_alarms(alarm_set(&[(8, "")]));
+        start_with_charge(&mut s, &clock);
         s.run_artisan_command("alarm(1,false)");
         for _ in 0..80 {
             step(&mut s, &clock);
         }
-        assert!(!is_marked(s.recorder().timeindex(), RoastEvent::Charge), "a disarmed alarm does not fire");
+        assert!(!is_marked(s.recorder().timeindex(), RoastEvent::DryEnd), "a disarmed alarm does not fire");
         s.run_artisan_command("alarm(2,true)");
         assert!(s.messages().last().is_some_and(|m| m == "There is no alarm 2"));
     }
@@ -1130,6 +1143,7 @@ mod tests {
     fn unsupported_commands_are_reported_and_the_rest_still_run() {
         let (mut s, clock) = session();
         s.apply(Effect::StartRecording).unwrap();
+        step(&mut s, &clock);
         step(&mut s, &clock);
         s.run_artisan_command("pidSV(55); button(CHARGE)");
         let all = s.messages().join("\n");

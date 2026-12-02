@@ -408,6 +408,7 @@ def pick(list_name, k):
     return values[min(k, len(values) - 1)]
 
 
+lang_specs = {}
 for k in range(10):  # language index: EN, DE, ES, FR, IT, PT, RU, KO, JP, CN simplified
     gen_entries = []
     gen_entries.append((0, pick("ID_TAG_TRANS", k), S("AB12")))
@@ -436,6 +437,7 @@ for k in range(10):  # language index: EN, DE, ES, FR, IT, PT, RU, KO, JP, CN si
         control_sheet(T["CURVE_AIRFLOW_CONTROL_TRANS"][min(k, len(T["CURVE_AIRFLOW_CONTROL_TRANS"]) - 1)]),
     ]
     add(f"lang:set[{k}]", spec(lang_sheets))
+    lang_specs[k] = spec(lang_sheets)
     # language variant with the same labels but the BT sheet under the k-th name of the list
     add(f"lang:bt-name[{k}]", spec([general_sheet(gen_entries), comments_sheet([]),
                                     bt_sheet(name=T["CURVE_BT_TRANS"][k % len(T["CURVE_BT_TRANS"])])]))
@@ -460,8 +462,85 @@ def expected_for(sp):
     return out
 
 
+FILE_CASES = {
+    "en_full": base_spec(extra_sheets=[et_sheet(), control_sheet(T["CURVE_AIRFLOW_CONTROL_TRANS"][0]),
+                                       curve_sheet("Curve - Env. temp.", "Time", "Temperature", list(zip(TIMES, BT_TEMPS)))]),
+    "fahrenheit_weights": spec([general_sheet([(8, "Start weight", N(5)), (9, "Start weight unit", S("KG")),
+                                               (10, "End weight", N(4)), (11, "End weight unit", S("LBS")),
+                                               (6, "Sensorial score", N(-3))] + GENERAL_EN[7:]),
+                                comments_sheet(BASE_COMMENTS), bt_sheet(header="Bean FAHRENHEIT")]),
+    "minimal_general": spec([general_sheet(GENERAL_EN)]),
+    "comments_at_index_1": spec([general_sheet(GENERAL_EN), bt_sheet(), et_sheet()]),
+}
+
+
+def write_xls(sp, path):
+    wb = xlwt.Workbook(encoding="utf-8")
+    date_style = xlwt.easyxf(num_format_str="yyyy-mm-dd hh:mm:ss")
+    for sh in sp["sheets"]:
+        ws = wb.add_sheet(sh["name"])
+        for r, row in enumerate(sh["rows"]):
+            for c, cell in enumerate(row):
+                if cell is None:
+                    continue
+                kind, val = cell
+                if kind == "d":
+                    ws.write(r, c, val, date_style)
+                else:
+                    ws.write(r, c, val)
+    wb.save(path)
+
+
+def write_xlsx(sp, path):
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)
+    epoch = dt.datetime(1899, 12, 30)
+    for sh in sp["sheets"]:
+        ws = wb.create_sheet(sh["name"])
+        for r, row in enumerate(sh["rows"], start=1):
+            for c, cell in enumerate(row, start=1):
+                if cell is None:
+                    continue
+                kind, val = cell
+                if kind == "d":
+                    ws.cell(row=r, column=c, value=epoch + dt.timedelta(days=val)).number_format = "yyyy-mm-dd hh:mm:ss"
+                else:
+                    ws.cell(row=r, column=c, value=val)
+    wb.save(path)
+
+
+def build_files():
+    files_dir = os.path.join(FIX, "files")
+    os.makedirs(files_dir, exist_ok=True)
+    named = dict(FILE_CASES)
+    for k in (0, 2, 8, 9):  # EN, DE, JP, CN simplified label sets
+        named[f"lang_{k}"] = lang_specs[k]
+    for name, sp in named.items():
+        xls_path = os.path.join(files_dir, f"{name}.xls")
+        xlsx_path = os.path.join(files_dir, f"{name}.xlsx")
+        write_xls(sp, xls_path)
+        write_xlsx(sp, xlsx_path)
+        class A:
+            pass
+        real = A()
+        real.xls, real.spec = xls_path, None
+        from_real = harness.run(real)
+        fake_spec = os.path.join(files_dir, "_spec.json")
+        json.dump(sp, open(fake_spec, "w", encoding="utf-8"), ensure_ascii=False)
+        fake = A()
+        fake.xls, fake.spec = None, fake_spec
+        from_fake = harness.run(fake)
+        os.remove(fake_spec)
+        if from_real != from_fake:
+            raise SystemExit(f"{name}: real xlrd and the spec book disagree")
+        with open(os.path.join(files_dir, f"{name}.expected.json"), "w", encoding="utf-8") as f:
+            json.dump(from_real, f, ensure_ascii=False, indent=1)
+        print(f"files/{name}: xls/xlsx written, expected from real xlrd")
+
+
 def main():
     os.environ.setdefault("TZ", "UTC")
+    build_files()
     out_cases = []
     for c in cases:
         exp = expected_for(c["spec"])

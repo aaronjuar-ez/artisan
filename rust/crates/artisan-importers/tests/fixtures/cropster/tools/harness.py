@@ -212,18 +212,22 @@ def run(args):
     import xlrd
 
     mod = load_cropster()
+    real_open = xlrd.open_workbook  # always set explicitly: a fake book must not leak into later runs
     if args.spec:
         spec = json.load(open(args.spec, encoding="utf-8"))
         book = FakeBook(spec)
         xlrd.open_workbook = lambda _file: book
         path = args.spec
     else:
+        xlrd.open_workbook = real_open
         path = args.xls
     try:
         res = mod.extractProfileCropsterXLS(path, ETYPES, ETYPES, FLAVOR_LABELS, event_value)
         return json.loads(json.dumps(res, ensure_ascii=False, default=repr))
     except Exception as e:  # the Python caller would show or log this
         return {"error": f"{type(e).__name__}: {e}"}
+    finally:
+        xlrd.open_workbook = real_open
 
 
 def main():
