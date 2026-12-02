@@ -186,9 +186,18 @@ pub(crate) fn arith(op: Bin, a: V, b: V) -> R<V> {
 
 fn int_arith(op: Bin, x: i64, y: i64) -> R<V> {
     Ok(match op {
-        Bin::Add => x.checked_add(y).map(V::Int).unwrap_or(V::Float(x as f64 + y as f64)),
-        Bin::Sub => x.checked_sub(y).map(V::Int).unwrap_or(V::Float(x as f64 - y as f64)),
-        Bin::Mul => x.checked_mul(y).map(V::Int).unwrap_or(V::Float(x as f64 * y as f64)),
+        Bin::Add => match x.checked_add(y) {
+            Some(v) => V::Int(v),
+            None => big_float(x as f64 + y as f64)?,
+        },
+        Bin::Sub => match x.checked_sub(y) {
+            Some(v) => V::Int(v),
+            None => big_float(x as f64 - y as f64)?,
+        },
+        Bin::Mul => match x.checked_mul(y) {
+            Some(v) => V::Int(v),
+            None => big_float(x as f64 * y as f64)?,
+        },
         Bin::Div => {
             if y == 0 {
                 return Err(Fail);
@@ -224,7 +233,7 @@ fn int_arith(op: Bin, x: i64, y: i64) -> R<V> {
             if y >= 0 {
                 match u32::try_from(y).ok().and_then(|e| x.checked_pow(e)) {
                     Some(v) => V::Int(v),
-                    None => V::Float((x as f64).powf(y as f64)),
+                    None => big_float((x as f64).powf(y as f64))?,
                 }
             } else {
                 if x == 0 {
@@ -234,6 +243,15 @@ fn int_arith(op: Bin, x: i64, y: i64) -> R<V> {
             }
         }
     })
+}
+
+/// Python keeps big ints exact and fails when they are converted to float and overflow.
+fn big_float(f: f64) -> R<V> {
+    if f.is_infinite() {
+        Err(Fail)
+    } else {
+        Ok(V::Float(f))
+    }
 }
 
 fn float_arith(op: Bin, x: f64, y: f64) -> R<V> {

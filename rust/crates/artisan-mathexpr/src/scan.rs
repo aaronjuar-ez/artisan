@@ -33,7 +33,7 @@ pub(crate) enum Src {
     /// `t{..}` / `b{..}`: absolute-index time.
     TAbs { bg: bool, body: Option<crate::parse::Node> },
     /// `Y<n>[..]`
-    YShift { nint: i64, minus: bool, n: i64 },
+    YShift { nint: i64, minus: bool, first: i64, second: Option<i64> },
     /// `Y<n>{..}`
     YAbs { nint: i64, body: Option<crate::parse::Node> },
     /// `R<n>` / `RB<n>` without shift.
@@ -165,21 +165,22 @@ impl Sc {
             (0usize, dig(self.at(i + 1)?)?)
         };
         if i + 5 + offset < self.mlen && self.at(i + 2 + offset)? == '[' {
-            let mut n = dig(self.at(i + offset + 4)?)?;
+            let first = dig(self.at(i + offset + 4)?)?;
             let sign = self.at(i + offset + 3)?;
             let mut sec = String::new();
+            let mut second = None;
             if self.at(i + offset + 5)?.is_ascii_digit() {
                 let d = self.at(i + offset + 5)?;
                 sec.push(d);
                 self.remove_at(i + offset + 5);
-                n = 10 * n + dig(d)?;
+                second = Some(dig(d)?);
             }
             let minus = sign == '-';
             let ev = if minus { '0' } else { '1' };
             let digits = self.sub(i + 1, i + 2 + offset);
             let shift_digit = self.at(i + offset + 4)?;
             let name = format!("Y{digits}{ev}{ev}{shift_digit}{sec}{ev}");
-            let op = self.ts([name.clone(), name.clone()], Src::YShift { nint, minus, n });
+            let op = self.ts([name.clone(), name.clone()], Src::YShift { nint, minus, first, second });
             self.replace(i, i + offset + 6, &name, op);
         } else if i + 4 + offset < self.mlen && self.at(i + offset + 2)? == '{' && self.find_close(i + offset + 3).is_some() {
             if offset == 1 {

@@ -77,7 +77,7 @@ impl eframe::App for Demo {
         ui.ctx().request_repaint();
 
         egui::Panel::right("pid")
-            .exact_size(340.0)
+            .exact_size(400.0)
             .show(ui, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     self.panel.ui(ui, &mut self.ctl);
@@ -102,7 +102,7 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Artisan PID")
-            .with_inner_size([760.0, 560.0]),
+            .with_inner_size([820.0, 560.0]),
         renderer: eframe::Renderer::Glow,
         ..Default::default()
     };

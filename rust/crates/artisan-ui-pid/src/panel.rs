@@ -213,13 +213,13 @@ impl PidPanel {
                 if let Some(v) = self.numeric(ui, ("row_sv", i), format!("{:.0}", s.rows[i].sv), 48.0, parse_number) {
                     s.rows[i].sv = v.clamp(0.0, 999.0);
                 }
-                if let Some(v) = self.numeric(ui, ("row_ramp", i), format_mmss(f64::from(s.rows[i].ramp)), 52.0, parse_mmss) {
+                if let Some(v) = self.numeric(ui, ("row_ramp", i), format_mmss(f64::from(s.rows[i].ramp)), 66.0, parse_mmss) {
                     s.rows[i].ramp = v.clamp(0.0, 86_399.0) as u32;
                 }
-                if let Some(v) = self.numeric(ui, ("row_soak", i), format_mmss(f64::from(s.rows[i].soak)), 52.0, parse_mmss) {
+                if let Some(v) = self.numeric(ui, ("row_soak", i), format_mmss(f64::from(s.rows[i].soak)), 66.0, parse_mmss) {
                     s.rows[i].soak = v.clamp(0.0, 86_399.0) as u32;
                 }
-                if let Some(text) = self.text(ui, ("row_desc", i), s.rows[i].description.clone(), 120.0) {
+                if let Some(text) = self.text(ui, ("row_desc", i), s.rows[i].description.clone(), 140.0) {
                     s.rows[i].description = text;
                 }
                 if ui.add(Button::new("\u{00d7}")).on_hover_text("Remove row").clicked() {

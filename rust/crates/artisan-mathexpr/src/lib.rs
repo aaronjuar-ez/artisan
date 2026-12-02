@@ -718,8 +718,9 @@ impl<'a> Interp<'a> {
             Src::PPlain(nint) => {
                 let j = V::Int(nint - 1).as_index(c.plotter_results.len())?;
                 let list = &c.plotter_results[j];
-                if self.index < list.len() as i64 && self.index >= 0 {
-                    V::Float(list[self.index as usize])
+                if self.index < list.len() as i64 {
+                    // Python indexing: a negative index counts from the end
+                    V::Float(list[V::Int(self.index).as_index(list.len())?])
                 } else {
                     V::Int(-1000)
                 }
@@ -738,8 +739,13 @@ impl<'a> Interp<'a> {
                     None => V::Int(-1),
                 }
             }
-            Src::YShift { nint, minus, n } => {
-                let n = if self.rt_some && *minus { n - 1 } else { *n };
+            Src::YShift { nint, minus, first, second } => {
+                // Artisan adjusts the first digit for realtime left shifts, then appends the second digit
+                let first = if self.rt_some && *minus { first - 1 } else { *first };
+                let n = match second {
+                    Some(s) => 10 * first + s,
+                    None => first,
+                };
                 let rd = self.y_readings(*nint)?;
                 shift_core(rd.len(), |i| rd_value(rd[i]), self.index, *minus, n)
             }
