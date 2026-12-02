@@ -154,7 +154,7 @@ fn check_scenario(sc: &Value) {
 fn every_scenario_matches_python_sample_processing() {
     let fx = fixture();
     let scenarios = fx["scenarios"].as_array().unwrap();
-    assert_eq!(scenarios.len(), 5);
+    assert_eq!(scenarios.len(), 6);
     for sc in scenarios {
         check_scenario(sc);
     }

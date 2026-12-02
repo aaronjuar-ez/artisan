@@ -380,6 +380,17 @@ SCENARIOS = [
             {'device': 58, 'readings': 'ramp', 'expression1': 'Y1 + Y3', 'expression2': ''},
         ],
     },
+    {
+        # the virtual device skips the input filter; the ramp device with the same flags does not
+        'name': 'virtual_skips_input_filter_ramp_does_not',
+        'settings': {'et_function': '', 'bt_function': '', 'delta_et_function': '',
+                     'delta_bt_function': '', 'min_max': False, 'drop_spikes': False,
+                     'drop_duplicates': True},
+        'extra_devices': [
+            {'device': 25, 'readings': 'virtual', 'expression1': 'Y1-Y2', 'expression2': ''},
+            {'device': 58, 'readings': 'ramp', 'expression1': '', 'expression2': ''},
+        ],
+    },
 ]
 
 
