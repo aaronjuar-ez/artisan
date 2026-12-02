@@ -2,7 +2,8 @@
 //! readouts the UI draws. Everything here is plain data and is unit-tested.
 
 use crate::format::temp_unit;
-use crate::ror::ror_per_min;
+use crate::ror::{ror_per_min, ror_per_min_with};
+use artisan_recorder::{MathFormula, ProfileMath, VirtualDeviceSettings};
 use artisan_events::{EventProfile, SpecialEvent};
 use artisan_profile::{Profile, RoastEvent};
 use artisan_pyliteral::Value;
@@ -71,6 +72,13 @@ impl RoastView {
     /// Builds the view. `fallback_title` is used when the profile has no title.
     /// Time is taken relative to CHARGE, or to the first sample if CHARGE is unset.
     pub fn from_profile(profile: &Profile, fallback_title: &str) -> Self {
+        Self::from_profile_with(profile, fallback_title, "")
+    }
+
+    /// [`RoastView::from_profile`] with the app's `DeltaBTfunction`. A blank formula leaves the
+    /// RoR as computed. Python evaluates it with `eval_math_expression_RT(f, timex[i], 'R2', d)`,
+    /// where only `x` is the raw delta (see `artisan_recorder::ProfileMath`).
+    pub fn from_profile_with(profile: &Profile, fallback_title: &str, delta_bt_function: &str) -> Self {
         let timex = profile.timex();
         let et_raw = profile.temp1();
         let bt_raw = profile.temp2();
@@ -87,7 +95,15 @@ impl RoastView {
         let bt = bt_raw[..n].to_vec();
         let start = profile.event_index(RoastEvent::Charge).filter(|&i| i < n).unwrap_or(0);
         let end = profile.event_index(RoastEvent::Drop).filter(|&i| i < n).unwrap_or(n.saturating_sub(1));
-        let ror = ror_per_min(&t, &bt, start..=end, profile.mode() == 'F');
+        let formula = MathFormula::new(delta_bt_function.to_owned());
+        let ror = if formula.is_blank() {
+            ror_per_min(&t, &bt, start..=end, profile.mode() == 'F')
+        } else {
+            let math = ProfileMath::new(profile, &VirtualDeviceSettings::default());
+            // `t` is relative to CHARGE; Python passes the profile's own time axis.
+            let eval = |tr: f64, d: f64| math.eval_rt(&formula, tr + charge, "R2", d);
+            ror_per_min_with(&t, &bt, start..=end, profile.mode() == 'F', Some(&eval))
+        };
 
         let events = RoastEvent::ALL
             .iter()
@@ -300,6 +316,25 @@ mod tests {
         let view = RoastView::from_live("Live".into(), 'C', &[0.0, 10.0, 20.0], &[1.0; 3], &[1.0; 3], vec![], [1, 0, 0, 0, 0, 0, 0, 0]);
         assert_eq!(view.origin, 10.0);
         assert_eq!(view.t[0], -10.0);
+    }
+
+    #[test]
+    fn delta_bt_function_is_applied_like_python() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../src/test/data/profile1.alog");
+        let Ok(p) = Profile::load(path) else { return };
+        let plain = RoastView::from_profile(&p, "x");
+        let halved = RoastView::from_profile_with(&p, "x", "x / 2");
+        let mut compared = 0;
+        for (a, b) in plain.ror.iter().zip(&halved.ror) {
+            if a.is_finite() && b.is_finite() {
+                assert!((a / 2.0 - b).abs() < 1e-9, "{a} / 2 != {b}");
+                compared += 1;
+            }
+        }
+        assert!(compared > 100, "{compared}");
+        // Only `x` holds the raw delta; R2 is the last live RoR, 0 for a loaded profile.
+        let zeros = RoastView::from_profile_with(&p, "x", "R2 * 1.1");
+        assert!(zeros.ror.iter().filter(|v| v.is_finite()).all(|v| v.abs() < 1e-9));
     }
 
     #[test]

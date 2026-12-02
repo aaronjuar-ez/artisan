@@ -30,6 +30,18 @@ pub fn delta_samples(time: &[f64]) -> usize {
 /// dropouts, and where the value exceeds Artisan's RoR limits.
 /// `fahrenheit` selects the unit the limits are applied in.
 pub fn ror_per_min(time: &[f64], temp: &[f64], roast: std::ops::RangeInclusive<usize>, fahrenheit: bool) -> Vec<f64> {
+    ror_per_min_with(time, temp, roast, fahrenheit, None)
+}
+
+/// [`ror_per_min`] with a delta formula (`DeltaBTfunction`), applied to each raw delta before
+/// smoothing as `computeDeltas` does. It gets the sample time and the raw delta.
+pub fn ror_per_min_with(
+    time: &[f64],
+    temp: &[f64],
+    roast: std::ops::RangeInclusive<usize>,
+    fahrenheit: bool,
+    formula: Option<&dyn Fn(f64, f64) -> f64>,
+) -> Vec<f64> {
     let n = time.len().min(temp.len());
     if n < 2 {
         return vec![f64::NAN; n];
@@ -52,7 +64,7 @@ pub fn ror_per_min(time: &[f64], temp: &[f64], roast: std::ops::RangeInclusive<u
         ror_limits: Some((lo, hi)),
         replace_error_values: true,
     };
-    compute_deltas(&time[..n], &temps, &params, None)
+    compute_deltas(&time[..n], &temps, &params, formula)
         .into_iter()
         .map(|v| v.filter(|x| x.is_finite()).unwrap_or(f64::NAN))
         .collect()
