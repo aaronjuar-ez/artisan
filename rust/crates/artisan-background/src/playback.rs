@@ -319,32 +319,34 @@ fn ramp_value(
         }
     }
 
-    let (ratio_by_bt, ratio_by_et) = (
-        rt == 1 || (rt == 3 && value_decreasing),
-        rt == 2 || (rt == 4 && value_decreasing),
-    );
-    last_event_idx?;
-    let mut last_temp: Option<f64> = None;
-    let mut next_temp: Option<f64> = None;
-    let mut current_temp: Option<f64> = None;
+    let ratio_by_bt = rt == 1 || (rt == 3 && value_decreasing);
+    let ratio_by_et = rt == 2 || (rt == 4 && value_decreasing);
     let n2 = fg.temp2.len();
     let n1 = fg.temp1.len();
-    if let Some(t2) = last_event_temp2 {
-        if ratio_by_bt && n2 > 1 && fg.temp2[n2 - 1] != -1.0 && fg.temp2[n2 - 2] != -1.0
-            && fg.temp2[n2 - 1] >= fg.temp2[n2 - 2] && bg.temp2.len() > bge
-        {
-            last_temp = Some(t2);
-            next_temp = Some(bg.temp2[bge]);
-            current_temp = Some(fg.temp2[n2 - 1]);
-        }
-    } else if let Some(t1) = last_event_temp1 {
-        if ratio_by_et && n1 > 1 && fg.temp1[n1 - 1] != -1.0 && fg.temp1[n1 - 2] != -1.0
-            && fg.temp1[n1 - 1] >= fg.temp1[n1 - 2] && bg.temp1.len() > bge
-        {
-            last_temp = Some(t1);
-            next_temp = Some(bg.temp1[bge]);
-            current_temp = Some(fg.temp1[n1 - 1]);
-        }
+    let bt_ok = last_event_temp2.is_some()
+        && ratio_by_bt
+        && n2 > 1
+        && fg.temp2[n2 - 1] != -1.0
+        && fg.temp2[n2 - 2] != -1.0
+        && fg.temp2[n2 - 1] >= fg.temp2[n2 - 2]
+        && bg.temp2.len() > bge;
+    let et_ok = last_event_temp1.is_some()
+        && ratio_by_et
+        && n1 > 1
+        && fg.temp1[n1 - 1] != -1.0
+        && fg.temp1[n1 - 2] != -1.0
+        && fg.temp1[n1 - 1] >= fg.temp1[n1 - 2]
+        && bg.temp1.len() > bge;
+    // Python: `if (BT case) ... elif (ET case) ...`, so a failed BT case falls through.
+    let (mut last_temp, mut next_temp, mut current_temp): (Option<f64>, Option<f64>, Option<f64>) = (None, None, None);
+    if bt_ok {
+        last_temp = last_event_temp2;
+        next_temp = Some(bg.temp2[bge]);
+        current_temp = Some(fg.temp2[n2 - 1]);
+    } else if et_ok {
+        last_temp = last_event_temp1;
+        next_temp = Some(bg.temp1[bge]);
+        current_temp = Some(fg.temp1[n1 - 1]);
     }
 
     if (ratio_by_bt || ratio_by_et) && last_temp.is_some() && next_temp.is_some() && current_temp.is_some() {
@@ -390,6 +392,5 @@ fn ramp_value(
             }
         }
     }
-    let _ = last_event_idx;
     None
 }

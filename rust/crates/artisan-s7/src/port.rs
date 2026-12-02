@@ -71,6 +71,11 @@ impl S7Port {
         self.last_read_result = value;
     }
 
+    /// Minimal pause between two requests (artisan `min_time_between_requests`, default 40 ms).
+    pub fn set_min_time_between_requests(&mut self, duration: Duration) {
+        self.min_time_between_requests = duration;
+    }
+
     /// True after a communication error until the next successful read.
     pub fn comm_error(&self) -> bool {
         self.comm_error

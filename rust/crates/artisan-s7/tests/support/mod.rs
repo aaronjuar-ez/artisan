@@ -145,7 +145,11 @@ fn serve(mut stream: TcpStream, state: Arc<Mutex<State>>, shutdown: Arc<AtomicBo
     stream.set_read_timeout(Some(Duration::from_millis(200))).ok();
     stream.set_nodelay(true).ok();
     while !shutdown.load(Ordering::SeqCst) {
-        let Some(body) = read_tpkt(&mut stream) else { continue };
+        let body = match read_tpkt(&mut stream) {
+            Ok(Some(body)) => body,
+            Ok(None) => continue, // timeout: poll the shutdown flag again
+            Err(()) => return,    // peer closed or broken socket
+        };
         if body.len() < 2 {
             return;
         }
@@ -161,17 +165,16 @@ fn serve(mut stream: TcpStream, state: Arc<Mutex<State>>, shutdown: Arc<AtomicBo
     }
 }
 
-/// Reads one TPKT frame body; None on timeout or when the peer closed the connection.
-fn read_tpkt(stream: &mut TcpStream) -> Option<Vec<u8>> {
+/// Reads one TPKT frame body. `Ok(None)` on read timeout, `Err(())` when the connection is gone.
+fn read_tpkt(stream: &mut TcpStream) -> Result<Option<Vec<u8>>, ()> {
     let mut header = [0u8; 4];
-    match stream.read_exact(&mut header) {
-        Ok(()) => {}
-        Err(_) => return None,
+    if let Err(e) = stream.read_exact(&mut header) {
+        return if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) { Ok(None) } else { Err(()) };
     }
     let total = u16::from_be_bytes([header[2], header[3]]) as usize;
     let mut body = vec![0u8; total.saturating_sub(4)];
-    stream.read_exact(&mut body).ok()?;
-    Some(body)
+    stream.read_exact(&mut body).map_err(|_| ())?;
+    Ok(Some(body))
 }
 
 fn write_tpkt(stream: &mut TcpStream, payload: &[u8]) -> std::io::Result<()> {
