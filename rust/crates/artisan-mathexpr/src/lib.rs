@@ -724,6 +724,11 @@ impl<'a> Interp<'a> {
             }
             Src::TPlain => V::Float(self.t),
             Src::TShift { bg, minus, n } => {
+                // canvas.py binds time-shifted names (Y/R/t/b with [+-k]) only when
+                // `len(sample_timex) > 0`; before the first sample they are unbound -> -1.
+                if s.timex.is_empty() {
+                    return Err(Fail);
+                }
                 let timex = if *bg { &c.abs_time_b } else { &s.timex };
                 let get = |i: usize| V::Float(timex[i]);
                 let v = shift_core(timex.len(), get, self.index, *minus, *n);
@@ -737,6 +742,11 @@ impl<'a> Interp<'a> {
                 }
             }
             Src::YShift { nint, minus, first, second } => {
+                // canvas.py binds time-shifted names (Y/R/t/b with [+-k]) only when
+                // `len(sample_timex) > 0`; before the first sample they are unbound -> -1.
+                if s.timex.is_empty() {
+                    return Err(Fail);
+                }
                 // Artisan adjusts the first digit for realtime left shifts, then appends the second digit
                 let first = if self.rt_some && *minus { first - 1 } else { *first };
                 let n = match second {
@@ -771,6 +781,11 @@ impl<'a> Interp<'a> {
                 }
             }
             Src::RShift { bg, nint, minus, n } => {
+                // canvas.py binds time-shifted names (Y/R/t/b with [+-k]) only when
+                // `len(sample_timex) > 0`; before the first sample they are unbound -> -1.
+                if s.timex.is_empty() {
+                    return Err(Fail);
+                }
                 let rd = match (bg, nint) {
                     (false, 1) => &s.delta1,
                     (false, _) => &s.delta2,

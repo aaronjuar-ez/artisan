@@ -141,7 +141,11 @@ External readings can be fed with `push_sample` (used by the iOS app).
   pins the current behaviour.
 - **Unset CHARGE in phase LCDs (Python quirk, mirrored).** `if timeindex[0]:`
   treats -1 as set, so an unset CHARGE reads `timex[-1]`.
-- Not ported yet: math expressions on ET/BT, polyfit RoR, PID/alarms
+- Math expressions (ETfunction, BTfunction, DeltaETfunction,
+  DeltaBTfunction and the extra-device formulas) are evaluated per sample
+  through `artisan-mathexpr` and checked against Python at 1e-9
+  (`tests/math_reference.rs`).
+- Not ported yet: polyfit RoR, PID/alarms
   integration, background profile, projections, quantifiers.
 - Extra devices share the main sample time (Python keeps one per device).
 
@@ -506,7 +510,11 @@ across background, AUC, realtime and offset contexts) to 1e-9, with identical
 - Not supported: extra background curves B3+, complex literals, bitwise
   operators and keyword arguments.
 - Pure evaluator: plotter-stack side effects and error logging are not
-  emulated. Not wired into the recorder or alarms yet.
+  emulated. Used by the recorder; not by alarms yet.
+- **Shifted names before the first sample.** `canvas.py` binds `Y1[-1]`,
+  `R2[+1]`, `t[-1]` and the like only when `len(sample_timex) > 0`, so a
+  formula using them gives -1 on the very first sample. The evaluator
+  fails the whole formula in that case too.
 
 ## PID panel (artisan-ui-pid)
 
