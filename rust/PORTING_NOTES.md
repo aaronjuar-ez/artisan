@@ -448,3 +448,14 @@ Chromium via Playwright with live pushes and no console errors
   page reconnects with backoff.
 - ΔET/ΔBT and extra LCDs are not sent, because weblcds.py's message format
   doesn't include them.
+
+## Screens in the desktop app
+
+Properties, Compare and Designer open from the top bar in place of the chart,
+with a Back button. Properties edits the loaded profile, or the live run's
+metadata, which the saved .alog carries. Compare starts with the current
+profile and has RoR limits on. Designer starts from the current profile, and
+"Create profile" loads the result as the current, unsaved profile.
+`ARTISAN_GUI_SCREEN=properties|compare|designer` opens a screen at start-up,
+for screenshots. Clicks are covered by unit tests on the same handlers, not
+by driving the mouse under Xvfb.
