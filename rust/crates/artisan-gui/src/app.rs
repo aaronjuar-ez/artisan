@@ -13,13 +13,19 @@ use crate::live::{self, LiveSession};
 use crate::marks;
 use crate::model::{Readout, RoastView};
 use crate::prefs::{self, Prefs, SourceKind};
+use crate::screen::Screen;
 use crate::theme::{self, EVENT_LABEL_SIZE, READOUT_SIZE};
+use crate::tools;
 use artisan_alarms::AlarmSet;
+use artisan_designer::DesignerOptions;
 use artisan_devices::clock::SystemClock;
 use artisan_events::event::EVENT_SLIDERS;
 use artisan_events::Palette;
 use artisan_profile::Profile;
 use artisan_recorder::{Recorder, RecorderSettings, TempMode};
+use artisan_ui_comparator::ComparatorView;
+use artisan_ui_designer::DesignerView;
+use artisan_ui_properties::{DialogContext, DialogResult, RoastPropertiesView};
 use eframe::egui::{self, Align, Align2, Color32, Frame, FontFamily, FontId, Layout, Margin, RichText, Ui};
 use egui_plot::{AxisHints, HPlacement, Line, PlotBounds, PlotPoint, PlotPoints, Points, Text, VLine};
 
@@ -41,10 +47,26 @@ const LABEL_WIDTH: f32 = 96.0;
 const STEP_BAND: f64 = 0.15;
 /// How close, in screen pixels, the pointer must be to a special event marker for its hover text.
 const HIT_RADIUS: f32 = 8.0;
+/// Environment variable that starts the window on a screen other than the roast view. For
+/// screenshots and checks; the app never saves the screen it was last on.
+const SCREEN_ENV: &str = "ARTISAN_GUI_SCREEN";
+/// Title of a profile made in the designer, shown until it is saved under a name.
+const DESIGNED_NAME: &str = "Designed profile";
 
 pub struct ArtisanApp {
     /// A profile opened from a file. It takes precedence over the live run while shown.
     view: Option<RoastView>,
+    /// The profile behind `view`, as the tools and Save use it. `None` when the live run is shown.
+    profile: Option<Profile>,
+    /// Where `profile` came from: the file name, or the designed-profile name.
+    profile_name: String,
+    /// The screen shown. Starts on the roast view on every launch.
+    screen: Screen,
+    properties: Option<RoastPropertiesView>,
+    /// The profile the Properties screen opened on. An Apply is measured against it.
+    properties_base: Option<Profile>,
+    compare: Option<ComparatorView>,
+    designer: Option<DesignerView>,
     /// Bumped whenever the shown view changes, so the plot resets its bounds.
     generation: u64,
     show_events: bool,
@@ -86,6 +108,9 @@ impl ArtisanApp {
         if let Some(path) = initial {
             app.load(&path);
         }
+        if let Some(screen) = std::env::var(SCREEN_ENV).ok().as_deref().and_then(Screen::parse) {
+            app.open_screen(screen);
+        }
         app
     }
 
@@ -93,6 +118,13 @@ impl ArtisanApp {
     fn empty() -> Self {
         ArtisanApp {
             view: None,
+            profile: None,
+            profile_name: String::new(),
+            screen: Screen::Roast,
+            properties: None,
+            properties_base: None,
+            compare: None,
+            designer: None,
             generation: 0,
             show_events: true,
             show_path: false,
@@ -115,16 +147,121 @@ impl ArtisanApp {
         match Profile::load(path) {
             Ok(profile) => {
                 let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-                self.view = Some(RoastView::from_profile(&profile, name));
-                self.generation += 1;
-                self.error = None;
-                self.hover = None;
-                self.show_path = false;
+                self.show_profile(profile, name);
             }
             Err(e) => {
                 self.error = Some(format!("Could not open {}: {e}", path.display()));
             }
         }
+    }
+
+    /// Makes `profile` the one on screen. `name` titles it when the profile has no title.
+    fn show_profile(&mut self, profile: Profile, name: &str) {
+        self.view = Some(RoastView::from_profile(&profile, name));
+        self.profile = Some(profile);
+        self.profile_name = name.to_owned();
+        self.generation += 1;
+        self.error = None;
+        self.hover = None;
+        self.show_path = false;
+    }
+
+    /// The profile the tools work on: the one on screen if it was loaded, else the run once it
+    /// has samples. The name labels it in the comparator.
+    fn current_profile(&self) -> Option<(Profile, String)> {
+        if let Some(profile) = &self.profile {
+            return Some((profile.clone(), self.profile_name.clone()));
+        }
+        let live = self.live.as_ref().filter(|l| l.has_samples())?;
+        Some((live.profile(), LIVE_TITLE.to_owned()))
+    }
+
+    /// Shows a screen. Whatever tool was open closes first. A tool that needs a profile leaves
+    /// the roast view in place and says why when there is none; the designer falls back to default
+    /// curves.
+    fn open_screen(&mut self, screen: Screen) {
+        self.error = None;
+        self.close_tools();
+        match screen {
+            Screen::Roast => self.close_tools(),
+            Screen::Properties => {
+                let Some(profile) = self.current_profile().map(|(p, _)| p) else {
+                    self.error = Some("Open or record a profile to edit its properties".into());
+                    return;
+                };
+                match RoastPropertiesView::new(&profile, DialogContext::default()) {
+                    Ok(view) => {
+                        self.properties = Some(view);
+                        self.properties_base = Some(profile);
+                        self.screen = Screen::Properties;
+                    }
+                    Err(e) => self.error = Some(format!("Could not open properties: {e}")),
+                }
+            }
+            Screen::Compare => {
+                let mut view = ComparatorView::new(tools::compare_settings());
+                if let Some((profile, name)) = self.current_profile() {
+                    if let Err(e) = view.add_profile(&profile, &name) {
+                        self.error = Some(format!("Could not compare {name}: {e}"));
+                    }
+                }
+                self.compare = Some(view);
+                self.screen = Screen::Compare;
+            }
+            Screen::Designer => match self.new_designer() {
+                Ok(view) => {
+                    self.designer = Some(view);
+                    self.screen = Screen::Designer;
+                }
+                Err(e) => self.error = Some(format!("Could not open the designer: {e}")),
+            },
+        }
+    }
+
+    /// The designer starts from the current profile when it has landmarks, else from the default.
+    fn new_designer(&mut self) -> Result<DesignerView, String> {
+        if let Some((profile, _)) = self.current_profile() {
+            match DesignerView::from_profile(profile.clone(), 0, DesignerOptions::default()) {
+                Ok(view) => return Ok(view),
+                Err(e) => self.error = Some(format!("Starting from default curves: {e}")),
+            }
+        }
+        let designer = tools::default_designer(self.prefs.fahrenheit)?;
+        Ok(DesignerView::new(designer, Profile::default()))
+    }
+
+    /// Drops the tool screens and returns to the roast view.
+    fn close_tools(&mut self) {
+        self.screen = Screen::Roast;
+        self.properties = None;
+        self.properties_base = None;
+        self.compare = None;
+        self.designer = None;
+    }
+
+    /// Ends Roast Properties. Cancel changes nothing; Apply replaces the loaded profile, or on a
+    /// run in progress writes the edited header fields into the run's saved profile.
+    fn finish_properties(&mut self, result: DialogResult) {
+        let base = self.properties_base.take();
+        self.close_tools();
+        let DialogResult::Apply(updated) = result else {
+            return;
+        };
+        if self.profile.is_some() {
+            let name = self.profile_name.clone();
+            self.show_profile(updated, &name);
+        } else {
+            match (self.live.as_mut(), base) {
+                (Some(live), Some(base)) => live.set_metadata(&tools::changed_fields(&base, &updated)),
+                _ => self.error = Some("Nothing to apply the properties to".into()),
+            }
+        }
+    }
+
+    /// Ends the designer: the made profile is loaded as the current profile, unsaved until Save.
+    fn adopt_designed(&mut self, profile: Profile) {
+        self.close_tools();
+        self.show_profile(profile, DESIGNED_NAME);
     }
 
     /// Builds a session from the current preferences, with the loaded palette and alarms.
@@ -156,6 +293,7 @@ impl ArtisanApp {
         let result = if starts && !state.monitoring {
             // A new run replaces the loaded profile on screen.
             self.view = None;
+            self.profile = None;
             self.generation += 1;
             match self.new_session() {
                 Ok(session) => self.live.insert(session).apply(effect),
@@ -244,21 +382,24 @@ impl ArtisanApp {
         }
     }
 
-    /// Writes the recorded run as `.alog` to the path in the path field.
+    /// Writes the profile on screen as `.alog` to the path in the path field: the loaded or
+    /// designed profile, else the recorded run.
     fn save(&mut self) {
         let path = self.path_input.trim().to_owned();
         let result = if path.is_empty() {
             Err("Type a path in the field above to save".to_owned())
         } else {
-            match self.live.as_ref() {
-                Some(live) => live.save(Path::new(&path)).map(|()| {
-                    self.error = Some(format!("Saved {path}"));
-                }),
-                None => Err("Nothing recorded yet".to_owned()),
+            match (&self.profile, self.live.as_ref()) {
+                (Some(profile), _) => profile
+                    .save_alog(Path::new(&path))
+                    .map_err(|e| format!("Could not save {path}: {e}")),
+                (None, Some(live)) => live.save(Path::new(&path)),
+                (None, None) => Err("Nothing recorded yet".to_owned()),
             }
         };
-        if let Err(e) = result {
-            self.error = Some(e);
+        match result {
+            Ok(()) => self.error = Some(format!("Saved {path}")),
+            Err(e) => self.error = Some(e),
         }
     }
 
@@ -295,6 +436,12 @@ impl ArtisanApp {
                 if ui.add(egui::Button::new("Open").selected(self.show_path)).clicked() {
                     self.show_path = !self.show_path;
                 }
+                // Right to left: added last sits leftmost, so the bar reads Properties, Compare, Designer.
+                for screen in [Screen::Designer, Screen::Compare, Screen::Properties] {
+                    if ui.add(egui::Button::new(screen.label()).frame(false)).clicked() {
+                        self.open_screen(screen);
+                    }
+                }
             });
         });
         ui.horizontal_wrapped(|ui| {
@@ -326,6 +473,10 @@ impl ArtisanApp {
     }
 
     fn path_bar(&mut self, ui: &mut Ui) {
+        // The message comes first: after the full-width field it would be pushed off screen.
+        if let Some(err) = &self.error {
+            ui.label(RichText::new(err).color(theme::palette(self.prefs.dark).secondary));
+        }
         ui.horizontal(|ui| {
             let edit = ui.add(
                 egui::TextEdit::singleline(&mut self.path_input)
@@ -338,10 +489,59 @@ impl ArtisanApp {
             if load && !typed.is_empty() {
                 self.load(Path::new(&typed));
             }
-            if let Some(err) = &self.error {
-                ui.label(RichText::new(err).color(theme::palette(self.prefs.dark).secondary));
-            }
         });
+    }
+
+    /// A tool screen: a slim bar with Back, then the tool in place of the chart.
+    fn tool_frame(&mut self, ui: &mut Ui) {
+        let p = theme::palette(self.prefs.dark);
+        let bar = Frame::NONE.fill(p.panel).inner_margin(Margin::symmetric(16, 8));
+        let mut back = false;
+        egui::Panel::top("tool_bar")
+            .frame(bar)
+            .show_separator_line(true)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    back = ui.add(egui::Button::new("Back").frame(false)).clicked();
+                    ui.label(RichText::new(self.screen.label()).color(p.secondary));
+                    if let Some(err) = &self.error {
+                        ui.label(RichText::new(err).color(p.secondary));
+                    }
+                });
+            });
+        let mut finished = None;
+        egui::CentralPanel::default()
+            .frame(Frame::NONE.fill(p.canvas))
+            .show(ui, |ui| finished = self.tool_body(ui));
+        match finished {
+            Some(Finished::Properties(result)) => self.finish_properties(result),
+            Some(Finished::Designed(profile)) => self.adopt_designed(profile),
+            None if back => self.open_screen(Screen::Roast),
+            None => {}
+        }
+    }
+
+    /// Draws the open tool and reports what it finished this frame.
+    fn tool_body(&mut self, ui: &mut Ui) -> Option<Finished> {
+        match self.screen {
+            Screen::Roast => None,
+            Screen::Properties => {
+                let view = self.properties.as_mut()?;
+                view.ui(ui);
+                view.take_result().map(Finished::Properties)
+            }
+            Screen::Compare => {
+                if let Some(view) = self.compare.as_mut() {
+                    view.ui(ui);
+                }
+                None
+            }
+            Screen::Designer => {
+                let view = self.designer.as_mut()?;
+                view.ui(ui);
+                view.take_profile().map(Finished::Designed)
+            }
+        }
     }
 
     /// The device panel: a hairline-separated list of rows with text buttons.
@@ -706,6 +906,12 @@ impl ArtisanApp {
     }
 }
 
+/// What a tool screen finished in a frame: its Apply or Cancel, or the profile the designer made.
+enum Finished {
+    Properties(DialogResult),
+    Designed(Profile),
+}
+
 /// Sliders and custom buttons of the palette, in a slim bottom strip. Buttons and sliders
 /// record special events only while recording.
 fn palette_strip(ui: &mut Ui, live: &mut LiveSession, recording: bool) -> Result<(), String> {
@@ -763,6 +969,11 @@ impl eframe::App for ArtisanApp {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.poll_live(&ctx);
+        if self.screen.is_tool() {
+            self.tool_frame(ui);
+            self.persist_prefs();
+            return;
+        }
 
         let dark = self.prefs.dark;
         let p = theme::palette(dark);
@@ -775,7 +986,12 @@ impl eframe::App for ArtisanApp {
         // during this frame (`dispatch` bumps `generation` and clears the view).
         let generation = self.generation;
         let loaded = self.view.take();
-        let live_view = self.live.as_ref().and_then(|l| l.view(LIVE_TITLE));
+        let live_title = self
+            .live
+            .as_ref()
+            .and_then(LiveSession::metadata_title)
+            .unwrap_or_else(|| LIVE_TITLE.to_owned());
+        let live_view = self.live.as_ref().and_then(|l| l.view(&live_title));
         let follow = loaded.is_none() && live_view.is_some();
         let shown: Option<&RoastView> = loaded.as_ref().or(live_view.as_ref());
         let state = self.live.as_ref().map_or(State::default(), LiveSession::state);
@@ -950,5 +1166,185 @@ mod tests {
         app.path_input = "/nonexistent/out.alog".into();
         app.save();
         assert_eq!(app.error.as_deref(), Some("Nothing recorded yet"));
+    }
+
+    fn sample_path() -> PathBuf {
+        PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../src/test/data/profile1.alog"))
+    }
+
+    /// A scratch directory under the workspace target directory, for files the tests write.
+    fn test_dir() -> PathBuf {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/gui-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// The header fields an edit in Roast Properties changes: a new title and a new weight.
+    fn edit_title_and_weight(mut profile: Profile) -> Profile {
+        profile.set("title", artisan_pyliteral::Value::Str("Ethiopia Yirgacheffe".into()));
+        profile.set(
+            "weight",
+            artisan_pyliteral::Value::List(vec![
+                artisan_pyliteral::Value::Float(250.0),
+                artisan_pyliteral::Value::Float(200.0),
+                artisan_pyliteral::Value::Str("g".into()),
+            ]),
+        );
+        profile
+    }
+
+    #[test]
+    fn properties_need_a_profile_and_stay_on_the_roast_view() {
+        let mut app = ArtisanApp::empty();
+        app.open_screen(Screen::Properties);
+        assert_eq!(app.screen, Screen::Roast);
+        assert!(app.properties.is_none());
+        assert!(app.error.as_deref().is_some_and(|e| e.contains("Open or record")));
+    }
+
+    #[test]
+    fn compare_opens_empty_without_a_profile_and_back_returns() {
+        let mut app = ArtisanApp::empty();
+        app.open_screen(Screen::Compare);
+        assert_eq!(app.screen, Screen::Compare);
+        assert!(app.compare.as_ref().unwrap().comparison().profiles.is_empty());
+        app.open_screen(Screen::Roast);
+        assert_eq!(app.screen, Screen::Roast);
+        assert!(app.compare.is_none());
+    }
+
+    #[test]
+    fn compare_starts_with_the_loaded_profile_and_ror_limits_on() {
+        let mut app = ArtisanApp::empty();
+        app.load(&sample_path());
+        app.open_screen(Screen::Compare);
+        assert_eq!(app.screen, Screen::Compare);
+        let comparison = app.compare.as_ref().unwrap().comparison();
+        assert_eq!(comparison.profiles.len(), 1);
+        assert!(comparison.settings.ror_limit_flag);
+        assert!(app.error.is_none());
+        // Back keeps the loaded profile on the roast view.
+        app.open_screen(Screen::Roast);
+        assert!(app.view.is_some());
+        assert!(app.profile.is_some());
+    }
+
+    #[test]
+    fn designer_starts_from_the_loaded_profile() {
+        let mut app = ArtisanApp::empty();
+        app.load(&sample_path());
+        let mode = app.profile.as_ref().unwrap().mode();
+        app.open_screen(Screen::Designer);
+        assert_eq!(app.screen, Screen::Designer);
+        assert_eq!(app.designer.as_ref().unwrap().designer().mode, mode);
+    }
+
+    #[test]
+    fn designer_without_a_profile_starts_on_default_curves() {
+        let mut app = ArtisanApp::empty();
+        app.open_screen(Screen::Designer);
+        assert_eq!(app.screen, Screen::Designer);
+        assert!(app.designer.is_some());
+        assert!(app.error.is_none());
+    }
+
+    #[test]
+    fn designer_output_becomes_the_loaded_profile() {
+        let mut app = ArtisanApp::empty();
+        app.open_screen(Screen::Designer);
+        let created = app.designer.as_ref().unwrap().create_profile().unwrap();
+        app.adopt_designed(created.clone());
+        assert_eq!(app.screen, Screen::Roast);
+        assert!(app.designer.is_none());
+        assert_eq!(app.profile.as_ref(), Some(&created));
+        assert_eq!(app.view.as_ref().unwrap().t.len(), created.timex().len());
+        assert_eq!(app.view.as_ref().unwrap().title, DESIGNED_NAME);
+    }
+
+    #[test]
+    fn apply_in_properties_replaces_title_and_weight() {
+        let mut app = ArtisanApp::empty();
+        app.load(&sample_path());
+        let original = app.profile.clone().unwrap();
+        app.open_screen(Screen::Properties);
+        assert_eq!(app.screen, Screen::Properties);
+        let edited = edit_title_and_weight(app.properties_base.clone().unwrap());
+        app.finish_properties(DialogResult::Apply(edited.clone()));
+        assert_eq!(app.screen, Screen::Roast);
+        assert!(app.properties.is_none());
+        let (now, name) = app.current_profile().unwrap();
+        assert_eq!(now.title(), "Ethiopia Yirgacheffe");
+        assert_eq!(now.get("weight"), edited.get("weight"));
+        assert_eq!(now.timex(), original.timex(), "the curve is not touched");
+        assert_eq!(app.view.as_ref().unwrap().title, "Ethiopia Yirgacheffe");
+        assert_eq!(name, "profile1");
+    }
+
+    #[test]
+    fn cancel_in_properties_changes_nothing() {
+        let mut app = ArtisanApp::empty();
+        app.load(&sample_path());
+        let before = app.current_profile().unwrap().0;
+        app.open_screen(Screen::Properties);
+        app.finish_properties(DialogResult::Cancel);
+        assert_eq!(app.screen, Screen::Roast);
+        assert_eq!(app.current_profile().unwrap().0, before);
+    }
+
+    #[test]
+    fn saved_file_carries_the_applied_title() {
+        let mut app = ArtisanApp::empty();
+        app.load(&sample_path());
+        app.open_screen(Screen::Properties);
+        let edited = edit_title_and_weight(app.properties_base.clone().unwrap());
+        app.finish_properties(DialogResult::Apply(edited));
+        let path = test_dir().join("applied-profile.alog");
+        app.path_input = path.display().to_string();
+        app.save();
+        assert!(app.error.as_deref().is_some_and(|e| e.starts_with("Saved")), "{:?}", app.error);
+        let reloaded = Profile::load(&path).unwrap();
+        assert_eq!(reloaded.title(), "Ethiopia Yirgacheffe");
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn apply_on_a_run_in_progress_lands_in_the_saved_run() {
+        let (mut live, clock) = crate::live::tests::session();
+        crate::live::tests::start_with_charge(&mut live, &clock);
+        for _ in 0..5 {
+            crate::live::tests::step(&mut live, &clock);
+        }
+        let mut app = ArtisanApp::empty();
+        app.live = Some(live);
+        app.open_screen(Screen::Properties);
+        assert_eq!(app.screen, Screen::Properties);
+        let edited = edit_title_and_weight(app.properties_base.clone().unwrap());
+        app.finish_properties(DialogResult::Apply(edited.clone()));
+        assert_eq!(app.screen, Screen::Roast);
+        assert!(app.profile.is_none(), "the run stays the profile");
+        let live = app.live.as_ref().unwrap();
+        assert_eq!(live.profile().title(), "Ethiopia Yirgacheffe");
+        assert_eq!(live.profile().get("weight"), edited.get("weight"));
+        assert!(!live.profile().timex().is_empty(), "the recorded samples are kept");
+        assert_eq!(live.metadata_title().as_deref(), Some("Ethiopia Yirgacheffe"));
+
+        let path = test_dir().join("run-with-edits.alog");
+        live.save(&path).unwrap();
+        assert_eq!(Profile::load(&path).unwrap().title(), "Ethiopia Yirgacheffe");
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn switching_to_the_roast_view_closes_every_tool() {
+        let mut app = ArtisanApp::empty();
+        app.load(&sample_path());
+        app.open_screen(Screen::Compare);
+        app.open_screen(Screen::Designer);
+        assert!(app.compare.is_none(), "one tool at a time");
+        assert_eq!(app.screen, Screen::Designer);
+        app.open_screen(Screen::Roast);
+        assert_eq!(app.screen, Screen::Roast);
+        assert!(app.designer.is_none());
+        assert!(app.properties.is_none() && app.compare.is_none());
     }
 }

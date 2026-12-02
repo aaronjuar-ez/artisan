@@ -6,6 +6,7 @@
 //! [`LiveSession::apply`] for the control buttons. Tests drive the same methods with a simulator
 //! and a manual clock.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::thread;
@@ -19,6 +20,7 @@ use artisan_events::event::{DEFAULT_EVENT_TYPE_NAMES, EVENT_SLIDERS, NO_EVENT_TY
 use artisan_events::profile::EventProfile;
 use artisan_events::{EventAction, EventList, Palette};
 use artisan_profile::{Profile, RoastEvent};
+use artisan_pyliteral::Value;
 use artisan_recorder::{Readout as RecorderReadout, Recorder, TickOutput};
 
 use crate::command::{self, Op};
@@ -103,7 +105,24 @@ pub struct LiveSession {
     silent_alarms: bool,
     /// Whether actions may start external programs (the Device panel setting, off by default).
     allow_programs: bool,
+    /// Header fields edited in Roast Properties while the run was on screen. [`LiveSession::profile`]
+    /// writes them over the recorded profile, so the saved `.alog` carries the edits.
+    metadata: BTreeMap<String, Value>,
 }
+
+/// Keys the recorder and the event lists own. Edits never overwrite them.
+const RECORDED_KEYS: [&str; 10] = [
+    "mode",
+    "timex",
+    "temp1",
+    "temp2",
+    "timeindex",
+    "phases",
+    "samplinginterval",
+    "extratimex",
+    "extratemp1",
+    "extratemp2",
+];
 
 impl LiveSession {
     /// `clock` times the reads; `period` is the time between readings.
@@ -120,6 +139,7 @@ impl LiveSession {
             messages: Vec::new(),
             silent_alarms: false,
             allow_programs: false,
+            metadata: BTreeMap::new(),
         }
     }
 
@@ -551,9 +571,32 @@ impl LiveSession {
         Ok(())
     }
 
+    /// Whether any sample has been logged yet.
+    pub fn has_samples(&self) -> bool {
+        !self.log.is_empty()
+    }
+
+    /// Stores header edits made to the run's profile. Keys the recorder owns are ignored.
+    pub fn set_metadata(&mut self, changes: &[(String, Value)]) {
+        for (key, value) in changes {
+            if !RECORDED_KEYS.contains(&key.as_str()) {
+                self.metadata.insert(key.clone(), value.clone());
+            }
+        }
+    }
+
+    /// The title set by an edit, if any.
+    pub fn metadata_title(&self) -> Option<String> {
+        match self.metadata.get("title") {
+            Some(Value::Str(s)) if !s.trim().is_empty() => Some(s.clone()),
+            _ => None,
+        }
+    }
+
     /// Mark events and the special events for `.alog` output, as one profile.
     pub fn profile(&self) -> Profile {
         let mut profile = self.recorder.to_profile();
+        let mut fixed: Vec<String> = profile.data.keys().cloned().collect();
         let fields = EventProfile {
             events: self.specials.clone(),
             etype_names: DEFAULT_EVENT_TYPE_NAMES.map(str::to_owned),
@@ -561,7 +604,13 @@ impl LiveSession {
         }
         .to_profile_fields();
         for (key, value) in fields {
+            fixed.push(key.clone());
             profile.set(&key, value);
+        }
+        for (key, value) in &self.metadata {
+            if !fixed.contains(key) && !RECORDED_KEYS.contains(&key.as_str()) {
+                profile.set(key, value.clone());
+            }
         }
         profile
     }
@@ -638,7 +687,7 @@ pub fn alarms_from_text(text: &str) -> Result<AlarmSet, String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::control::is_marked;
     use artisan_devices::clock::ManualClock;
@@ -659,7 +708,7 @@ mod tests {
     }
 
     /// A session on a simulator and a manual clock. The clock moves only when a test moves it.
-    fn session() -> (LiveSession, ManualClock) {
+    pub(crate) fn session() -> (LiveSession, ManualClock) {
         let clock = ManualClock::new();
         let device = SimulatorDevice::new(&profile(), Box::new(clock.clone()), 1.0).unwrap();
         let recorder = Recorder::new(
@@ -671,13 +720,13 @@ mod tests {
     }
 
     /// Advances the clock one second and polls once.
-    fn step(s: &mut LiveSession, clock: &ManualClock) {
+    pub(crate) fn step(s: &mut LiveSession, clock: &ManualClock) {
         clock.advance(Duration::from_secs(1));
         assert_eq!(s.poll(), Ok(true));
     }
 
     /// Starts recording and marks CHARGE. The recorder needs two readings before it marks an event.
-    fn start_with_charge(s: &mut LiveSession, clock: &ManualClock) {
+    pub(crate) fn start_with_charge(s: &mut LiveSession, clock: &ManualClock) {
         s.apply(Effect::StartRecording).unwrap();
         step(s, clock);
         step(s, clock);

@@ -20,3 +20,8 @@ eframe = { version = "0.37.0", default-features = false, features = ["glow", "de
 egui_plot = "0.38.0"
 artisan-ui = { path = "../artisan-ui" }
 artisan-units = { path = "../artisan-units" }
+artisan-comparator = { path = "../artisan-comparator" }
+artisan-designer = { path = "../artisan-designer" }
+artisan-ui-comparator = { path = "../artisan-ui-comparator" }
+artisan-ui-designer = { path = "../artisan-ui-designer" }
+artisan-ui-properties = { path = "../artisan-ui-properties" }

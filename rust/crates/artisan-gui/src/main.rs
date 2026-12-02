@@ -11,6 +11,8 @@ mod model;
 mod prefs;
 mod ror;
 mod schedule;
+mod screen;
+mod tools;
 
 use eframe::egui;
 use std::path::PathBuf;
