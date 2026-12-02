@@ -306,7 +306,7 @@ mod tests {
         let mut stream = vec![0xAA, 0xBB, 0xCC];
         stream.extend(frame(240, 100, 0x08, 0));
         let port = ScriptedPort::new();
-        port.push_incoming(&stream);
+        port.push_after_reset(&stream);
         let mut dev = Ms6514Device::new(Box::new(port.clone()));
         dev.connect().unwrap();
         let s = dev.read().unwrap();
@@ -317,7 +317,7 @@ mod tests {
     #[test]
     fn ms6514_falls_back_to_previous_value_once() {
         let port = ScriptedPort::new();
-        port.push_incoming(&frame(240, 100, 0x08, 0));
+        port.push_after_reset(&frame(240, 100, 0x08, 0));
         let mut dev = Ms6514Device::new(Box::new(port.clone()));
         dev.connect().unwrap();
         assert_eq!(dev.read().unwrap().et, Some(24.0));

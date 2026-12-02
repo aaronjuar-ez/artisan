@@ -17,6 +17,7 @@ struct State {
     incoming: VecDeque<u8>,
     written: Vec<Vec<u8>>,
     input_resets: usize,
+    after_reset: VecDeque<u8>,
 }
 
 #[derive(Clone, Default)]
@@ -49,6 +50,13 @@ impl ScriptedPort {
     /// Expectations not yet used.
     pub fn remaining(&self) -> usize {
         self.lock().expected.len()
+    }
+
+    /// Queues bytes that arrive only after the next input reset, as a meter that streams after
+    /// the host clears its buffers. Bytes already queued by [`ScriptedPort::push_incoming`] are
+    /// discarded by that reset, as a real port discards them.
+    pub fn push_after_reset(&self, bytes: &[u8]) {
+        self.lock().after_reset.extend(bytes.iter().copied());
     }
 
     /// How many times the input buffer was reset while open.
@@ -105,6 +113,8 @@ impl Transport for ScriptedPort {
             return Err(TransportError::NotOpen);
         }
         s.incoming.clear();
+        let pending: Vec<u8> = s.after_reset.drain(..).collect();
+        s.incoming.extend(pending);
         s.input_resets += 1;
         Ok(())
     }

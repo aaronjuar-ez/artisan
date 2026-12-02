@@ -1,11 +1,14 @@
 //! A live roast: the recorder, the sample log the chart and alarms read, the palette buttons and
-//! sliders, the special events they record, and the alarm engine.
+//! sliders, the special events they record, the alarm engine, and the actions that buttons,
+//! sliders and alarms trigger.
 //!
 //! Nothing here touches egui. The app calls [`LiveSession::poll`] from the frame loop and
 //! [`LiveSession::apply`] for the control buttons. Tests drive the same methods with a simulator
 //! and a manual clock.
 
 use std::path::Path;
+use std::process::{Command, Stdio};
+use std::thread;
 use std::time::Duration;
 
 use artisan_alarms::{AlarmAction, AlarmEngine, AlarmSet, EventMark, Tick};
@@ -14,17 +17,18 @@ use artisan_devices::{DeviceError, TransportError};
 use artisan_events::button::ButtonKind;
 use artisan_events::event::{DEFAULT_EVENT_TYPE_NAMES, EVENT_SLIDERS, NO_EVENT_TYPE};
 use artisan_events::profile::EventProfile;
-use artisan_events::{EventList, Palette};
+use artisan_events::{EventAction, EventList, Palette};
 use artisan_profile::{Profile, RoastEvent};
 use artisan_recorder::{Readout as RecorderReadout, Recorder, TickOutput};
 
+use crate::command::{self, Op};
 use crate::control::{Effect, State};
 use crate::format::temp_unit;
 use crate::model::{Readout, RoastView};
 use crate::schedule::TickScheduler;
 
-/// Alarm messages kept for the readout strip.
-pub const MAX_ALARM_MESSAGES: usize = 5;
+/// Messages kept for the readout strip. The strip shows the newest one.
+pub const MAX_MESSAGES: usize = 50;
 
 /// Per-sample values of the running roast, in recorder order. Dropouts are `None` in the
 /// temperature and rate columns.
@@ -93,7 +97,12 @@ pub struct LiveSession {
     slider_values: Vec<f64>,
     specials: EventList,
     alarms: Option<AlarmEngine>,
-    alarm_messages: Vec<String>,
+    /// Messages for the readout strip: alarm reports and notes on actions that did not run.
+    messages: Vec<String>,
+    /// `alarms(false)`: alarms still fire and report, but their actions do not run.
+    silent_alarms: bool,
+    /// Whether actions may start external programs (the Device panel setting, off by default).
+    allow_programs: bool,
 }
 
 impl LiveSession {
@@ -108,7 +117,9 @@ impl LiveSession {
             slider_values: Vec::new(),
             specials: EventList::new(),
             alarms: None,
-            alarm_messages: Vec::new(),
+            messages: Vec::new(),
+            silent_alarms: false,
+            allow_programs: false,
         }
     }
 
@@ -124,8 +135,17 @@ impl LiveSession {
         &mut self.slider_values
     }
 
-    pub fn alarm_messages(&self) -> &[String] {
-        &self.alarm_messages
+    pub fn messages(&self) -> &[String] {
+        &self.messages
+    }
+
+    pub fn silent_alarms(&self) -> bool {
+        self.silent_alarms
+    }
+
+    /// Allows or forbids actions that start external programs.
+    pub fn set_allow_programs(&mut self, allow: bool) {
+        self.allow_programs = allow;
     }
 
     pub fn state(&self) -> State {
@@ -154,13 +174,13 @@ impl LiveSession {
     /// Replaces the alarm set. The engine starts untriggered.
     pub fn set_alarms(&mut self, set: AlarmSet) {
         self.alarms = Some(AlarmEngine::new(set));
-        self.alarm_messages.clear();
+        self.messages.clear();
     }
 
     /// Removes the alarm set.
     pub fn clear_alarms(&mut self) {
         self.alarms = None;
-        self.alarm_messages.clear();
+        self.messages.clear();
     }
 
     /// Applies a control effect. Monitoring and recording clear the previous run as the recorder
@@ -183,7 +203,8 @@ impl LiveSession {
                 if let Some(engine) = self.alarms.as_mut() {
                     engine.reset();
                 }
-                self.alarm_messages.clear();
+                self.messages.clear();
+                self.silent_alarms = false;
                 self.recorder.start_recording()
             }
             Effect::StartRecording => Ok(()),
@@ -225,7 +246,7 @@ impl LiveSession {
         }
     }
 
-    /// Runs the alarm engine on the log and performs the `Mark` actions it returns.
+    /// Runs the alarm engine on the log and carries out the actions it returns.
     fn evaluate_alarms(&mut self) {
         let Some(engine) = self.alarms.as_mut() else {
             return;
@@ -250,27 +271,104 @@ impl LiveSession {
         let outcome = engine.evaluate(&tick);
         for fired in outcome.fired {
             let text = fired.comment.unwrap_or(fired.text);
-            self.push_message(format!("Alarm {}: {text}", fired.number));
-            if let AlarmAction::Mark(mark) = fired.action {
-                let now = self.recorder.timeindex();
-                if mark.should_run(&now, self.log.len()) {
-                    self.recorder.mark_event(mark_event(mark));
-                }
+            self.note(format!("Alarm {}: {text}", fired.number));
+            // Silent alarms still fire and report; only their actions are skipped.
+            if !self.silent_alarms {
+                self.run_alarm_action(fired.number, fired.action);
             }
         }
         if let Some(e) = outcome.error {
-            self.push_message(format!("Alarm check stopped: {e}"));
+            self.note(format!("Alarm check stopped: {e}"));
         }
     }
 
-    fn push_message(&mut self, message: String) {
-        self.alarm_messages.push(message);
-        let excess = self.alarm_messages.len().saturating_sub(MAX_ALARM_MESSAGES);
-        self.alarm_messages.drain(..excess);
+    /// Adds a message for the readout strip, keeping the newest [`MAX_MESSAGES`].
+    fn note(&mut self, message: impl Into<String>) {
+        self.messages.push(message.into());
+        let excess = self.messages.len().saturating_sub(MAX_MESSAGES);
+        self.messages.drain(..excess);
+    }
+
+    /// Carries out one alarm action (`processAlarm`). Actions the GUI cannot run say so in a
+    /// message, and out-of-range buttons are skipped without a message, as Python does.
+    fn run_alarm_action(&mut self, number: usize, action: AlarmAction) {
+        match action {
+            AlarmAction::None | AlarmAction::PopUp | AlarmAction::Unknown(_) | AlarmAction::ResetCanvasColor => {}
+            AlarmAction::CallProgram { command } => self.call_program(&command),
+            AlarmAction::EventButtons(specs) => {
+                for spec in specs {
+                    let Some(button) = spec else {
+                        self.note(format!("Alarm {number}: button number is not a number"));
+                        continue;
+                    };
+                    let Some(index) = usize::try_from(button.button)
+                        .ok()
+                        .filter(|&i| i < self.palette.buttons.len())
+                    else {
+                        continue;
+                    };
+                    if let Err(e) = self.press(index, button.overwrite) {
+                        self.note(format!("Alarm {number}: {e}"));
+                    }
+                }
+            }
+            AlarmAction::Slider { slider, value } => self.alarm_slider(number, usize::from(slider), value),
+            AlarmAction::Start => self.report_op(number, Op::Start),
+            AlarmAction::Off => self.report_op(number, Op::Off),
+            AlarmAction::Mark(mark) => self.report_op(number, Op::Mark(mark)),
+            // TODO: wire RampSoak, PID and SV to a PID controller once the GUI has one. artisan-pid
+            // has the control maths, but nothing in the GUI drives a device with it yet.
+            AlarmAction::RampSoakOn | AlarmAction::RampSoakOff => {
+                self.note(format!("Alarm {number}: RampSoak is not supported yet"));
+            }
+            AlarmAction::PidOn | AlarmAction::PidOff => {
+                self.note(format!("Alarm {number}: PID control is not supported yet"));
+            }
+            AlarmAction::Sv(None) => self.note(format!("Alarm {number}: SV value is not a number")),
+            AlarmAction::Sv(Some(_)) => self.note(format!("Alarm {number}: PID SV is not supported yet")),
+            AlarmAction::PlaybackOn | AlarmAction::PlaybackOff => {
+                self.note(format!("Alarm {number}: playback is not supported yet"));
+            }
+            // The chart stays monochrome (DESIGN.md), so the colour is reported and not shown.
+            AlarmAction::SetCanvasColor(Some(color)) => {
+                self.note(format!("Alarm {number}: canvas colour {color} is not shown"));
+            }
+            AlarmAction::SetCanvasColor(None) => {}
+        }
+    }
+
+    /// Runs an operation for an alarm and reports a failure with the alarm number.
+    fn report_op(&mut self, number: usize, op: Op) {
+        if let Err(e) = self.run_op(op) {
+            self.note(format!("Alarm {number}: {e}"));
+        }
+    }
+
+    /// Alarm slider action: clamps the requested value to the slider's range, moves the slider,
+    /// records it as a special event and fires the slider's own action.
+    fn alarm_slider(&mut self, number: usize, index: usize, value: i64) {
+        let Some(range) = self.palette.sliders.get(index).map(|s| s.range) else {
+            self.note(format!("Alarm {number}: there is no slider {}", index + 1));
+            return;
+        };
+        // `clamp` panics when min > max, so the bounds are applied one at a time.
+        let clamped = value.max(range.min).min(range.max) as f64;
+        if let Some(slot) = self.slider_values.get_mut(index) {
+            *slot = clamped;
+        }
+        if let Err(e) = self.slider_event(index, clamped, &format!("A{number} (S{})", index + 1)) {
+            self.note(format!("Alarm {number}: {e}"));
+        }
     }
 
     /// Presses palette button `index`. Records a special event if the button asks for one.
     pub fn press_button(&mut self, index: usize) -> Result<(), String> {
+        self.press(index, None)
+    }
+
+    /// Presses palette button `index`, with `overwrite` replacing the button's value (`n>value`
+    /// in an alarm).
+    fn press(&mut self, index: usize, overwrite: Option<i64>) -> Result<(), String> {
         self.require_recording()?;
         let button = self
             .palette
@@ -282,7 +380,7 @@ impl LiveSession {
             .map(|e| self.specials.last_value_of_type(e as i64).map(|v| v as i64))
             .collect();
         let press = button
-            .press(&self.palette.sliders, &last, None)
+            .press(&self.palette.sliders, &last, overwrite)
             .map_err(|e| format!("{}: {e}", button.label))?;
         if let Some(m) = press.slider_move {
             if let Some(slot) = self.slider_values.get_mut(m.etype) {
@@ -299,26 +397,130 @@ impl LiveSession {
             let value = press.slider_move.map_or(button.value, |m| m.new_value);
             self.record_special(etype, value, &button.label)?;
         }
+        self.run_event_action(press.action, &press.command);
         Ok(())
     }
 
-    /// Records the current value of slider `index` as a special event. Called when the slider is
-    /// released, so a drag records one event.
+    /// Records the current value of slider `index` as a special event and fires its action.
+    /// Called when the slider is released, so a drag records one event.
     pub fn release_slider(&mut self, index: usize) -> Result<(), String> {
         self.require_recording()?;
-        let slider = self
+        let units = self
             .palette
             .sliders
             .get(index)
-            .ok_or_else(|| format!("No slider {}", index + 1))?;
+            .ok_or_else(|| format!("No slider {}", index + 1))?
+            .units
+            .clone();
         let raw = self.slider_values.get(index).copied().unwrap_or(0.0);
-        let value = slider.event_value(raw).map_err(|e| e.to_string())?;
-        let label = if slider.units.is_empty() {
+        let label = if units.is_empty() {
             format!("Slider {}", index + 1)
         } else {
-            format!("Slider {} {}", index + 1, slider.units)
+            format!("Slider {} {units}", index + 1)
         };
-        self.record_special(index as i64, value, &label)
+        self.slider_event(index, raw, &label)
+    }
+
+    /// Records slider `index` at position `raw` and fires the slider's action for that position.
+    fn slider_event(&mut self, index: usize, raw: f64, description: &str) -> Result<(), String> {
+        self.require_recording()?;
+        let (value, fired) = {
+            let slider = self
+                .palette
+                .sliders
+                .get(index)
+                .ok_or_else(|| format!("No slider {}", index + 1))?;
+            (
+                slider.event_value(raw).map_err(|e| e.to_string())?,
+                slider.command_for(raw).map_err(|e| e.to_string())?,
+            )
+        };
+        self.record_special(index as i64, value, description)?;
+        if let Some((action, command)) = fired {
+            self.run_event_action(action, &command);
+        }
+        Ok(())
+    }
+
+    /// Carries out a button or slider action. Artisan commands and program calls run; the
+    /// other action kinds need hardware this GUI does not have, so they are reported.
+    fn run_event_action(&mut self, action: EventAction, command: &str) {
+        match action {
+            EventAction::None => {}
+            EventAction::ArtisanCommand => self.run_artisan_command(command),
+            EventAction::CallProgram | EventAction::CallProgramWithArgument => self.call_program(command),
+            other => self.note(format!("{} is not supported yet", other.label())),
+        }
+    }
+
+    /// Runs a `;`-separated Artisan command. Each failure is reported in a message, and the
+    /// commands after it still run.
+    pub fn run_artisan_command(&mut self, text: &str) {
+        for op in command::parse(text) {
+            if let Err(e) = self.run_op(op) {
+                self.note(e);
+            }
+        }
+    }
+
+    /// Carries out one parsed Artisan command. Returns the reason when it does not run.
+    fn run_op(&mut self, op: Op) -> Result<(), String> {
+        match op {
+            Op::On => self.apply(Effect::StartMonitoring),
+            Op::Start => self.apply(Effect::StartRecording),
+            Op::Off if self.state().monitoring => self.apply(Effect::StopMonitoring),
+            Op::Off => Ok(()),
+            Op::Mark(mark) => {
+                self.require_recording()?;
+                if mark.should_run(&self.recorder.timeindex(), self.log.len()) {
+                    self.recorder.mark_event(mark_event(mark));
+                }
+                Ok(())
+            }
+            Op::AlarmEnabled { number, enabled } => {
+                let index = number.checked_sub(1).and_then(|i| usize::try_from(i).ok());
+                match (index, self.alarms.as_mut()) {
+                    (Some(i), Some(engine)) if engine.set_enabled(i, enabled) => Ok(()),
+                    _ => Err(format!("There is no alarm {number}")),
+                }
+            }
+            Op::AlarmsEnabled(on) => {
+                self.silent_alarms = !on;
+                self.note(if on { "Alarms on" } else { "Alarms off" });
+                Ok(())
+            }
+            Op::Unsupported(text) => Err(format!("{text} is not supported yet")),
+            Op::Malformed(text) => Err(format!("Could not read {text}")),
+        }
+    }
+
+    /// Starts an external program without waiting for it. Only runs if the user allowed programs.
+    fn call_program(&mut self, command: &str) {
+        let words = command::split_words(command);
+        let Some((program, args)) = words.split_first() else {
+            self.note("No program to call");
+            return;
+        };
+        if !self.allow_programs {
+            self.note(format!("Not calling {program}: allow external programs in the Device panel"));
+            return;
+        }
+        let spawned = Command::new(program)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+        match spawned {
+            Ok(mut child) => {
+                // Wait on a helper thread so the child is reaped without blocking the UI.
+                thread::spawn(move || {
+                    let _ = child.wait();
+                });
+                self.note(format!("Calling {program}"));
+            }
+            Err(e) => self.note(format!("Could not call {program}: {e}")),
+        }
     }
 
     fn require_recording(&self) -> Result<(), String> {
@@ -366,7 +568,7 @@ impl LiveSession {
         if self.log.is_empty() {
             return None;
         }
-        Some(RoastView::from_live(
+        let view = RoastView::from_live(
             title.to_owned(),
             self.mode_char(),
             &self.log.t,
@@ -374,7 +576,8 @@ impl LiveSession {
             &Log::nan(&self.log.bt),
             Log::nan(&self.log.delta_bt),
             self.recorder.timeindex(),
-        ))
+        );
+        Some(view.with_special_events(self.specials.as_slice()))
     }
 
     /// Latest values for the readout strip. `unit` is the degree label for the mode.
@@ -424,10 +627,10 @@ pub fn alarms_from_text(text: &str) -> Result<AlarmSet, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::control::is_marked;
     use artisan_devices::clock::ManualClock;
     use artisan_devices::simulator::{SimulatorDevice, SimulatorProfile};
-    use artisan_events::{EventButton, EventSlider};
-    use crate::control::is_marked;
+    use artisan_events::{EventButton, EventSlider, SliderRange};
     use artisan_recorder::{RecorderSettings, TempMode};
 
     /// 600 s of profile: ET flat at 200, BT rising 0.2 per second from 50.
@@ -467,6 +670,44 @@ mod tests {
         step(s, clock);
         s.apply(Effect::Mark(RoastEvent::Charge)).unwrap();
         assert!(is_marked(s.recorder().timeindex(), RoastEvent::Charge));
+    }
+
+    /// A palette button with an action code and command text. Its event type is "no event".
+    fn button(label: &str, action: i64, command: &str) -> EventButton {
+        EventButton {
+            event_type: 4,
+            action,
+            action_string: command.into(),
+            label: label.into(),
+            ..EventButton::default()
+        }
+    }
+
+    /// A palette of one untyped button (records an event with no type) and the given buttons.
+    fn palette_with(buttons: Vec<EventButton>, sliders: Vec<EventSlider>) -> Palette {
+        Palette { buttons, sliders, ..Palette::default() }
+    }
+
+    /// An alarm set with one alarm per `(code, text)` pair, each firing once BT passes 60.
+    fn alarm_set(actions: &[(i64, &str)]) -> AlarmSet {
+        let n = actions.len();
+        let codes: Vec<String> = actions.iter().map(|(c, _)| c.to_string()).collect();
+        let texts: Vec<String> = actions.iter().map(|(_, t)| format!("{t:?}")).collect();
+        let json = format!(
+            r#"{{"alarmflags":[{}],"alarmguards":[{}],"alarmtimes":[{}],"alarmoffsets":[{}],
+            "alarmconds":[{}],"alarmsources":[{}],"alarmtemperatures":[{}],"alarmactions":[{}],
+            "alarmstrings":[{}]}}"#,
+            vec!["1"; n].join(","),
+            vec!["-1"; n].join(","),
+            vec!["0"; n].join(","),
+            vec!["0"; n].join(","),
+            vec!["1"; n].join(","),
+            vec!["1"; n].join(","),
+            vec!["60.0"; n].join(","),
+            codes.join(","),
+            texts.join(","),
+        );
+        alarms_from_text(&json).unwrap()
     }
 
     #[test]
@@ -610,12 +851,12 @@ mod tests {
             step(&mut s, &clock);
         }
         assert!(is_marked(s.recorder().timeindex(), RoastEvent::DryEnd), "DRY END was marked by the alarm");
-        assert!(s.alarm_messages().iter().any(|m| m.starts_with("Alarm 1")));
-        let count = s.alarm_messages().len();
+        assert!(s.messages().iter().any(|m| m.starts_with("Alarm 1")));
+        let count = s.messages().len();
         for _ in 0..20 {
             step(&mut s, &clock);
         }
-        assert_eq!(s.alarm_messages().len(), count, "an alarm fires once per recording");
+        assert_eq!(s.messages().len(), count, "an alarm fires once per recording");
     }
 
     #[test]
@@ -629,15 +870,286 @@ mod tests {
         for _ in 0..60 {
             step(&mut s, &clock);
         }
-        assert!(s.alarm_messages().iter().any(|m| m.ends_with("note")));
+        assert!(s.messages().iter().any(|m| m.ends_with("note")));
         s.apply(Effect::StopRecording).unwrap();
         s.apply(Effect::StartRecording).unwrap();
-        assert!(s.alarm_messages().is_empty());
+        assert!(s.messages().is_empty());
     }
 
     #[test]
     fn bad_palette_and_alarm_files_are_reported() {
         assert!(palette_from_apal("not a palette").is_err());
         assert!(alarms_from_text("{}").is_err());
+    }
+
+    #[test]
+    fn artisan_command_button_runs_without_recording_an_event() {
+        let (mut s, clock) = session();
+        s.set_palette(palette_with(vec![button("Charge", 20, "button(CHARGE)")], vec![]));
+        s.apply(Effect::StartRecording).unwrap();
+        step(&mut s, &clock);
+        step(&mut s, &clock);
+        s.press_button(0).unwrap();
+        assert!(is_marked(s.recorder().timeindex(), RoastEvent::Charge));
+        assert!(s.specials.is_empty(), "a no-event button records nothing");
+        assert!(s.messages().is_empty());
+    }
+
+    #[test]
+    fn artisan_command_button_starts_and_stops_the_recorder() {
+        let (mut s, clock) = session();
+        s.set_palette(palette_with(
+            vec![button("Start", 20, "button(START)"), button("Off", 20, "button(OFF)")],
+            vec![],
+        ));
+        s.apply(Effect::StartMonitoring).unwrap();
+        step(&mut s, &clock);
+        s.press_button(0).unwrap();
+        assert!(s.state().recording);
+        s.press_button(1).unwrap();
+        assert!(!s.state().monitoring);
+        assert!(!s.state().recording);
+    }
+
+    #[test]
+    fn artisan_command_marks_only_where_the_recorder_guard_allows() {
+        let (mut s, clock) = session();
+        s.set_palette(palette_with(vec![button("Drop", 20, "button(DROP)")], vec![]));
+        s.apply(Effect::StartRecording).unwrap();
+        step(&mut s, &clock);
+        step(&mut s, &clock);
+        s.press_button(0).unwrap();
+        s.press_button(0).unwrap();
+        assert!(is_marked(s.recorder().timeindex(), RoastEvent::Drop));
+        s.run_artisan_command("button(DROP)");
+        assert!(is_marked(s.recorder().timeindex(), RoastEvent::Drop), "a second DROP does not undo it");
+    }
+
+    #[test]
+    fn unsupported_button_action_is_reported_and_the_event_still_records() {
+        let (mut s, clock) = session();
+        let mut serial = button("Serial", 1, "");
+        serial.event_type = 0;
+        serial.value = 42.0;
+        s.set_palette(palette_with(vec![serial], vec![EventSlider::default()]));
+        s.apply(Effect::StartRecording).unwrap();
+        step(&mut s, &clock);
+        s.press_button(0).unwrap();
+        assert_eq!(s.specials.len(), 1);
+        assert_eq!(s.messages().last().map(String::as_str), Some("Serial Command is not supported yet"));
+    }
+
+    #[test]
+    fn call_program_button_is_off_by_default() {
+        let (mut s, clock) = session();
+        s.set_palette(palette_with(vec![button("Run", 2, "true")], vec![]));
+        s.apply(Effect::StartRecording).unwrap();
+        step(&mut s, &clock);
+        s.press_button(0).unwrap();
+        assert_eq!(
+            s.messages().last().map(String::as_str),
+            Some("Not calling true: allow external programs in the Device panel")
+        );
+    }
+
+    #[test]
+    fn call_program_reports_a_missing_program() {
+        let (mut s, clock) = session();
+        s.set_allow_programs(true);
+        s.set_palette(palette_with(vec![button("Run", 2, "/nonexistent/artisan-test-program")], vec![]));
+        s.apply(Effect::StartRecording).unwrap();
+        step(&mut s, &clock);
+        s.press_button(0).unwrap();
+        assert!(s.messages().last().is_some_and(|m| m.starts_with("Could not call /nonexistent")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn call_program_starts_the_program_when_allowed() {
+        let (mut s, clock) = session();
+        s.set_allow_programs(true);
+        s.set_palette(palette_with(vec![button("Run", 2, "true")], vec![]));
+        s.apply(Effect::StartRecording).unwrap();
+        step(&mut s, &clock);
+        s.press_button(0).unwrap();
+        assert_eq!(s.messages().last().map(String::as_str), Some("Calling true"));
+    }
+
+    #[test]
+    fn slider_action_runs_its_artisan_command_on_release() {
+        let (mut s, clock) = session();
+        // Action index 16 is Artisan Command in the slider action list.
+        let slider = EventSlider {
+            action: 16,
+            command: "button(DRY)".into(),
+            units: "%".into(),
+            ..EventSlider::default()
+        };
+        s.set_palette(palette_with(vec![], vec![slider]));
+        s.apply(Effect::StartRecording).unwrap();
+        step(&mut s, &clock);
+        step(&mut s, &clock);
+        s.slider_values_mut()[0] = 40.0;
+        s.release_slider(0).unwrap();
+        assert!(is_marked(s.recorder().timeindex(), RoastEvent::DryEnd));
+        assert_eq!(s.specials.len(), 1, "the release still records its own event");
+    }
+
+    #[test]
+    fn alarm_event_buttons_press_by_index_and_skip_the_rest() {
+        let (mut s, clock) = session();
+        s.set_palette(palette_with(vec![button("Tick", 0, "")], vec![]));
+        // Button 1 is valid, 9 is out of range (silently skipped), "x" is not a number (reported).
+        s.set_alarms(alarm_set(&[(2, "1,9,x")]));
+        s.apply(Effect::StartRecording).unwrap();
+        s.palette.buttons[0].event_type = 9;
+        for _ in 0..80 {
+            step(&mut s, &clock);
+        }
+        assert_eq!(s.specials.len(), 1, "only button 1 records");
+        assert!(s.messages().iter().any(|m| m == "Alarm 1: button number is not a number"));
+        assert!(!s.messages().iter().any(|m| m.contains("No button")));
+    }
+
+    #[test]
+    fn alarm_slider_clamps_moves_and_records() {
+        let (mut s, clock) = session();
+        let slider = EventSlider {
+            range: SliderRange { min: 10, max: 50, coarse: 0 },
+            units: "%".into(),
+            ..EventSlider::default()
+        };
+        s.set_palette(palette_with(vec![], vec![slider]));
+        s.set_alarms(alarm_set(&[(3, "90")]));
+        s.apply(Effect::StartRecording).unwrap();
+        for _ in 0..80 {
+            step(&mut s, &clock);
+        }
+        assert_eq!(s.slider_values_mut()[0], 50.0, "clamped to the slider maximum");
+        assert_eq!(s.specials.len(), 1);
+        let ev = s.specials.get(0).unwrap();
+        assert_eq!((ev.etype, ev.value, ev.description.as_str()), (0, 50.0, "A1 (S1)"));
+    }
+
+    #[test]
+    fn alarm_slider_without_a_slider_is_reported() {
+        let (mut s, clock) = session();
+        s.set_palette(palette_with(vec![], vec![]));
+        s.set_alarms(alarm_set(&[(6, "20")]));
+        s.apply(Effect::StartRecording).unwrap();
+        for _ in 0..80 {
+            step(&mut s, &clock);
+        }
+        assert!(s.specials.is_empty());
+        assert!(s.messages().iter().any(|m| m == "Alarm 1: there is no slider 4"));
+    }
+
+    #[test]
+    fn alarm_off_stops_monitoring_and_start_is_harmless() {
+        let (mut s, clock) = session();
+        s.set_alarms(alarm_set(&[(15, "")]));
+        s.apply(Effect::StartRecording).unwrap();
+        for _ in 0..80 {
+            step(&mut s, &clock);
+        }
+        assert!(!s.state().monitoring, "OFF stops the monitor and the recording");
+        assert!(!s.state().recording);
+    }
+
+    #[test]
+    fn pid_and_ramp_soak_alarm_actions_are_reported_not_run() {
+        let (mut s, clock) = session();
+        s.set_alarms(alarm_set(&[(17, ""), (19, ""), (21, "abc"), (21, "55")]));
+        s.apply(Effect::StartRecording).unwrap();
+        for _ in 0..80 {
+            step(&mut s, &clock);
+        }
+        let all = s.messages().join("\n");
+        assert!(all.contains("Alarm 1: RampSoak is not supported yet"), "{all}");
+        assert!(all.contains("Alarm 2: PID control is not supported yet"), "{all}");
+        assert!(all.contains("Alarm 3: SV value is not a number"), "{all}");
+        assert!(all.contains("Alarm 4: PID SV is not supported yet"), "{all}");
+    }
+
+    #[test]
+    fn alarm_call_program_is_gated_like_button_programs() {
+        let (mut s, clock) = session();
+        s.set_alarms(alarm_set(&[(1, "true")]));
+        s.apply(Effect::StartRecording).unwrap();
+        for _ in 0..80 {
+            step(&mut s, &clock);
+        }
+        assert!(s.messages().iter().any(|m| m.starts_with("Not calling true")));
+    }
+
+    #[test]
+    fn alarm_canvas_colour_is_reported_and_reset_is_quiet() {
+        let (mut s, clock) = session();
+        s.set_alarms(alarm_set(&[(24, "#ff0000"), (25, "")]));
+        s.apply(Effect::StartRecording).unwrap();
+        for _ in 0..80 {
+            step(&mut s, &clock);
+        }
+        let all = s.messages().join("\n");
+        assert!(all.contains("Alarm 1: canvas colour #ff0000 is not shown"), "{all}");
+        assert!(!all.contains("Alarm 2: canvas"), "{all}");
+    }
+
+    #[test]
+    fn silent_alarms_fire_and_report_but_skip_their_actions() {
+        let (mut s, clock) = session();
+        s.set_alarms(alarm_set(&[(16, "")]));
+        s.apply(Effect::StartRecording).unwrap();
+        s.run_artisan_command("alarms(false)");
+        assert!(s.silent_alarms());
+        for _ in 0..80 {
+            step(&mut s, &clock);
+        }
+        assert!(!is_marked(s.recorder().timeindex(), RoastEvent::Charge), "CHARGE action was skipped");
+        assert!(s.messages().iter().any(|m| m.starts_with("Alarm 1:")));
+        s.run_artisan_command("alarms(true)");
+        assert!(!s.silent_alarms());
+        assert!(s.messages().last().is_some_and(|m| m == "Alarms on"));
+    }
+
+    #[test]
+    fn alarm_command_disarms_an_alarm() {
+        let (mut s, clock) = session();
+        s.set_alarms(alarm_set(&[(16, "")]));
+        s.apply(Effect::StartRecording).unwrap();
+        s.run_artisan_command("alarm(1,false)");
+        for _ in 0..80 {
+            step(&mut s, &clock);
+        }
+        assert!(!is_marked(s.recorder().timeindex(), RoastEvent::Charge), "a disarmed alarm does not fire");
+        s.run_artisan_command("alarm(2,true)");
+        assert!(s.messages().last().is_some_and(|m| m == "There is no alarm 2"));
+    }
+
+    #[test]
+    fn unsupported_commands_are_reported_and_the_rest_still_run() {
+        let (mut s, clock) = session();
+        s.apply(Effect::StartRecording).unwrap();
+        step(&mut s, &clock);
+        s.run_artisan_command("pidSV(55); button(CHARGE)");
+        let all = s.messages().join("\n");
+        assert!(all.contains("pidSV(55) is not supported yet"), "{all}");
+        step(&mut s, &clock);
+        assert!(is_marked(s.recorder().timeindex(), RoastEvent::Charge));
+    }
+
+    #[test]
+    fn live_view_carries_the_special_events() {
+        let (mut s, clock) = session();
+        s.set_palette(palette_with(vec![EventButton { event_type: 9, label: "Tick".into(), value: 7.0, ..button("Tick", 0, "") }], vec![]));
+        s.apply(Effect::StartRecording).unwrap();
+        step(&mut s, &clock);
+        step(&mut s, &clock);
+        s.press_button(0).unwrap();
+        let view = s.view("Live").unwrap();
+        assert_eq!(view.specials.len(), 1);
+        assert_eq!(view.specials[0].description, "Tick");
+        assert_eq!(view.specials[0].etype, NO_EVENT_TYPE);
+        assert!(view.specials[0].bt.is_some());
     }
 }

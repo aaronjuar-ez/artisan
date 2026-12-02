@@ -10,6 +10,7 @@ pub mod calc;
 pub mod cupping;
 pub mod cupping_presets;
 pub mod edit;
+pub mod energy;
 pub mod py;
 pub mod roast_properties;
 pub mod wheels;
@@ -21,4 +22,5 @@ pub use calc::{
 pub use edit::{EditError, EditEvent, Labels, Marks, RoastEdits};
 pub use roast_properties::{clamp_beansize, CommitContext, Density, RoastProperties, COLOR_SYSTEMS};
 pub use batches::{BatchSettings, BatchState};
+pub use energy::{calc_energy_use, measure_from_profile, convert_heat, EnergyError, EnergyMetrics, EnergyProfile, EnergySettings, EnergyUse, BtuEntry, Kind, MeasuredEnergy};
 pub use wheels::{Wheel, WheelError, WHEEL_KEYS as WHEEL_KEYS_PUB};
