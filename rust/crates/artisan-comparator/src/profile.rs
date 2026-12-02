@@ -1,7 +1,7 @@
 //! One profile in the comparison: loading (`RoastProfile.__init__`) and the
 //! smoothing / RoR / event recomputation (`RoastProfile.recompute`).
 
-use crate::colors::{gray_of, tab10_colors as _};
+use crate::colors::gray_of;
 use crate::format::{fmt_g, py_at};
 use crate::settings::CompareSettings;
 use artisan_pyliteral::{float_repr, Value};
@@ -94,7 +94,7 @@ const FILL_GAPS_MAX: usize = 3;
 impl RoastProfile {
     /// Loads a profile for the comparison and recomputes its derived curves.
     pub fn new(profile: &Profile, filepath: &str, color: [f64; 4], s: &CompareSettings) -> Self {
-        let mut timex = profile.timex();
+        let timex = profile.timex();
         let mut temp1 = profile.temp1();
         let mut temp2 = profile.temp2();
         if s.interpolate_drops {
@@ -113,7 +113,6 @@ impl RoastProfile {
             temp2 = temp2.iter().map(|&t| from_c_to_f_strict(t)).collect();
             ambient_temp = from_c_to_f_strict(ambient_temp);
         }
-        timex.shrink_to_fit();
 
         let tp = profile
             .get("computed")
@@ -409,11 +408,11 @@ fn build_metadata(profile: &Profile, ambient: f64, s: &CompareSettings) -> Metad
                 let repr = float_repr(value);
                 let trimmed = repr.trim_end_matches('0').trim_end_matches('.');
                 m.weight = Some(format!("{trimmed}{unit}"));
-                if loss != 0.0 {
-                    if let Some(wl) = profile.get("computed").and_then(|c| c.get("weight_loss")).and_then(Value::as_f64) {
-                        m.weight_loss = Some(format!("-{}%", fmt_g(wl)));
-                    }
-                }
+            }
+        }
+        if loss != 0.0 {
+            if let Some(wl) = profile.get("computed").and_then(|c| c.get("weight_loss")).and_then(Value::as_f64) {
+                m.weight_loss = Some(format!("-{}%", fmt_g(wl)));
             }
         }
     }
@@ -436,13 +435,12 @@ fn build_metadata(profile: &Profile, ambient: f64, s: &CompareSettings) -> Metad
         m.ground_color = Some(format!("#{}", float2str(g)));
     }
     if let Some(auc) = profile.get("computed").and_then(|c| c.get("AUC")) {
-        let value = match (auc.as_i64(), auc.as_f64()) {
-            (Some(i), _) => Some(i.to_string()),
-            (None, Some(f)) if f != 0.0 => Some(float_repr(f)),
-            _ => None,
+        let text = match auc.as_i64() {
+            Some(i) => Some(i.to_string()),
+            None => auc.as_f64().map(float_repr),
         };
-        if let Some(v) = value.filter(|_| auc.as_f64() != Some(0.0)) {
-            m.auc = Some(format!("{v}C*min"));
+        if let Some(text) = text.filter(|_| auc.as_f64() != Some(0.0)) {
+            m.auc = Some(format!("{text}C*min"));
         }
     }
     if let Some(n) = profile.str_field("roastingnotes") {
@@ -453,5 +451,3 @@ fn build_metadata(profile: &Profile, ambient: f64, s: &CompareSettings) -> Metad
     }
     m
 }
-
-fn max_delta_placeholder() {}

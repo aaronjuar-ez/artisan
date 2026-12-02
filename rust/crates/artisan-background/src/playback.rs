@@ -319,6 +319,9 @@ fn ramp_value(
         }
     }
 
+    if last_event_idx.is_none() {
+        return None;
+    }
     let ratio_by_bt = rt == 1 || (rt == 3 && value_decreasing);
     let ratio_by_et = rt == 2 || (rt == 4 && value_decreasing);
     let n2 = fg.temp2.len();

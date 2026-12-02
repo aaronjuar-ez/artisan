@@ -134,7 +134,8 @@ def run(case):
         err = True
     out = {
         'weight_in': d.weightinedit.text(), 'weight_out': d.weightoutedit.text(),
-        'defects': d.weightoutdefectsedit.text(), 'density_in': d.bean_density_in_edit.text(),
+        'defects': d.weightoutdefectsedit.text(), 'defects_ph': d.weightoutdefectsedit.placeholderText(),
+        'density_in': d.bean_density_in_edit.text(),
         'density_out': d.bean_density_out_edit.text(), 'volume_in': d.volumeinedit.text(),
         'volume_out': d.volumeoutedit.text(), 'modified_density_in': d.modified_density_in_text,
         'end_weight_est': d.aw.qmc.end_weight_est == 1,
@@ -184,7 +185,7 @@ def rs_str(s):
 
 FIELDS_IN = ['weight_in', 'weight_out', 'weight_out_ph', 'defects', 'defects_ph', 'volume_in', 'volume_out',
              'density_in', 'density_out', 'moisture_greens', 'moisture_roasted', 'modified_density_in']
-FIELDS_OUT = ['weight_in', 'weight_out', 'defects', 'density_in', 'density_out', 'volume_in', 'volume_out',
+FIELDS_OUT = ['weight_in', 'weight_out', 'defects', 'defects_ph', 'density_in', 'density_out', 'volume_in', 'volume_out',
               'modified_density_in', 'weight_percent', 'density_percent', 'volume_percent', 'moisture_percent',
               'defect_percent', 'organic_loss_label', 'organic_percent_label']
 
