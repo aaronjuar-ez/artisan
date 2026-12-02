@@ -90,7 +90,7 @@ impl Cell {
 
 /// `xlrd.xldate_as_tuple`, as a naive date-time. Zero and negative serials give `None`.
 pub fn xl_serial_to_naive(xldate: f64, date_1904: bool) -> Option<NaiveDateTime> {
-    if !(xldate > 0.0) || !xldate.is_finite() {
+    if xldate <= 0.0 || !xldate.is_finite() {
         return None;
     }
     let mut xldays = xldate.floor() as i64;
@@ -897,7 +897,7 @@ fn pad_extras(res: &mut Profile) -> PyResult<()> {
             if list_len(res, key) > i {
                 let curve = inner_list_mut(res, key, i)?;
                 let missing = main_len.saturating_sub(curve.len());
-                curve.extend(std::iter::repeat_n(Value::Int(-1), missing));
+                curve.extend((0..missing).map(|_| Value::Int(-1)));
                 curve.truncate(main_len);
             }
         }

@@ -9,12 +9,13 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use artisan_devices::clock::Clock;
-use artisan_devices::serial::{SerialSettings, SerialTransport};
+use artisan_devices::serial::SerialTransport;
 use artisan_devices::simulator::{SimulatorDevice, SimulatorProfile};
 use artisan_devices::transport::TransportError;
 use artisan_devices::{Device, DeviceError, Sample};
 use artisan_profile::Profile;
-use artisan_serial_devices::{device_for_id, line_settings};
+use artisan_serial_devices::fuji::{PidModel, PidUnit};
+use artisan_serial_devices::{delta, device_for_id_with, fuji, line_settings, DeviceOptions, PidSource};
 
 /// How long the worker waits for a command while disconnected.
 const IDLE_POLL: Duration = Duration::from_millis(50);
@@ -24,8 +25,9 @@ const IDLE_POLL: Duration = Duration::from_millis(50);
 pub enum Source {
     /// Replays a `.alog` or `.json` profile at `speed` times real time (1, 2, 4 or 8).
     Simulator { profile: PathBuf, speed: f64 },
-    /// A serial meter by registry id on a port path.
-    Serial { id: u16, port: String },
+    /// A serial meter by registry id on a port path. `station` is the unit number of a Fuji or
+    /// Delta PID, and is ignored by other meters.
+    Serial { id: u16, port: String, station: u8 },
 }
 
 /// A device ready for a recorder, with the time between readings in wall-clock seconds.
@@ -55,11 +57,13 @@ pub fn build(source: &Source, clock: Box<dyn Clock>) -> Result<Built, String> {
                 interval,
             })
         }
-        Source::Serial { id, port } => {
+        Source::Serial { id, port, station } => {
             let line = line_settings(*id).ok_or_else(|| format!("No serial settings for device {id}"))?;
-            let mut settings = SerialSettings::new(port.clone(), line.baud_rate);
-            settings.timeout = line.timeout;
-            let inner = device_for_id(*id, Box::new(SerialTransport::new(settings)))
+            // The line's own data bits, parity and stop bits, as Python sets them for the device.
+            let settings = line
+                .serial_settings(port.clone())
+                .ok_or_else(|| format!("Bad serial settings for device {id}"))?;
+            let inner = device_for_id_with(*id, Box::new(SerialTransport::new(settings)), &serial_options(*id, *station))
                 .ok_or_else(|| format!("No driver for device {id}"))?;
             let interval = 1.0;
             Ok(Built {
@@ -69,6 +73,24 @@ pub fn build(source: &Source, clock: Box<dyn Clock>) -> Result<Built, String> {
             })
         }
     }
+}
+
+/// Controller choices for a serial device. Fuji (0) and Delta DTA (26) read their temperature from
+/// the unit at `station`. Other meters ignore the options.
+pub fn serial_options(id: u16, station: u8) -> DeviceOptions {
+    match id {
+        delta::DEVICE_ID => DeviceOptions::dta(station),
+        fuji::DEVICE_ID => DeviceOptions {
+            control: PidSource::Fuji(PidUnit { model: PidModel::Pxg4, station }),
+            ..DeviceOptions::default()
+        },
+        _ => DeviceOptions::default(),
+    }
+}
+
+/// Whether a device id needs a station number (a Fuji or Delta PID).
+pub fn needs_station(id: u16) -> bool {
+    matches!(id, fuji::DEVICE_ID | delta::DEVICE_ID)
 }
 
 /// Converts a loaded profile into the simulator's input. Extra channels are not replayed.
