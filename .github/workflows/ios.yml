@@ -91,12 +91,14 @@ jobs:
         working-directory: ios
         run: xcodegen generate
 
+      # The XCFramework is built with SKIP_X86=1, so the simulator slice is arm64 only.
       - name: Build the app for the iOS Simulator
         run: |
           xcodebuild -project ios/Artisan.xcodeproj \
             -scheme Artisan \
             -destination 'generic/platform=iOS Simulator' \
             -configuration Debug \
+            ARCHS=arm64 \
             CODE_SIGNING_ALLOWED=NO \
             build
 

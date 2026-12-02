@@ -13,7 +13,7 @@ only maps types.
 | CSV import/export | Delegates to `artisan-profile` (`from_artisan_csv`, `to_artisan_csv`) |
 | °C/°F conversion | Delegates to `artisan-units` |
 | Roast simulator | Synthetic curve in `artisan-ffi/src/simulator.rs`, replayed by `artisan_devices::simulator::Simulator` |
-| Bluetooth codecs (Acaia, BlueDOT, ColorTrack, Santoker R, Lebrew) | Delegates to `artisan-ble`; `artisan-ffi/src/protocols/` maps types and UUID strings. Kaleido/Mugma (TCP/WebSocket) are not exposed yet |
+| Bluetooth codecs (Acaia, BlueDOT, ColorTrack, Santoker R, Lebrew) | Delegates to `artisan-ble`; `artisan-ffi/src/protocols/` maps types and UUID strings. The Live screen lists thermometers and scales only: colour meters (ColorTrack, Lebrew) need a colour readout and, for Lebrew, a measure action (follow-up). Kaleido/Mugma (TCP/WebSocket) are not exposed yet |
 | Live recording | Delegates to `artisan-recorder` (input filters, smoothing, live RoR, profile) fed with `push_sample` on the app's clock. Auto CHARGE/TP/DRY/FCs/DROP detection is off: the UI marks events; surfacing auto events through the FFI is a follow-up |
 
 Findings for the core crates:
@@ -26,3 +26,4 @@ Core API wishes:
 
 - `Profile::from_bytes(&[u8], Format)` / `to_bytes` so callers need not go through files.
 - A builder to create a profile from `timex/temp1/temp2/timeindex` plus metadata.
+- `artisan-ble` Lebrew codec: `feed` appends to an unbounded buffer until a NUL separator arrives; a misbehaving peripheral can grow it without limit (reported to the core session).

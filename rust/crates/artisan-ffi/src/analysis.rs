@@ -81,28 +81,51 @@ fn ror_limits(unit: TempUnit) -> (f64, f64) {
 /// RoR (°/min) of `values` inside `roast`, smoothed by `ror_smoothing`.
 ///
 /// `compute_deltas` treats a missing reading as 0 (as Python's `computeDeltas` does), so
-/// the curve is cleaned first, following the core's recommendation: gaps of up to 3
-/// samples are interpolated (`fill_gaps`), remaining dropouts become `None`, dropouts
-/// are median-filtered and values outside Artisan's RoR limits are dropped.
+/// the curve is cleaned first: gaps of up to 3 samples are interpolated (`fill_gaps`),
+/// and RoR is then computed separately for each contiguous run of valid readings, so a
+/// longer gap stays a gap instead of producing a false rise. Within a run, dropouts are
+/// median-filtered and values outside Artisan's RoR limits are dropped. A channel with no
+/// readings (e.g. ET of a bean-only probe) yields NaN throughout.
 fn ror(time_s: &[f64], values: &[f64], ds: usize, ror_smoothing: u32, roast: RangeInclusive<usize>, unit: TempUnit) -> Vec<f64> {
-    let with_dropouts: Vec<f64> = values.iter().map(|v| if v.is_finite() { *v } else { -1.0 }).collect();
+    let n = time_s.len().min(values.len());
+    let mut out = vec![f64::NAN; n];
+    let with_dropouts: Vec<f64> = values[..n].iter().map(|v| if v.is_finite() { *v } else { -1.0 }).collect();
     let filled = artisan_units::fill_gaps(&with_dropouts, 3);
-    let input: Vec<Option<f64>> = filled.iter().map(|&v| (v.is_finite() && v != -1.0).then_some(v)).collect();
-    let params = DeltaParams {
-        ds,
-        optimal_smoothing: true,
-        delta_filter: ror_smoothing as usize,
-        roast,
-        replace_error_values: true,
-        filter_dropouts: true,
-        medfilt_factor: 5,
-        ror_limits: Some(ror_limits(unit)),
-        ..Default::default()
-    };
-    compute_deltas(time_s, &input, &params, None)
-        .into_iter()
-        .map(|v| v.unwrap_or(f64::NAN))
-        .collect()
+    let valid = |i: usize| filled[i].is_finite() && filled[i] != -1.0;
+    let (lo, hi) = (*roast.start(), (*roast.end()).min(n.saturating_sub(1)));
+    let mut i = 0;
+    while i < n {
+        if !valid(i) {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < n && valid(i) {
+            i += 1;
+        }
+        let end = i; // exclusive
+        // Only the part of the run inside the roast is reported.
+        let (a, b) = (start.max(lo), (end - 1).min(hi));
+        if a > b || end - start < 2 {
+            continue;
+        }
+        let input: Vec<Option<f64>> = filled[start..end].iter().map(|&v| Some(v)).collect();
+        let params = DeltaParams {
+            ds: ds.min(end - start - 1).max(1),
+            optimal_smoothing: true,
+            delta_filter: ror_smoothing as usize,
+            roast: (a - start)..=(b - start),
+            replace_error_values: true,
+            filter_dropouts: true,
+            medfilt_factor: 5,
+            ror_limits: Some(ror_limits(unit)),
+            ..Default::default()
+        };
+        for (k, v) in compute_deltas(&time_s[start..end], &input, &params, None).into_iter().enumerate() {
+            out[start + k] = v.unwrap_or(f64::NAN);
+        }
+    }
+    out
 }
 
 fn empty_statistics() -> RoastStatistics {
@@ -314,6 +337,22 @@ fn mean_ror(time_s: &[f64], bt: &[f64], from: Option<usize>, drop: Option<usize>
 mod mean_ror_tests {
     use super::{mean_ror, ror};
     use crate::TempUnit;
+
+    #[test]
+    fn long_gaps_stay_gaps_and_empty_channels_have_no_ror() {
+        // Flat 90 °C at 1 s with six missing readings in the middle (longer than fill_gaps fills).
+        let t: Vec<f64> = (0..200).map(|i| i as f64).collect();
+        let mut bt = vec![90.0; 200];
+        for v in &mut bt[100..106] {
+            *v = f64::NAN;
+        }
+        let r = ror(&t, &bt, 30, 3, 0..=199, TempUnit::Celsius);
+        assert!(r[100..106].iter().all(|v| v.is_nan()), "gap must stay a gap");
+        let worst = r.iter().filter(|v| v.is_finite()).fold(0.0_f64, |m, v| m.max(v.abs()));
+        assert!(worst < 1.0, "false rise of {worst} °C/min around a long gap");
+        let et = vec![f64::NAN; 200];
+        assert!(ror(&t, &et, 30, 3, 0..=199, TempUnit::Celsius).iter().all(|v| v.is_nan()));
+    }
 
     #[test]
     fn dropouts_do_not_spike_ror() {

@@ -199,7 +199,10 @@ public final class BLEManager: NSObject, CBCentralManagerDelegate, CBPeripheralD
         ) else { return }
 
         let descriptor = Self.descriptors.first(where: { $0.kind == match.kind })
-        let kindName = descriptor?.name ?? "Device"
+        // Live logging can use thermometers and show scale weight. Colour meters
+        // (ColorTrack, Lebrew) need their own readout and measure action: not in v1.
+        guard let descriptor, descriptor.providesTemperature || descriptor.providesWeight else { return }
+        let kindName = descriptor.name
         peripherals[peripheral.identifier] = peripheral
         let device = DiscoveredDevice(
             id: peripheral.identifier,
@@ -209,7 +212,7 @@ public final class BLEManager: NSObject, CBCentralManagerDelegate, CBPeripheralD
             kindName: kindName,
             service: match.service,
             advertisedName: advertisedName,
-            providesTemperature: descriptor?.providesTemperature ?? false
+            providesTemperature: descriptor.providesTemperature
         )
         if let index = discovered.firstIndex(where: { $0.id == device.id }) {
             discovered[index] = device

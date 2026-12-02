@@ -58,6 +58,8 @@ public final class LiveSession {
     @ObservationIgnored private var recordBase: Double = 0
     /// Source clock value of the last pushed sample.
     @ObservationIgnored private var lastPushedTime: Double = -.infinity
+    /// Sampling interval captured when the recording started; Settings changes apply to the next roast.
+    @ObservationIgnored private var recordInterval: Double = 1.0
     /// Marks in the order they were made, for undo.
     @ObservationIgnored private var history: [EventKind] = []
     @ObservationIgnored private var lastAnalysisAt: ContinuousClock.Instant?
@@ -144,7 +146,7 @@ public final class LiveSession {
     /// are kept instead of being rounded up to the polling grid. Otherwise poll at one
     /// interval, at most once per second.
     private var tickSeconds: Double {
-        let interval = settings?.sampleInterval ?? 1.0
+        let interval = state == .recording ? recordInterval : (settings?.sampleInterval ?? 1.0)
         let scale = max(source?.timeScale ?? 1, 0.001)
         if state == .recording, let source, lastPushedTime.isFinite {
             let due = lastPushedTime + interval - source.now
@@ -172,9 +174,9 @@ public final class LiveSession {
         guard let sample = source.latest(), sample.timeS.isFinite else { return }
         lastSample = sample
 
-        guard state == .recording, let recorder, let settings else { return }
+        guard state == .recording, let recorder else { return }
         guard sample.timeS >= recordBase,
-              sample.timeS - lastPushedTime >= 0.9 * settings.sampleInterval else { return }
+              sample.timeS - lastPushedTime >= 0.9 * recordInterval else { return }
 
         lastPushedTime = sample.timeS
         readout = recorder.pushSample(
@@ -213,7 +215,8 @@ public final class LiveSession {
         recordUnit = settings.unit
         let newRecorder = RoastRecorder(title: "", unit: recordUnit)
         // The core engine sizes its RoR windows from the nominal interval.
-        newRecorder.setSampleInterval(seconds: settings.sampleInterval)
+        recordInterval = settings.sampleInterval
+        newRecorder.setSampleInterval(seconds: recordInterval)
         recorder = newRecorder
         recordBase = source.now
         lastPushedTime = -.infinity
