@@ -1,10 +1,12 @@
 //! Serial line settings per device id. Values are the ones `devices.py` applies when a device is
 //! selected (`self.aw.ser.baudrate = ...`, `bytesize`, `parity`, `stopbits`, `timeout`).
 //!
-//! `artisan_devices::serial::SerialSettings` has no parity, data bits or stop bits, so callers
-//! that open a real port need to apply these fields themselves.
+//! [`LineSettings::serial_settings`] turns these into an `artisan_devices` [`SerialSettings`], which
+//! carries the data bits, parity, stop bits and flow control that a real port needs.
 
 use std::time::Duration;
+
+use artisan_devices::serial_config::{DataBits, FlowControl, SerialSettings, StopBits};
 
 /// Parity as Python's single-letter codes: `'N'`, `'E'`, `'O'`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,6 +25,33 @@ pub struct LineSettings {
     pub stop_bits: u8,
     /// Read timeout. Python stores it in seconds, and every value here is a whole number of milliseconds.
     pub timeout: Duration,
+}
+
+impl LineSettings {
+    /// The full port settings for `port`: this line's baud, data bits, parity, stop bits and
+    /// timeout, with no flow control, as Python sets them. `None` if the bit counts are out of
+    /// range (not possible for the table in this module).
+    pub fn serial_settings(&self, port: impl Into<String>) -> Option<SerialSettings> {
+        Some(SerialSettings {
+            port: port.into(),
+            baud_rate: self.baud_rate,
+            data_bits: DataBits::from_count(self.data_bits)?,
+            parity: self.parity.into(),
+            stop_bits: StopBits::from_count(self.stop_bits)?,
+            flow_control: FlowControl::None,
+            timeout: self.timeout,
+        })
+    }
+}
+
+impl From<Parity> for artisan_devices::serial_config::Parity {
+    fn from(parity: Parity) -> Self {
+        match parity {
+            Parity::None => Self::None,
+            Parity::Odd => Self::Odd,
+            Parity::Even => Self::Even,
+        }
+    }
 }
 
 const fn line(baud_rate: u32, data_bits: u8, parity: Parity, timeout_ms: u64) -> LineSettings {
@@ -103,6 +132,22 @@ mod tests {
         assert_eq!(SERIALPORT_DEFAULT.parity, Parity::Odd);
         assert_eq!(SERIALPORT_DEFAULT.stop_bits, 1);
         assert_eq!(SERIALPORT_DEFAULT.timeout, Duration::from_millis(400));
+    }
+
+    #[test]
+    fn serial_settings_carry_7e1_8e1_and_8o1() {
+        // Python devices.py: HH506RA and EXTECH 421509 are 7E1, Omega HH806AU is 8E1, Fuji is 8O1.
+        let seven_e1 = line_settings(2).unwrap().serial_settings("/dev/ttyUSB0").unwrap();
+        assert_eq!(seven_e1.data_bits, DataBits::Seven);
+        assert_eq!(seven_e1.parity, artisan_devices::serial_config::Parity::Even);
+        assert_eq!(seven_e1.stop_bits, StopBits::One);
+        assert_eq!(seven_e1.baud_rate, 2400);
+        assert_eq!(seven_e1.flow_control, FlowControl::None);
+        let eight_e1 = line_settings(1).unwrap().serial_settings("COM3").unwrap();
+        assert_eq!((eight_e1.data_bits, eight_e1.parity), (DataBits::Eight, artisan_devices::serial_config::Parity::Even));
+        let eight_o1 = line_settings(0).unwrap().serial_settings("COM3").unwrap();
+        assert_eq!((eight_o1.data_bits, eight_o1.parity), (DataBits::Eight, artisan_devices::serial_config::Parity::Odd));
+        assert_eq!(eight_o1.timeout, Duration::from_millis(1000));
     }
 
     #[test]

@@ -420,6 +420,17 @@ dependencies = [
 [[package]]
 name = "artisan-ui-designer"
 version = "0.1.0"
+dependencies = [
+ "artisan-designer",
+ "artisan-profile",
+ "artisan-pyliteral",
+ "artisan-ui",
+ "artisan-units",
+ "eframe",
+ "egui",
+ "egui_plot",
+ "thiserror 1.0.69",
+]
 
 [[package]]
 name = "artisan-ui-properties"

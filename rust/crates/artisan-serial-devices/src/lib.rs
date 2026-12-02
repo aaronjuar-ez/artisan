@@ -63,7 +63,53 @@ pub use settings::{line_settings, LineSettings, Parity};
 
 use artisan_devices::{Device, Transport};
 
+/// A controller that supplies a temperature: a Fuji PID or a Delta DTA. Python keeps this as
+/// `controlETpid` and `readBTpid`, a type code and a unit id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PidSource {
+    /// A Fuji controller of this model and station (Python type 0, 1 or 4, and its unit id).
+    Fuji(fuji::PidUnit),
+    /// A Delta DTA at this station (Python type 2 or 3, and its unit id).
+    Dta { station: u8 },
+}
+
+/// Controller choices for the PID devices, which need more than a transport.
+///
+/// [`DeviceOptions::default`] is Python's default: ET from a PXG4 at unit 1 and BT from a PXR at
+/// unit 2. Device 0 (Fuji) uses a `Fuji` ET source. Device 26 (Delta) needs a `Dta` ET source, so
+/// [`DeviceOptions::dta`] builds one for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeviceOptions {
+    /// Python `controlETpid`: where ET comes from.
+    pub control: PidSource,
+    /// Python `readBTpid`: where BT comes from. `None` means no BT source. A Fuji device then
+    /// reports no BT, and a Delta device uses SV as BT, as Python does.
+    pub bt: Option<PidSource>,
+}
+
+impl Default for DeviceOptions {
+    fn default() -> Self {
+        Self {
+            control: PidSource::Fuji(fuji::DEFAULT_CONTROL),
+            bt: Some(PidSource::Fuji(fuji::DEFAULT_BT)),
+        }
+    }
+}
+
+impl DeviceOptions {
+    /// Options for a Delta DTA at `station` for ET, with BT taken from SV.
+    pub fn dta(station: u8) -> Self {
+        Self {
+            control: PidSource::Dta { station },
+            bt: None,
+        }
+    }
+}
+
 /// Builds the device for a Python device id, using that device's default configuration.
+///
+/// Device 0 (Fuji) and 26 (Delta) need controller choices, so this returns `None` for them. Use
+/// [`device_for_id_with`] for those.
 ///
 /// Covers the primary ids of the ported meters and thermometers. Returns `None` for the ids that
 /// need more than a transport, such as the Fuji (0) and Delta (26) PIDs, which need a station
@@ -93,6 +139,46 @@ pub fn device_for_id(id: u16, transport: Box<dyn Transport>) -> Option<Box<dyn D
         _ => return None,
     };
     Some(device)
+}
+
+/// Builds the Fuji (0) or Delta DTA (26) device from explicit controller choices, and any other id
+/// as [`device_for_id`] does.
+///
+/// Returns `None` where the choice cannot be built: a Fuji device given a `Dta` ET or BT source, or
+/// a Delta device given a `Fuji` ET or BT source. Each device reads BT from its own kind only. The
+/// Python cross-type BT paths are not ported.
+pub fn device_for_id_with(
+    id: u16,
+    transport: Box<dyn Transport>,
+    options: &DeviceOptions,
+) -> Option<Box<dyn Device>> {
+    match id {
+        fuji::DEVICE_ID => {
+            let PidSource::Fuji(control) = options.control else {
+                return None;
+            };
+            let device = fuji::FujiDevice::new(transport, control);
+            let device = match options.bt {
+                None => device,
+                Some(PidSource::Fuji(bt)) => device.with_bt(bt),
+                Some(PidSource::Dta { .. }) => return None,
+            };
+            Some(Box::new(device))
+        }
+        delta::DEVICE_ID => {
+            let PidSource::Dta { station } = options.control else {
+                return None;
+            };
+            let device = delta::DeltaDevice::new(transport, station);
+            let device = match options.bt {
+                None => device,
+                Some(PidSource::Dta { station: bt }) => device.with_bt_station(bt),
+                Some(PidSource::Fuji(_)) => return None,
+            };
+            Some(Box::new(device))
+        }
+        _ => device_for_id(id, transport),
+    }
 }
 
 #[cfg(test)]
