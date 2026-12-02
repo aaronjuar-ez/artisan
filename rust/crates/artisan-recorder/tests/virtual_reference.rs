@@ -125,3 +125,20 @@ fn unchanged_profile_reports_no_change() {
         .collect();
     assert_eq!(out.devices[0].temp1, stored);
 }
+
+/// `eval_math_expression_RT` on the stored profile, as computeDeltas applies the delta formulas.
+/// Python binds only `x` to the raw delta: `R1`/`R2` read the canvas's last live RoR (0 here)
+/// and shifted names read from the last sample, so most cases do not depend on the value.
+#[test]
+fn profile_math_matches_eval_math_expression_rt() {
+    let fx = fixture();
+    let math = artisan_recorder::ProfileMath::new(&profile(), &settings(&fx));
+    let cases = fx["rt_cases"].as_array().expect("rt_cases");
+    assert!(cases.len() >= 100);
+    for c in cases {
+        let formula = artisan_recorder::MathFormula::new(c["formula"].as_str().unwrap().to_owned());
+        let got = math.eval_rt(&formula, c["t"].as_f64().unwrap(), c["name"].as_str().unwrap(), c["value"].as_f64().unwrap());
+        let want = c["expect"].as_f64().expect("Python returned a number");
+        assert!((got - want).abs() <= TOL, "{c}: got {got}");
+    }
+}

@@ -30,7 +30,7 @@ PROFILE = os.path.join(SRC, 'test', 'data', 'profile1.alog')
 
 # Methods of tgraphcanvas that eval_math_expression reaches on the offline path (no realtime name).
 CANVAS_METHODS = [
-    'eval_math_expression', 'shiftValueEvalsign', 'shiftValueEvalsignBackground',
+    'eval_math_expression', 'eval_math_expression_RT', 'shiftValueEvalsign', 'shiftValueEvalsignBackground',
     'time2index', 'backgroundtime2index',
 ]
 UTIL_FUNCTIONS = ['timearray2index', 'convertWeight']
@@ -141,6 +141,7 @@ def make_canvas(p, errors):
     c.background = False
     c.backgroundprofile = None
     c.timeB = []
+    c.abs_timeB = []
     c.timeindexB = [-1, 0, 0, 0, 0, 0, 0, 0]
     c.temp1B = []
     c.temp2B = []
@@ -346,6 +347,22 @@ def main():
             'dropouts_at': scn.get('dropouts_at', []),
             **result,
         })
+    # eval_math_expression_RT on the stored profile, as computeDeltas applies DeltaET/BTfunction
+    rt_errors = []
+    c = make_canvas(copy.deepcopy(base), rt_errors)
+    out['rt_cases'] = []
+    formulas = [
+        ('R2 * 1.1', 'R2'), ('x + 1', 'R1'), ('R1 + t / 60', 'R1'), ('R2 if Y2 > 150 else 0', 'R2'),
+        ('R2 + Y3', 'R2'), ('R1[-1]', 'R1'), ('abs(R2 - 5)', 'R2'), ('R2 * (2 if t > CHARGE else 1)', 'R2'),
+        ('R2 + Y2[-2] - Y2', 'R2'), ('max(R1, 0)', 'R1'),
+    ]
+    n = len(c.timex)
+    for formula, name in formulas:
+        for i in (0, 50, n // 2, n - 1):
+            for value in (7.5, -3.25, 12.0):
+                r = c.eval_math_expression_RT(formula, c.timex[i], name, value)
+                out['rt_cases'].append({'formula': formula, 'name': name, 't': c.timex[i], 'value': value,
+                                        'expect': None if r is None else round(float(r), 10)})
     with open(OUT, 'w', encoding='utf-8') as f:
         json.dump(out, f, ensure_ascii=False, separators=(',', ':'))
         f.write('\n')

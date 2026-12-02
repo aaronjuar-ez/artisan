@@ -18,11 +18,13 @@
 mod breaks;
 mod filters;
 mod phases;
+mod profile_math;
 mod recorder;
 mod settings;
 mod virtual_devices;
 
 pub use phases::{PhaseLcd, PhasesLcd};
+pub use profile_math::ProfileMath;
 pub use recorder::{Phase, Readout, Recorder, RecorderEvent, TickOutput};
 pub use settings::{ExtraDeviceMath, MathFormula, PhasesLcdMode, RecorderSettings, Sensitivity, TempMode};
 pub use virtual_devices::{

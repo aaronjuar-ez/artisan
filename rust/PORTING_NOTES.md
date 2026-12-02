@@ -147,6 +147,12 @@ External readings can be fed with `push_sample` (used by the iOS app).
   (`tests/math_reference.rs`).
 - Not ported yet: polyfit RoR, PID/alarms
   integration, background profile, projections, quantifiers.
+- `ProfileMath` evaluates a formula over a stored profile as
+  `eval_math_expression_RT` does when the redraw applies DeltaETfunction and
+  DeltaBTfunction (120 cases checked against Python at 1e-9). Python quirk,
+  mirrored: only `x` is bound to the raw delta. `R1`/`R2` read the canvas's
+  last live RoR, so a formula written as `R2 * 1.1` ignores the delta
+  offline; use `x`.
 - Extra devices share the main sample time (Python keeps one per device).
 - **Offline virtual-device recompute (mirrored).** `recompute_virtual_devices` ports
   `calcVirtualdevices(update=True)` in main.py, which `setProfile` runs after a C/F change.
@@ -410,6 +416,93 @@ golden test pins the frame real Python produces
   Slider step lines can be toggled under the RoR band.
 - Serial meters now open with their real line settings. Fuji/DTA are
   selectable with a station number, and ports can be scanned.
+
+## Artisan commands (artisan-gui)
+Parser: `crates/artisan-gui/src/command.rs` (`pieces`, `parse_one`, enum `Op`).
+Runner: `LiveSession::run_artisan_command` and `run_op` in `live.rs`. Python:
+`main.py` action 20, the `elif cs.startswith(...)` chain.
+
+Supported (ported from Python's argument parsing):
+- Buttons and alarms: `button(ON|START|OFF|<event>)`, `alarm(n,bool)`,
+  `alarms(bool)`. `button(n,bool)` and other `button(<word>)` do nothing, with no
+  message: Python only sets a button style or the last button's state, which the
+  GUI does not show.
+- `autoCHARGE(bool)`, `autoDROP(bool)`: set the recorder's `auto_charge` and
+  `auto_drop` (and the playback copy of auto CHARGE). Messages as Python.
+- `sleep(s)`: does not block the GUI. The pieces after it wait in
+  `pending_commands` until the session clock passes the end of the sleep. The
+  frame loop wakes for them (`wait()` is shortened, `poll_with` resumes). A
+  command typed or triggered during the sleep runs after the held-back pieces.
+  Negative or unreadable values are reported and do not sleep.
+- `message(m)`, `popup(m[,t])`, `notify(t[,m])`: the text goes on the message
+  line (`notify` as "title: message"). The popup timeout is read but not shown,
+  as the GUI does not show alarm popups either.
+- `PIDon`, `PIDoff`, `PIDtoggle` (exact names, as Python's `cs == ...` tests).
+- `pidmode(n)` (0 manual, 1 ramp/soak, 2 background; other numbers do nothing),
+  `pidSV(v)` and `pidSVC(v)` (Celsius, converted to the recorder's unit), both
+  clamped to 0 or above and then to the SV range, `adjustSV(d)` (the number is
+  truncated like Python's `int()`).
+- `p-i-d(kp,ki,kd)`, `pidSource(n)` (Python counts from 0 and the PID settings
+  from 1), `pidLookahead(n)`, `pidWeights(beta,gamma)` (a missing or non-number
+  argument keeps the weight).
+- `replayLookahead(n)`, `playbackmode(n)` (sets the replay type and the app
+  playback toggle through `playback_request`), `playback(n,bool)` and
+  `ramp(n,bool)` for event types 1 to 4.
+- `_` in a piece reads as `lastArtisanResult`: 1 or 0 after `PIDon`, `PIDoff`,
+  `PIDtoggle`; `0` before any. It is replaced piece by piece as in Python.
+
+Not supported (say "is not supported yet" on the message line):
+- Visual or window commands: `zoom`, `pan`, `center`, `visible`, `showCurve`,
+  `showExtraCurve`, `showEvents`, `showBackgroundEvents`, `setCanvasColor`,
+  `resetCanvasColor`, `openProperties`, `keyboard`, `palette`, `notifications`,
+  `quantifier`, `loadBackground`, `moveBackground`, `clearBackground`,
+  `setBatchSize`, `alarmset`, `clamp`, `pidSVbuttons`, `upload2RoastHubs`. The
+  GUI has no such windows or canvas colours (DESIGN.md).
+- `slider(n,bool)`: Python sets the visibility of an event slider (or the PID
+  SV slider with 5). It does not move a slider, and the GUI does not hide sliders.
+- `pidRS(n)`: Python selects one of several ramp/soak sets by number or label.
+  `PidSettings` holds one table.
+- `pidDerivativeFilter`, `pidDerivativeLimit`, `pidILF`, `pidIWP`, `pidIRoC`:
+  `PidSettings` has none of these fields.
+- `tare(n)`: the device layer has no tare.
+- `keepON(bool)`: Python restarts monitoring 300 ms after OFF during a recording
+  (`canvas.py` OffMonitorCloseDown). A plain restart here would clear the run's
+  log, so this needs a decision first.
+- `playbackdropmode(n)`: `ReplayConfig` has no DROP playback.
+- `$` (the state of the pressed button) is not substituted.
+- Python has no `playback(bool)`. Its global playback switch is `playbackmode(n)`.
+
+Deviations from Python:
+- Numbers are plain literals. Python `eval()`s the arguments, so `pidSV(1+1)` works
+  there and is "Could not read" here.
+- Unreadable arguments show "Could not read ..." on the message line. Python logs
+  them and does nothing. Out-of-range values (for example `pidmode(7)`) do nothing
+  in both.
+- Python's "Artisan Command: ..." echo lines are not shown.
+- `pidSource(n)` with n of 2 or more asks for extra device curves, which the
+  software PID does not read here, so its process value is absent.
+- `pidLookahead` with a negative value is reported, not stored. `p-i-d` gains
+  below 0 are clamped to 0 by the PID settings.
+- Non-finite numbers (`inf`, `nan`) do not read. Python stores `nan` in
+  `pidWeights`.
+
+Python bugs and quirks found (mirrored, none crash):
+- `popup(hello, world)` shows nothing: the timeout does not read, so Python's
+  fallback raises and the log gets the error. The port reports "Could not read".
+  The same happens for a quoted message with a non-numeric timeout.
+- `toBool(eval(...))` makes any non-zero number true, so `alarm(1,2)` enables the
+  alarm. `alarms(2)` and `autoCHARGE(2)` use the plain word list, so they are
+  false. The port follows each command's own rule.
+- `_` is replaced inside all text, so `message(hot_water)` shows "hot0water" when
+  no result exists yet.
+- `PIDtoggle` sets `lastArtisanResult` to the state it turns the PID into,
+  before toggling. The port does the same.
+- `PIDon` sets `lastArtisanResult` only while monitoring. The PID still switches
+  on when not monitoring.
+
+Tests: `command.rs` has 16 new parser tests and one updated (`other_commands_*`).
+`live.rs` has 11 new session tests, covering the sleep hold-back, `_`, the SV
+and PID settings, playback and the malformed cases.
 
 ### Roast properties screen (artisan-ui-properties)
 One quiet form driven only through `RoastEdits::apply`/`commit`, so

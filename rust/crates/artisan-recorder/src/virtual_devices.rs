@@ -129,37 +129,7 @@ struct Run {
 impl Run {
     fn new(profile: &Profile, settings: &VirtualDeviceSettings, n_devices: usize) -> Self {
         let timex = profile.timex();
-        let temp1: Vec<Reading> = profile.temp1().into_iter().map(Some).collect();
-        let temp2: Vec<Reading> = profile.temp2().into_iter().map(Some).collect();
-        let template = Context {
-            t: 0.0,
-            timex: timex.clone(),
-            sample: Samples {
-                timex: timex.clone(),
-                temp1,
-                temp2,
-                ..Samples::default()
-            },
-            realtime: None,
-            timeindex: profile.timeindex(),
-            phases: settings.phases,
-            auto_dry: settings.auto_dry,
-            mode_celsius: profile.mode() == 'C',
-            extradevices: n_devices,
-            // the default plot limits, so that `k` is 1 and `o` is 0
-            ylimit: 100.0,
-            ylimit_min: 0.0,
-            zlimit: 100.0,
-            zlimit_min: 0.0,
-            ambient_temp: profile.f64_field("ambientTemp"),
-            ambient_humidity: profile.f64_field("ambient_humidity"),
-            ambient_pressure: profile.f64_field("ambient_pressure"),
-            weight_in_grams: weight_in_grams(profile),
-            moisture: profile.f64_field("moisture_greens"),
-            plotter_stack: vec![0.0; 10],
-            plotter_results: vec![Vec::new(); 10],
-            ..Context::default()
-        };
+        let template = profile_context(profile, settings, n_devices);
         let state = Curves {
             timex: list_of_f64(profile, "extratimex"),
             temp1: list_of_readings(profile, "extratemp1"),
@@ -224,6 +194,43 @@ impl Run {
     }
 }
 
+/// Everything Artisan's formulas see of a stored profile, without the extra-device curves
+/// (`timex`, `temp1`, `temp2`, `timeindex`, the ambient data and the default plot limits).
+pub(crate) fn profile_context(profile: &Profile, settings: &VirtualDeviceSettings, n_devices: usize) -> Context {
+    let timex = profile.timex();
+    let temp1: Vec<Reading> = profile.temp1().into_iter().map(Some).collect();
+    let temp2: Vec<Reading> = profile.temp2().into_iter().map(Some).collect();
+    Context {
+        t: 0.0,
+        timex: timex.clone(),
+        sample: Samples {
+            timex: timex.clone(),
+            temp1,
+            temp2,
+            ..Samples::default()
+        },
+        realtime: None,
+        timeindex: profile.timeindex(),
+        phases: settings.phases,
+        auto_dry: settings.auto_dry,
+        mode_celsius: profile.mode() == 'C',
+        extradevices: n_devices,
+        // the default plot limits, so that `k` is 1 and `o` is 0
+        ylimit: 100.0,
+        ylimit_min: 0.0,
+        zlimit: 100.0,
+        zlimit_min: 0.0,
+        ambient_temp: profile.f64_field("ambientTemp"),
+        ambient_humidity: profile.f64_field("ambient_humidity"),
+        ambient_pressure: profile.f64_field("ambient_pressure"),
+        weight_in_grams: weight_in_grams(profile),
+        moisture: profile.f64_field("moisture_greens"),
+        plotter_stack: vec![0.0; 10],
+        plotter_results: vec![Vec::new(); 10],
+        ..Context::default()
+    }
+}
+
 /// Python `convertWeight(w, unit, 0)`: the weight in grams, with the same conversion factors.
 fn weight_in_grams(profile: &Profile) -> Option<f64> {
     let w = profile.get("weight")?.as_seq()?;
@@ -242,7 +249,7 @@ fn str_list(profile: &Profile, key: &str) -> Vec<String> {
     profile.get(key).and_then(Value::as_str_vec).unwrap_or_default()
 }
 
-fn list_of_f64(profile: &Profile, key: &str) -> Vec<Vec<f64>> {
+pub(crate) fn list_of_f64(profile: &Profile, key: &str) -> Vec<Vec<f64>> {
     profile
         .get(key)
         .and_then(Value::as_seq)
@@ -250,7 +257,7 @@ fn list_of_f64(profile: &Profile, key: &str) -> Vec<Vec<f64>> {
         .unwrap_or_default()
 }
 
-fn list_of_readings(profile: &Profile, key: &str) -> Vec<Vec<Reading>> {
+pub(crate) fn list_of_readings(profile: &Profile, key: &str) -> Vec<Vec<Reading>> {
     profile
         .get(key)
         .and_then(Value::as_seq)
