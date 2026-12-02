@@ -12,6 +12,23 @@ use artisan_ui::theme::{BODY_SIZE, READOUT_SIZE};
 use egui::{vec2, Align, Button, ComboBox, FontId, Grid, Layout, RichText, TextEdit, Ui};
 use std::collections::HashMap;
 
+/// Ramp/soak row actions as pid_dialogs.py lists them; the index is the `svActions` code + 1.
+/// The slider names use Artisan's default event types (the dialog shows the configured ones).
+const ROW_ACTIONS: [&str; 27] = [
+    "", "Pop Up", "Call Program", "Event Button", "Slider Air", "Slider Drum", "Slider Damper",
+    "Slider Burner", "START", "DRY END", "FC START", "FC END", "SC START", "SC END", "DROP",
+    "COOL END", "OFF", "CHARGE", "RampSoak ON", "RampSoak OFF", "PID ON", "PID OFF", "SV",
+    "Playback ON", "Playback OFF", "Set Canvas Color", "Reset Canvas Color",
+];
+
+/// Label of an `svActions` code; codes outside the list read as their number.
+fn action_label(code: i32) -> String {
+    usize::try_from(code + 1)
+        .ok()
+        .and_then(|i| ROW_ACTIONS.get(i))
+        .map_or_else(|| code.to_string(), |s| (*s).to_owned())
+}
+
 /// Key of one editable field: a name and an index (row or set number).
 type FieldKey = (&'static str, usize);
 
@@ -205,8 +222,8 @@ impl PidPanel {
             }
         });
         let mut remove = None;
-        Grid::new("artisan-pid-table").num_columns(5).spacing([8.0, 4.0]).show(ui, |ui| {
-            for head in ["SV", "Ramp", "Soak", "Description", ""] {
+        Grid::new("artisan-pid-table").num_columns(6).spacing([8.0, 4.0]).show(ui, |ui| {
+            for head in ["SV", "Ramp", "Soak", "Action", "Description", ""] {
                 ui.label(RichText::new(head).weak());
             }
             ui.end_row();
@@ -220,6 +237,14 @@ impl PidPanel {
                 if let Some(v) = self.numeric(ui, ("row_soak", i), format_mmss(f64::from(s.rows[i].soak)), 66.0, parse_mmss) {
                     s.rows[i].soak = v.clamp(0.0, 86_399.0) as u32;
                 }
+                ComboBox::from_id_salt(("artisan-pid-row-action", i))
+                    .width(120.0)
+                    .selected_text(action_label(s.rows[i].action))
+                    .show_ui(ui, |ui| {
+                        for code in -1..ROW_ACTIONS.len() as i32 - 1 {
+                            ui.selectable_value(&mut s.rows[i].action, code, action_label(code));
+                        }
+                    });
                 if let Some(text) = self.text(ui, ("row_desc", i), s.rows[i].description.clone(), 140.0) {
                     s.rows[i].description = text;
                 }
@@ -355,6 +380,18 @@ fn parse_mmss(text: &str) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn row_action_labels_follow_the_python_codes() {
+        // pid_dialogs.py: combo index = svActions code + 1.
+        assert_eq!(action_label(-1), "");
+        assert_eq!(action_label(0), "Pop Up");
+        assert_eq!(action_label(17), "RampSoak ON");
+        assert_eq!(action_label(21), "SV");
+        assert_eq!(action_label(25), "Reset Canvas Color");
+        assert_eq!(action_label(26), "26");
+        assert_eq!(action_label(-5), "-5");
+    }
 
     #[test]
     fn mmss_parses_both_forms() {

@@ -435,10 +435,29 @@ impl LiveSession {
         }
     }
 
+    /// Raises the alarm action of a ramp/soak row whose segment has been passed.
+    /// pid_control.py: `processAlarmSignal.emit(0, svBeeps[i], svActions[i], svDescriptions[i])`
+    /// when `svActions[i] > -1`. As in `processAlarm`, silent alarms skip the action, and the
+    /// popup action (0) shows the description; here it goes to the message line.
+    fn ramp_soak_row_action(&mut self, index: usize) {
+        let Some(row) = self.pid.settings().rows.get(index) else { return };
+        if row.action < 0 || self.silent_alarms {
+            return;
+        }
+        let (code, text) = (i64::from(row.action), row.description.clone());
+        if code == 0 {
+            self.note(format!("Ramp/soak {}: {text}", index + 1));
+        }
+        self.run_alarm_action(0, artisan_alarms::parse_action(code, &text));
+    }
+
     /// Writes the PID's events as messages and sends its output to the device.
     fn pid_report(&mut self, result: PidOutput) {
         for event in &result.events {
             self.note(pid::message(*event));
+            if let PidEvent::RampSoak(artisan_pid::RampSoakEvent::SegmentPassed { index }) = *event {
+                self.ramp_soak_row_action(index);
+            }
         }
         let on = self.pid.is_on();
         let switched_off = result.events.contains(&PidEvent::Off);
@@ -1905,6 +1924,27 @@ pub(crate) mod tests {
         s.pid_mut().set_manual_sv(160.0);
         step(&mut s, &clock);
         assert_eq!(outbox.take_writes(), vec![Write::Sv(160.0)]);
+    }
+
+    #[test]
+    fn ramp_soak_rows_raise_their_alarm_action_once_passed() {
+        let (mut s, clock) = pid_session(1, 100.0);
+        let mut settings = s.pid().settings().clone();
+        settings.rows = vec![
+            RampSoakRow { sv: 150.0, ramp: 0, soak: 2, action: 0, description: "first done".into(), ..RampSoakRow::default() },
+            RampSoakRow { sv: 160.0, ramp: 0, soak: 2, action: 21, description: "175".into(), ..RampSoakRow::default() },
+            RampSoakRow { sv: 170.0, ramp: 0, soak: 100, ..RampSoakRow::default() },
+        ];
+        s.set_pid_settings(settings);
+        s.apply(Effect::StartMonitoring).unwrap();
+        s.pid_mut().set_mode(SvMode::RampSoak);
+        s.pid_mut().on();
+        for _ in 0..8 {
+            step(&mut s, &clock);
+        }
+        let popups = s.messages().iter().filter(|m| m.contains("first done")).count();
+        assert_eq!(popups, 1, "row 1 popup once: {:?}", s.messages());
+        assert_eq!(s.pid().manual_sv(), 175.0, "row 2 SV action ran");
     }
 
     #[test]

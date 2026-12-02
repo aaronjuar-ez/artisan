@@ -53,11 +53,11 @@ pub struct RampSoakRow {
     pub ramp: u32,
     /// Soak duration in seconds.
     pub soak: u32,
-    /// Alarm action index (`svActions`), -1 for none. Kept for profiles; not shown in the panel.
+    /// Alarm action index (`svActions`), -1 for none. Raised once the segment has passed.
     pub action: i32,
-    /// Alarm beep flag (`svBeeps`). Kept for profiles; not shown in the panel.
+    /// Alarm beep flag (`svBeeps`). Kept for profiles; not shown in the panel (no sound output).
     pub beep: bool,
-    /// Alarm description (`svDescriptions`). Kept for profiles; not shown in the panel.
+    /// Alarm description (`svDescriptions`): the action's argument, or the popup text.
     pub description: String,
 }
 
