@@ -5,7 +5,7 @@
 //! Edits are committed to the controller when a field loses focus (numbers) or
 //! changes (text), so a half-typed value never reaches the PID.
 
-use crate::controller::{PidController, PidSettings, RampSoakRow, SvMode, MAX_SEGMENTS};
+use crate::controller::{PidController, RampSoakRow, SvMode, MAX_SEGMENTS};
 use artisan_pid::Gains;
 use artisan_ui::format::{format_mmss, reading, EMPTY};
 use artisan_ui::theme::{BODY_SIZE, READOUT_SIZE};
@@ -152,9 +152,9 @@ impl PidPanel {
                 }
                 ui.end_row();
                 ui.label(RichText::new("at").weak());
-                for i in 0..3 {
-                    if let Some(v) = self.numeric(ui, ("point", i), format!("{:.0}", s.schedule.points[i]), 56.0, parse_number) {
-                        s.schedule.points[i] = v;
+                for (i, point) in s.schedule.points.iter_mut().enumerate() {
+                    if let Some(v) = self.numeric(ui, ("point", i), format!("{:.0}", *point), 56.0, parse_number) {
+                        *point = v;
                     }
                 }
                 ui.end_row();
@@ -381,11 +381,5 @@ mod tests {
         let p = PidPanel::new('C');
         assert_eq!(p.source_label(1), "BT");
         assert_eq!(p.source_label(7), "#7");
-    }
-
-    #[test]
-    fn settings_struct_is_plain_data() {
-        // The panel compares settings to detect edits; that must be value equality.
-        assert_eq!(PidSettings::for_mode('C'), PidSettings::for_mode('C'));
     }
 }

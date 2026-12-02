@@ -20,8 +20,15 @@ def func_source(path, names, cls=None):
     for node in body:
         if isinstance(node, ast.FunctionDef) and node.name in names:
             start = min([node.lineno] + [d.lineno for d in node.decorator_list])
-            text = ''.join(lines[start - 1:node.end_lineno])
-            out.append(textwrap.indent(textwrap.dedent(text), '    ' if cls else ''))
+            raw = lines[start - 1:node.end_lineno]
+            ind = len(raw[-len(raw)]) - len(raw[-len(raw)].lstrip(' '))
+            def_line = next(l for l in raw if l.lstrip().startswith(('def ', '@')))
+            ind = len(def_line) - len(def_line.lstrip(' '))
+            fixed = []
+            for l in raw:
+                fixed.append(l[ind:] if l.startswith(' ' * ind) else l.lstrip(' ') if l.strip() == '' else l)
+            pre = '    ' if cls else ''
+            out.append(''.join((pre + l) if l.strip() else l for l in fixed))
     return out
 
 canvas_methods = func_source(CANVAS, {

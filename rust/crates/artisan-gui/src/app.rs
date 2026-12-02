@@ -20,7 +20,6 @@ use crate::theme::{self, BODY_SIZE, EVENT_LABEL_SIZE, READOUT_SIZE};
 use crate::tools;
 use artisan_alarms::AlarmSet;
 use artisan_background::projection::Curve;
-use artisan_background::Direction;
 use artisan_designer::DesignerOptions;
 use artisan_devices::clock::SystemClock;
 use artisan_events::event::EVENT_SLIDERS;
@@ -500,7 +499,10 @@ impl ArtisanApp {
         if let Some(err) = &self.error {
             ui.label(RichText::new(err).color(secondary));
         }
-        let loaded = self.background.as_deref().map(|bg| (bg.align_event(), bg.nudges()));
+        let loaded = self
+            .background
+            .as_deref()
+            .map(|bg| (bg.align_event(), bg.nudges(), bg.name().to_owned()));
         let mut load = false;
         let mut clear = false;
         row(ui, "Background", secondary, |ui| {
@@ -515,14 +517,15 @@ impl ArtisanApp {
 
         let mut align = None;
         let mut nudge = None;
-        if let Some((current, (seconds, degrees))) = loaded {
+        if let Some((current, (seconds, degrees), name)) = &loaded {
+            let current = *current;
             row(ui, "Align", secondary, |ui| {
                 for (event, label) in ALIGN_EVENTS {
                     if ui.add(egui::Button::new(label).selected(current == event)).clicked() {
                         align = Some(event);
                     }
                 }
-                ui.label(RichText::new(format!("moved {seconds:+} s, {degrees:+} \u{{00b0}}")).color(secondary));
+                ui.label(RichText::new(format!("{name}: moved {seconds:+} s, {degrees:+}\u{00b0}")).color(secondary));
             });
             row(ui, "Nudge", secondary, |ui| {
                 for (label, direction, step) in NUDGES {

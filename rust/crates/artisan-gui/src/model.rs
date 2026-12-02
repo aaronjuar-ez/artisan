@@ -296,7 +296,8 @@ mod tests {
 
     #[test]
     fn origin_is_the_charge_time() {
-        let view = live_view();
+        // CHARGE at index 1 (t = 10): the origin is that time, and the axis starts 10 s before it.
+        let view = RoastView::from_live("Live".into(), 'C', &[0.0, 10.0, 20.0], &[1.0; 3], &[1.0; 3], vec![], [1, 0, 0, 0, 0, 0, 0, 0]);
         assert_eq!(view.origin, 10.0);
         assert_eq!(view.t[0], -10.0);
     }

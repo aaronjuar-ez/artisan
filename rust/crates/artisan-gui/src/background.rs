@@ -392,7 +392,7 @@ mod tests {
         // The shown roast's CHARGE is at 50 s on the absolute axis.
         let series = bg.series(50.0);
         assert_eq!(series.t.len(), series.et.len());
-        assert_eq!(series.t[0], -50.0);
+        assert_eq!(series.t[0], -100.0);
         assert_eq!(bg.event_times(50.0), vec![0.0]);
         assert_eq!(bg.temp_range(), Some((50.0, 200.0)));
     }

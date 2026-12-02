@@ -459,3 +459,22 @@ profile and has RoR limits on. Designer starts from the current profile, and
 `ARTISAN_GUI_SCREEN=properties|compare|designer` opens a screen at start-up,
 for screenshots. Clicks are covered by unit tests on the same handlers, not
 by driving the mouse under Xvfb.
+
+## Transposer (artisan-transposer)
+
+Time and temperature mapping (discrete, linear and quadratic fits), target
+validation, preview and apply. Checked against the real transposer.py dialog
+methods (PyQt stubbed) on 16 scenarios per mode at 1e-9, with exact text
+outputs. It includes a numpy.polyfit-compatible least-squares fit.
+
+- As in Python, only BT (`temp2`) and the time axis are transposed:
+  temperature targets are BT readings at events. ET, special events and
+  timeindex stay unchanged.
+- Python quirks kept: the DROP phase percentage is applied as
+  `FCs + pct*DROP/100`; preview prefers phase targets while apply prefers time
+  targets; `fit2str` strips trailing zeros from the whole string, so a
+  constant of 10 prints as `1`.
+- Changes: out-of-range event indices count as unset (Python raises), and a
+  rank-deficient time fit leaves the samples unchanged.
+- Not ported: copying targets from the background profile via table-header
+  clicks (UI gestures).
