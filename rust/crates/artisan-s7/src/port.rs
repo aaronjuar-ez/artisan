@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use crate::blocks::{max_blocks, min_blocks};
 use crate::client::S7Client;
-use crate::codec::{self, Divider, TempUnit};
+use crate::codec::{self, TempUnit};
 use crate::error::S7Error;
 use crate::settings::{S7Area, S7Settings, ValueType, CHANNELS};
 
@@ -179,7 +179,13 @@ impl S7Port {
             for (db_nr, seqs) in dbs {
                 for (start, end) in seqs {
                     let count = (end - start + 1) as usize;
-                    let res = self.read_area_by_index(area_idx, db_nr, start, count)?;
+                    let res = match self.read_area_by_index(area_idx, db_nr, start, count) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            self.comm_error = true;
+                            return Err(e);
+                        }
+                    };
                     if self.comm_error {
                         self.comm_error = false;
                     }
@@ -432,9 +438,4 @@ fn multiplier_for(code: u8) -> f64 {
         2 => 100.0,
         _ => 1.0,
     }
-}
-
-#[allow(dead_code)]
-fn _assert_divider_used(d: Divider) -> Divider {
-    d
 }
