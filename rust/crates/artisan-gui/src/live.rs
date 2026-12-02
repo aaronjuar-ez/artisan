@@ -13,24 +13,30 @@ use std::thread;
 use std::time::Duration;
 
 use artisan_alarms::{AlarmAction, AlarmEngine, AlarmSet, EventMark, Tick};
+use artisan_background::playback::{Foreground, ReplayAction, ReplayConfig, ReplayState};
+use artisan_background::projection::{self, Projections, ProjectionInput};
+use artisan_background::Background;
 use artisan_devices::clock::Clock;
 use artisan_devices::{DeviceError, TransportError};
 use artisan_events::button::ButtonKind;
 use artisan_events::event::{DEFAULT_EVENT_TYPE_NAMES, EVENT_SLIDERS, NO_EVENT_TYPE};
 use artisan_events::profile::EventProfile;
-use artisan_events::{EventAction, EventList, Palette};
+use artisan_events::{EventAction, EventList, Palette, SpecialEvent};
 use artisan_profile::{Profile, RoastEvent};
 use artisan_pyliteral::Value;
-use artisan_recorder::{Readout as RecorderReadout, Recorder, TickOutput};
+use artisan_recorder::{Readout as RecorderReadout, Recorder, RecorderSettings, TickOutput};
 
 use crate::command::{self, Op};
 use crate::control::{Effect, State};
 use crate::format::temp_unit;
 use crate::model::{Readout, RoastView};
+use crate::ror::delta_samples;
 use crate::schedule::TickScheduler;
 
 /// Messages kept for the readout strip. The strip shows the newest one.
 pub const MAX_MESSAGES: usize = 50;
+/// A background event this many seconds ahead gets its playback aid message.
+const DETECT_TIME_SECS: f64 = 10.0;
 
 /// Per-sample values of the running roast, in recorder order. Dropouts are `None` in the
 /// temperature and rate columns.
@@ -108,6 +114,14 @@ pub struct LiveSession {
     /// Header fields edited in Roast Properties while the run was on screen. [`LiveSession::profile`]
     /// writes them over the recorded profile, so the saved `.alog` carries the edits.
     metadata: BTreeMap<String, Value>,
+    /// Background playback bookkeeping: which background events have fired or beeped.
+    replay: ReplayState,
+    /// Playback settings. `playback_enabled` says whether playback is on for this run.
+    replay_cfg: ReplayConfig,
+    /// Samples the playback has already run on, so a frame without a new sample does nothing.
+    replay_samples: usize,
+    /// The playback aid message for the background event coming up, if any.
+    replay_message: Option<String>,
 }
 
 /// Keys the recorder and the event lists own. Edits never overwrite them.
@@ -127,6 +141,7 @@ const RECORDED_KEYS: [&str; 10] = [
 impl LiveSession {
     /// `clock` times the reads; `period` is the time between readings.
     pub fn new(recorder: Recorder, clock: Box<dyn Clock>, period: Duration) -> Self {
+        let replay_cfg = replay_config(recorder.settings());
         Self {
             recorder,
             clock,
@@ -140,7 +155,16 @@ impl LiveSession {
             silent_alarms: false,
             allow_programs: false,
             metadata: BTreeMap::new(),
+            replay: ReplayState::new(),
+            replay_cfg,
+            replay_samples: 0,
+            replay_message: None,
         }
+    }
+
+    /// The playback aid message, if a background event is close.
+    pub fn replay_message(&self) -> Option<&str> {
+        self.replay_message.as_deref()
     }
 
     pub fn recorder(&self) -> &Recorder {
@@ -226,6 +250,10 @@ impl LiveSession {
                 }
                 self.messages.clear();
                 self.silent_alarms = false;
+                self.replay = ReplayState::new();
+                self.replay_cfg.playback_enabled = false;
+                self.replay_samples = 0;
+                self.replay_message = None;
                 self.recorder.start_recording()
             }
             Effect::StartRecording => Ok(()),
@@ -571,6 +599,122 @@ impl LiveSession {
         Ok(())
     }
 
+    /// ET and BT projections ahead of the last reading (`updateProjection`, linear mode, the
+    /// Python default). `right` is the right edge in seconds from CHARGE. Curve times are on the
+    /// absolute axis, as the foreground's `timex` is.
+    pub fn projections(&self, right: f64) -> Projections {
+        let et = Log::nan(&self.log.et);
+        let bt = Log::nan(&self.log.bt);
+        let delta_et = Log::nan(&self.log.delta_et);
+        let delta_bt = Log::nan(&self.log.delta_bt);
+        let samples = delta_samples(&self.log.t);
+        projection::projections(&ProjectionInput {
+            timex: &self.log.t,
+            timeindex: self.recorder.timeindex(),
+            ctemp1: &et,
+            ctemp2: &bt,
+            delta1: &delta_et,
+            delta2: &delta_bt,
+            xlim_right: right,
+            projection_mode: 0,
+            delta_bt_samples: samples,
+            delta_et_samples: samples,
+            sample_interval: self.recorder.settings().interval,
+            bt_visible: true,
+            et_visible: true,
+        })
+    }
+
+    /// Runs background event playback for this frame (`playbackevent`). `want` is the user's
+    /// Playback setting and `background` the loaded background. Playback runs only while recording,
+    /// and only when a new sample has arrived since the last call. Events already passed when
+    /// playback is switched on are marked as replayed, so they do not fire late.
+    pub fn playback_tick(&mut self, want: bool, background: Option<&Background>) {
+        let Some(bg) = background.filter(|_| want) else {
+            self.replay.turn_off(&mut self.replay_cfg);
+            self.replay_message = None;
+            return;
+        };
+        if !self.recorder.is_recording() {
+            self.replay_message = None;
+            return;
+        }
+        if self.replay_cfg.playback_enabled && self.log.len() == self.replay_samples {
+            return;
+        }
+        let snapshot = self.foreground_snapshot();
+        let fg = snapshot.foreground();
+        let Some(&now) = snapshot.timex.last() else {
+            return;
+        };
+        self.replay.turn_on(bg, &fg, now, &mut self.replay_cfg);
+        self.replay_samples = self.log.len();
+        let actions = self.replay.playback(bg, &fg, now, &self.replay_cfg);
+        for action in actions {
+            self.apply_replay(bg, action);
+        }
+    }
+
+    fn foreground_snapshot(&self) -> ForegroundSnapshot {
+        let placed: Vec<&SpecialEvent> = self.specials.iter().filter(|e| e.index_into_timex >= 0).collect();
+        ForegroundSnapshot {
+            timex: self.log.t.clone(),
+            timeindex: self.recorder.timeindex(),
+            flagstart: self.recorder.is_recording(),
+            events: placed.iter().map(|e| e.index_into_timex as usize).collect(),
+            event_types: placed.iter().map(|e| e.etype).collect(),
+            event_values: placed.iter().map(|e| e.value).collect(),
+            et: Log::nan(&self.log.et),
+            bt: Log::nan(&self.log.bt),
+            tp_index: self.recorder.tp_index(),
+        }
+    }
+
+    /// Carries out one playback action. Beeps and PID commands are not played; they say so once.
+    fn apply_replay(&mut self, bg: &Background, action: ReplayAction) {
+        match action {
+            ReplayAction::Beep => self.note("Background beep is not played"),
+            ReplayAction::PidCommand { .. } => self.note("Background PID command is not supported yet"),
+            ReplayAction::Message { event, timed, .. } => {
+                let text = bg.events.get(event).map_or("", |e| e.text.as_str());
+                let label = if text.is_empty() { "Background event" } else { text };
+                self.replay_message = Some(format!("{label} in {timed:.0} s"));
+            }
+            ReplayAction::ClearMessage => self.replay_message = None,
+            ReplayAction::SetSlider { slider, value } => {
+                if let Err(e) = self.replay_slider(slider, value as f64, true) {
+                    self.note(e);
+                }
+            }
+            ReplayAction::Ramp { slider, value } => {
+                if let Err(e) = self.replay_slider(slider, value, false) {
+                    self.note(e);
+                }
+            }
+        }
+    }
+
+    /// Moves slider `index` to `value` for a background event. A move is recorded like a slider
+    /// release. A ramp step only fires the slider's action, as Python's `fireslideraction_internal`.
+    fn replay_slider(&mut self, index: usize, value: f64, record: bool) -> Result<(), String> {
+        let slider = self
+            .palette
+            .sliders
+            .get(index)
+            .ok_or_else(|| format!("There is no slider {}", index + 1))?;
+        let fired = slider.command_for(value).map_err(|e| e.to_string())?;
+        if let Some(slot) = self.slider_values.get_mut(index) {
+            *slot = value;
+        }
+        if record {
+            return self.release_slider(index);
+        }
+        if let Some((action, command)) = fired {
+            self.run_event_action(action, &command);
+        }
+        Ok(())
+    }
+
     /// Whether any sample has been logged yet.
     pub fn has_samples(&self) -> bool {
         !self.log.is_empty()
@@ -652,6 +796,56 @@ impl LiveSession {
             elapsed: r.elapsed_since_charge,
         };
         (readout, temp_unit(self.mode_char()))
+    }
+}
+
+/// Playback settings for a run. Replay is by time, the Python default. Every custom event type
+/// moves its slider and shows its aid message. Ramps are off.
+fn replay_config(settings: &RecorderSettings) -> ReplayConfig {
+    ReplayConfig {
+        replay_type: 0,
+        playback_enabled: false,
+        playback: [true; 4],
+        playback_ramp: [false; 4],
+        playback_aid: [true; 4],
+        reproduce: true,
+        reproduce_beep: true,
+        detect_time: DETECT_TIME_SECS,
+        ramp_lookahead: 0.0,
+        fuji_device: false,
+        auto_charge: settings.auto_charge,
+        sample_interval: settings.interval,
+    }
+}
+
+/// Owned copies of what playback reads, so that a [`Foreground`] can borrow them.
+struct ForegroundSnapshot {
+    timex: Vec<f64>,
+    timeindex: [i64; 8],
+    flagstart: bool,
+    events: Vec<usize>,
+    event_types: Vec<i64>,
+    event_values: Vec<f64>,
+    et: Vec<f64>,
+    bt: Vec<f64>,
+    tp_index: Option<usize>,
+}
+
+impl ForegroundSnapshot {
+    fn foreground(&self) -> Foreground<'_> {
+        Foreground {
+            timex: &self.timex,
+            timeindex: self.timeindex,
+            flagstart: self.flagstart,
+            specialevents: &self.events,
+            specialeventstype: &self.event_types,
+            specialeventsvalue: &self.event_values,
+            temp1: &self.et,
+            temp2: &self.bt,
+            ctemp1: &self.et,
+            ctemp2: &self.bt,
+            tp_index: self.tp_index,
+        }
     }
 }
 

@@ -34,6 +34,8 @@ pub struct Prefs {
     pub alarms_path: String,
     /// Whether event buttons, sliders and alarms may start external programs.
     pub allow_programs: bool,
+    /// The background profile last loaded by the user. Empty when none.
+    pub background_path: String,
 }
 
 impl Default for Prefs {
@@ -50,6 +52,7 @@ impl Default for Prefs {
             palette_path: String::new(),
             alarms_path: String::new(),
             allow_programs: false,
+            background_path: String::new(),
         }
     }
 }
@@ -76,6 +79,7 @@ impl Prefs {
             palette_path: s.get_str("Gui/palette", &d.palette_path),
             alarms_path: s.get_str("Gui/alarms", &d.alarms_path),
             allow_programs: s.get_bool("Gui/allow_programs", d.allow_programs),
+            background_path: s.get_str("Gui/background", &d.background_path),
         }
     }
 
@@ -100,6 +104,7 @@ impl Prefs {
         out.set_str("Gui/palette", &self.palette_path);
         out.set_str("Gui/alarms", &self.alarms_path);
         out.set_bool("Gui/allow_programs", self.allow_programs);
+        out.set_str("Gui/background", &self.background_path);
         out
     }
 
@@ -173,6 +178,7 @@ mod tests {
             palette_path: "/palettes/main.apal".into(),
             alarms_path: "/alarms/first.alrm".into(),
             allow_programs: true,
+            background_path: "/roasts/background.alog".into(),
         };
         prefs.save(&path).unwrap();
         assert_eq!(Prefs::load(&path), prefs);

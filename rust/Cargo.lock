@@ -271,6 +271,7 @@ name = "artisan-gui"
 version = "0.1.0"
 dependencies = [
  "artisan-alarms",
+ "artisan-background",
  "artisan-comparator",
  "artisan-designer",
  "artisan-devices",
@@ -466,6 +467,14 @@ dependencies = [
 [[package]]
 name = "artisan-ui-pid"
 version = "0.1.0"
+dependencies = [
+ "artisan-pid",
+ "artisan-profile",
+ "artisan-pyliteral",
+ "artisan-ui",
+ "eframe",
+ "egui",
+]
 
 [[package]]
 name = "artisan-ui-properties"
