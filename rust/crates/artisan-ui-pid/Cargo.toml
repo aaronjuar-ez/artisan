@@ -6,3 +6,11 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+artisan-pid = { path = "../artisan-pid" }
+artisan-profile = { path = "../artisan-profile" }
+artisan-pyliteral.workspace = true
+artisan-ui = { path = "../artisan-ui" }
+egui = { version = "0.37.0", default-features = false, features = ["default_fonts"] }
+
+[dev-dependencies]
+eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "wayland", "x11"] }

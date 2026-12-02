@@ -1,14 +1,18 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+//! Artisan's software PID dialog as a widget plus a pure controller.
+//!
+//! * [`PidController`] owns an [`artisan_pid::PID`], the ramp/soak runner and the SV
+//!   smoother. It picks the setpoint from manual SV, the ramp/soak table or a
+//!   background profile (the caller supplies the background value, already looked
+//!   ahead by [`PidSettings::lookahead`]). It has no egui dependency.
+//! * [`PidPanel`] is the egui widget for it, following `rust/DESIGN.md`.
+//! * Profile keys are read and written by [`PidController::load_profile`] and
+//!   [`PidController::save_profile`], using the names from `artisanlib/atypes.py`.
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+mod controller;
+mod panel;
+mod profile;
 
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
-}
+pub use controller::{
+    PidController, PidEvent, PidOutput, PidSettings, RampSoakRow, SvMode, MAX_SEGMENTS,
+};
+pub use panel::PidPanel;

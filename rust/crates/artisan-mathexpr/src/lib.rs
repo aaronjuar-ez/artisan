@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use parse::{Node, PH_END, PH_START};
 pub use parse::ParseError;
 use scan::{Piece, ScanOp, Src};
-use value::{arith, call, compare, negate, positive, round_half_even, Bin, Cmp, Fail, Func, R, V};
+use value::{arith, call, compare, negate, positive, round_half_even, Cmp, Fail, Func, R, V};
 
 /// Maximum number of characters of the rewritten formula handed to eval()
 /// (Artisan's eval_limit).

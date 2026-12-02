@@ -49,6 +49,9 @@ pub struct RoastView {
     pub title: String,
     /// Degree unit label, e.g. `°C`.
     pub unit: &'static str,
+    /// Absolute time of CHARGE (the first sample when CHARGE is unset), on the source's own axis.
+    /// `t` is measured from it, so background curves on that axis are shifted by this value.
+    pub origin: f64,
     /// Sample times in seconds relative to CHARGE (ascending).
     pub t: Vec<f64>,
     pub et: Vec<f64>,
@@ -110,6 +113,7 @@ impl RoastView {
         RoastView {
             title,
             unit: temp_unit(profile.mode()),
+            origin: charge,
             t,
             et,
             bt,
@@ -161,6 +165,7 @@ impl RoastView {
         RoastView {
             title,
             unit: temp_unit(mode),
+            origin: charge,
             t,
             et: et[..n].to_vec(),
             bt: bt[..n].to_vec(),
@@ -250,7 +255,17 @@ impl RoastView {
     }
 }
 
-fn range(values: impl Iterator<Item = f64>) -> Option<(f64, f64)> {
+/// The smallest range covering both ranges, where either may be missing.
+pub(crate) fn join_ranges(a: Option<(f64, f64)>, b: Option<(f64, f64)>) -> Option<(f64, f64)> {
+    match (a, b) {
+        (Some((a0, a1)), Some((b0, b1))) => Some((a0.min(b0), a1.max(b1))),
+        (x, None) => x,
+        (None, y) => y,
+    }
+}
+
+/// Lowest and highest finite value.
+pub(crate) fn range(values: impl Iterator<Item = f64>) -> Option<(f64, f64)> {
     values
         .filter(|v| v.is_finite())
         .fold(None, |acc, v| match acc {
@@ -277,6 +292,20 @@ mod tests {
             }"#,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn origin_is_the_charge_time() {
+        let view = live_view();
+        assert_eq!(view.origin, 10.0);
+        assert_eq!(view.t[0], -10.0);
+    }
+
+    #[test]
+    fn join_ranges_covers_both() {
+        assert_eq!(join_ranges(Some((1.0, 5.0)), Some((-2.0, 3.0))), Some((-2.0, 5.0)));
+        assert_eq!(join_ranges(None, Some((1.0, 2.0))), Some((1.0, 2.0)));
+        assert_eq!(join_ranges(None, None), None);
     }
 
     #[test]

@@ -24,9 +24,10 @@ import functools
 import typing
 import collections.abc
 
-warnings.filterwarnings('ignore', category=numpy.exceptions.RankWarning)
 
 import numpy
+
+warnings.filterwarnings('ignore', category=numpy.exceptions.RankWarning)
 
 SRC, PROFILE, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
 STRIDE_TIMEX = 4      # sample stride for timex / temp2 in the fixtures
@@ -279,6 +280,11 @@ def read_values(lst, idx):
     return {'idx': idx, 'val': [finite(float(lst[i])) for i in idx]}
 
 
+def _set(widgets, i, t):
+    if widgets[i] is not None:
+        widgets[i].setText(t)
+
+
 def run_scenario(prof, mode, sc):
     dlg = make_dialog(prof, mode)
     ti = dlg.aw.qmc.timeindex
@@ -286,8 +292,9 @@ def run_scenario(prof, mode, sc):
     # set the text fields as the user would
     for i, t in enumerate(targets['time']):
         if t:
-            assert dlg.time_target_widgets[i] is not None, f'no time widget {i}'
-            dlg.time_target_widgets[i].setText(t)
+            # no widget for an event the profile lacks: the user cannot type it
+            if dlg.time_target_widgets[i] is not None:
+                dlg.time_target_widgets[i].setText(t)
     for i, t in enumerate(targets['phase_time']):
         if t:
             dlg.phases_target_widgets_time[i].setText(t)
@@ -296,8 +303,8 @@ def run_scenario(prof, mode, sc):
             dlg.phases_target_widgets_percent[i].setText(t)
     for i, t in enumerate(targets['temp']):
         if t:
-            assert dlg.temp_target_widgets[i] is not None, f'no temp widget {i}'
-            dlg.temp_target_widgets[i].setText(t)
+            if dlg.temp_target_widgets[i] is not None:
+                dlg.temp_target_widgets[i].setText(t)
 
     out = {'name': sc['name'], 'targets': targets}
     # preview (updateTimeResults / updateTempResults write the result widgets)
@@ -330,7 +337,7 @@ def run_scenario(prof, mode, sc):
     dlg_apply = make_dialog(prof, mode)
     for i, t in enumerate(targets['time']):
         if t:
-            dlg_apply.time_target_widgets[i].setText(t)
+            _set(dlg_apply.time_target_widgets, i, t)
     for i, t in enumerate(targets['phase_time']):
         if t:
             dlg_apply.phases_target_widgets_time[i].setText(t)
@@ -339,7 +346,7 @@ def run_scenario(prof, mode, sc):
             dlg_apply.phases_target_widgets_percent[i].setText(t)
     for i, t in enumerate(targets['temp']):
         if t:
-            dlg_apply.temp_target_widgets[i].setText(t)
+            _set(dlg_apply.temp_target_widgets, i, t)
     try:
         dlg_apply.apply()
         q = dlg_apply.aw.qmc
@@ -361,7 +368,7 @@ def run_scenario(prof, mode, sc):
     dlg_flags = make_dialog(prof, mode)
     for i, t in enumerate(targets['time']):
         if t:
-            dlg_flags.time_target_widgets[i].setText(t)
+            _set(dlg_flags.time_target_widgets, i, t)
     for i, t in enumerate(targets['phase_time']):
         if t:
             dlg_flags.phases_target_widgets_time[i].setText(t)
@@ -370,7 +377,7 @@ def run_scenario(prof, mode, sc):
             dlg_flags.phases_target_widgets_percent[i].setText(t)
     for i, t in enumerate(targets['temp']):
         if t:
-            dlg_flags.temp_target_widgets[i].setText(t)
+            _set(dlg_flags.temp_target_widgets, i, t)
     try:
         out['time_applied'] = bool(dlg_flags.applyTimeTransformation())
         out['temp_applied'] = bool(dlg_flags.applyTempTransformation())

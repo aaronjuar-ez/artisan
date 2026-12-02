@@ -30,7 +30,7 @@ pub(crate) enum Func {
     Bit,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum V {
     Int(i64),
     Float(f64),
@@ -265,17 +265,12 @@ fn float_arith(op: Bin, x: f64, y: f64) -> R<V> {
 
 /// CPython float_divmod (floor division part).
 fn py_float_floordiv(vx: f64, wx: f64) -> f64 {
-    let mut modulo = vx % wx;
+    let modulo = vx % wx;
     let mut div = (vx - modulo) / wx;
-    if modulo != 0.0 {
-        if (wx < 0.0) != (modulo < 0.0) {
-            modulo += wx;
-            div -= 1.0;
-        }
-    } else {
-        modulo = 0.0f64.copysign(wx);
+    if modulo != 0.0 && (wx < 0.0) != (modulo < 0.0) {
+        div -= 1.0;
     }
-    let floordiv = if div != 0.0 {
+    if div != 0.0 {
         let mut f = div.floor();
         if div - f > 0.5 {
             f += 1.0;
@@ -283,8 +278,7 @@ fn py_float_floordiv(vx: f64, wx: f64) -> f64 {
         f
     } else {
         0.0f64.copysign(vx / wx)
-    };
-    floordiv
+    }
 }
 
 /// CPython float_divmod (modulo part).
