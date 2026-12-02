@@ -1,6 +1,8 @@
 //! Recording configuration. Mirrors the `qmc` attributes of `canvas.py` that the
 //! live engine reads. Defaults follow the Python `__init__` values.
 
+use artisan_mathexpr::{Context, Expr, ParseError};
+
 /// Temperature unit of the readings (Python `qmc.mode`, `'C'` or `'F'`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TempMode {
@@ -44,6 +46,85 @@ pub enum PhasesLcdMode {
     #[default]
     Percent,
     Temp,
+}
+
+/// A symbolic formula of Artisan (Python `ETfunction`, `extramathexpression1`, ...).
+///
+/// The text is parsed once, when the formula is built. A parse error is kept, so the caller can
+/// show it, and the formula then evaluates to -1 as Artisan's `eval_math_expression` does.
+/// Blank text means "no formula": Artisan checks `.strip()` first and leaves the value alone.
+#[derive(Debug, Clone, Default)]
+pub struct MathFormula {
+    source: String,
+    /// `None` for blank text.
+    parsed: Option<Result<Expr, ParseError>>,
+}
+
+impl MathFormula {
+    /// Parses `source`.
+    pub fn new(source: impl Into<String>) -> Self {
+        let source = source.into();
+        let parsed = if source.trim().is_empty() {
+            None
+        } else {
+            Some(Expr::parse(&source))
+        };
+        Self { source, parsed }
+    }
+
+    /// The formula text as given.
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
+    /// True when the text is empty or only whitespace (no formula is applied).
+    pub fn is_blank(&self) -> bool {
+        self.parsed.is_none()
+    }
+
+    /// The parse error, if the text is not a formula this crate can evaluate.
+    pub fn error(&self) -> Option<&ParseError> {
+        match &self.parsed {
+            Some(Err(e)) => Some(e),
+            _ => None,
+        }
+    }
+
+    /// The parsed formula, if it parsed.
+    pub fn expr(&self) -> Option<&Expr> {
+        match &self.parsed {
+            Some(Ok(e)) => Some(e),
+            _ => None,
+        }
+    }
+
+    /// Value for one sample: -1 when the formula does not parse. Blank formulas are never
+    /// evaluated, so callers check [`is_blank`](Self::is_blank) first.
+    pub(crate) fn eval(&self, ctx: &Context) -> f64 {
+        match &self.parsed {
+            Some(Ok(e)) => e.eval(ctx),
+            _ => -1.0,
+        }
+    }
+}
+
+/// Equal when the text is equal (the parse follows from the text).
+impl PartialEq for MathFormula {
+    fn eq(&self, other: &Self) -> bool {
+        self.source == other.source
+    }
+}
+
+/// The math formulas of one extra device (Python `extramathexpression1[i]` and `[2][i]`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExtraDeviceMath {
+    /// The device is `+Virtual` (Python `extradevices[i] == 25`). Its channels come from the
+    /// formulas, and no input filter runs on them.
+    pub virtual_device: bool,
+    /// First channel (Python `extramathexpression1[i]`), bound to `Y(2i+3)` in formulas.
+    pub expression1: MathFormula,
+    /// Second channel (Python `extramathexpression2[i]`), bound to `Y(2i+4)` in formulas.
+    pub expression2: MathFormula,
 }
 
 /// Every setting the live engine reads. Build one with [`RecorderSettings::new`] and
@@ -109,6 +190,16 @@ pub struct RecorderSettings {
     pub phases_lcd_mode: PhasesLcdMode,
     /// Show LCD values with one decimal (Python `LCDdecimalplaces`).
     pub lcd_decimals: bool,
+    /// Symbolic adjustment of ET, applied before the input filters (Python `ETfunction`).
+    pub et_function: MathFormula,
+    /// Symbolic adjustment of BT (Python `BTfunction`). It sees the ET result of `et_function`.
+    pub bt_function: MathFormula,
+    /// Symbolic function of the ΔET, applied before its smoothing (Python `DeltaETfunction`).
+    pub delta_et_function: MathFormula,
+    /// Symbolic function of the ΔBT (Python `DeltaBTfunction`). It sees the ΔET result.
+    pub delta_bt_function: MathFormula,
+    /// Formulas of the extra devices, by device index. Devices without an entry have no formulas.
+    pub extra_math: Vec<ExtraDeviceMath>,
 }
 
 impl RecorderSettings {
@@ -151,6 +242,37 @@ impl RecorderSettings {
             finish_all_lcd: true,
             phases_lcd_mode: PhasesLcdMode::Percent,
             lcd_decimals: false,
+            et_function: MathFormula::default(),
+            bt_function: MathFormula::default(),
+            delta_et_function: MathFormula::default(),
+            delta_bt_function: MathFormula::default(),
+            extra_math: Vec::new(),
         }
+    }
+
+    /// Every formula that does not parse, with the Python key it is saved under (for example
+    /// `ETfunction` or `extramathexpression2[1]`). Those formulas evaluate to -1.
+    pub fn formula_errors(&self) -> Vec<(String, ParseError)> {
+        let mut out = Vec::new();
+        let main = [
+            ("ETfunction", &self.et_function),
+            ("BTfunction", &self.bt_function),
+            ("DeltaETfunction", &self.delta_et_function),
+            ("DeltaBTfunction", &self.delta_bt_function),
+        ];
+        for (key, f) in main {
+            if let Some(e) = f.error() {
+                out.push((key.to_string(), e.clone()));
+            }
+        }
+        for (i, m) in self.extra_math.iter().enumerate() {
+            if let Some(e) = m.expression1.error() {
+                out.push((format!("extramathexpression1[{i}]"), e.clone()));
+            }
+            if let Some(e) = m.expression2.error() {
+                out.push((format!("extramathexpression2[{i}]"), e.clone()));
+            }
+        }
+        out
     }
 }

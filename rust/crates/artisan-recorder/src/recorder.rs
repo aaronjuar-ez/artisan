@@ -11,6 +11,7 @@
 use std::time::Duration;
 
 use artisan_devices::{ChannelPair, Clock, Device, DeviceError};
+use artisan_mathexpr::{Context, RealTime, Samples};
 use artisan_profile::{Profile, RoastEvent};
 use artisan_pyliteral::Value;
 use artisan_units::{find_tp_index, is_proper_temp};
@@ -20,7 +21,7 @@ use crate::filters::{
     compute_ror, decay_average, input_filter, round_half_even, FilterCfg, DROPOUT, INTERPOLATE_MAX,
 };
 use crate::phases::{phases_lcd, LcdInput, PhasesLcd};
-use crate::settings::{RecorderSettings, TempMode};
+use crate::settings::{MathFormula, RecorderSettings, TempMode};
 
 /// Roast phase, derived from the recorded event indices.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -243,19 +244,43 @@ fn ingest(
     v
 }
 
-/// Smoothing and RoR for the main channels: `st1`/`st2` plus `rateofchange`. Returns the
-/// plotted value. `timex` already includes the current sample.
-#[allow(clippy::too_many_arguments)]
-fn smooth_and_delta(
-    ch: &mut Channel,
-    timex: &[f64],
-    t_final: f64,
-    curve_filter: usize,
-    ds: usize,
-    delta_filter: usize,
-    interval: f64,
-    limits: Option<(f64, f64)>,
-) -> Option<f64> {
+/// The arrays and realtime values one formula sees: Python's `eval_math_expression` with an
+/// `RTsname`. `s` holds the arrays as they are when the formula runs in `sample_processing`.
+fn math_context(
+    s: &Series,
+    t: f64,
+    timeindex: [i64; 8],
+    phases: [i64; 4],
+    settings: &RecorderSettings,
+    rt: &RealTime,
+) -> Context {
+    let readings = |v: &[f64]| -> Vec<Option<f64>> { v.iter().map(|&x| Some(x)).collect() };
+    Context {
+        t,
+        timex: s.timex.clone(),
+        sample: Samples {
+            timex: s.timex.clone(),
+            temp1: readings(&s.et.raw),
+            temp2: readings(&s.bt.raw),
+            delta1: s.et.delta.clone(),
+            delta2: s.bt.delta.clone(),
+            extratimex: s.extra.iter().map(|e| e.timex.clone()).collect(),
+            extratemp1: s.extra.iter().map(|e| readings(&e.ch1.raw)).collect(),
+            extratemp2: s.extra.iter().map(|e| readings(&e.ch2.raw)).collect(),
+        },
+        realtime: Some(rt.clone()),
+        timeindex,
+        phases,
+        auto_dry: settings.auto_dry,
+        mode_celsius: settings.mode == TempMode::C,
+        extradevices: s.extra.len(),
+        ..Context::default()
+    }
+}
+
+/// Curve smoothing of one channel (Python `decay_average` over the curve). Pushes the value for
+/// the newest curve point to `smooth`.
+fn smooth_curve(ch: &mut Channel, curve_filter: usize, interval: f64) {
     // curve smoothing; a dropout in the last window disables the weights
     let n = ch.raw.len();
     let window_start = n.saturating_sub(curve_filter + 1);
@@ -271,27 +296,48 @@ fn smooth_and_delta(
         decay_average(&ch.curve_t, &ch.curve, &dw, interval)
     };
     ch.smooth.push(st);
+}
 
-    let plot_before_limits = if timex.len() > 1 {
-        let mut rate = compute_ror(t_final, timex, &ch.smooth, &ch.unfiltered, ds);
-        ch.unfiltered.push(rate);
+/// RoR of one channel before its math formula (Python `compute_ror`). Zero until there are two
+/// readings, as Python skips the RoR then.
+fn raw_ror(ch: &Channel, timex: &[f64], t_final: f64, ds: usize) -> f64 {
+    if timex.len() > 1 {
+        compute_ror(t_final, timex, &ch.smooth, &ch.unfiltered, ds)
+    } else {
+        0.0
+    }
+}
+
+/// Stores the RoR of one channel after its math formula, and smooths it into the plotted delta.
+/// Returns `(RoR before the display limits, plotted value)`. The first value becomes Python's
+/// `rateofchange` for the next sample.
+fn finish_delta(
+    ch: &mut Channel,
+    timex: &[f64],
+    rate: f64,
+    delta_filter: usize,
+    interval: f64,
+    limits: Option<(f64, f64)>,
+) -> (f64, Option<f64>) {
+    ch.unfiltered.push(rate);
+    let before_limits = if timex.len() > 1 {
         let uf = round_half_even(delta_filter as f64 / 2.0) as usize;
         if delta_filter != 0 && uf != 0 && timex.len() > uf && ch.unfiltered.len() > uf {
             let temp: Vec<Option<f64>> = ch.unfiltered.iter().map(|&x| Some(x)).collect();
             let w: Vec<f64> = (1..=uf).map(|x| x as f64).collect();
-            rate = decay_average(timex, &temp, &w, interval);
+            decay_average(timex, &temp, &w, interval)
+        } else {
+            rate
         }
-        rate
     } else {
-        ch.unfiltered.push(0.0);
         0.0
     };
     let plot = match limits {
-        Some((lo, hi)) if !(lo < plot_before_limits && plot_before_limits < hi) => None,
-        _ => Some(plot_before_limits),
+        Some((lo, hi)) if !(lo < before_limits && before_limits < hi) => None,
+        _ => Some(before_limits),
     };
     ch.delta.push(plot);
-    plot
+    (before_limits, plot)
 }
 
 /// Number of delta samples for a span, as Python's `updateDeltaSamples` computes it.
@@ -326,6 +372,9 @@ pub struct Recorder {
     after_tp: bool,
     /// `phases`: DRY and FC targets, may be changed by the manual buttons.
     phases: [i64; 4],
+    /// `rateofchange1` and `rateofchange2`: the ET and BT RoR the next sample's formulas see as
+    /// R1 and R2 (the plotted value before the display limits).
+    ror: [f64; 2],
 }
 
 impl Recorder {
@@ -353,6 +402,7 @@ impl Recorder {
             tp_alarm: None,
             after_tp: false,
             phases,
+            ror: [0.0; 2],
         }
     }
 
@@ -460,6 +510,10 @@ impl Recorder {
     /// monotonic timeline, and `et`/`bt` are in the unit of [`RecorderSettings::mode`]
     /// (`None` is a dropout). `extra` holds one [`ChannelPair`] per extra device. The
     /// readings are in device order, and `swap_et_bt` is applied here.
+    ///
+    /// The order follows Python's `sample_processing`. Each extra device's formulas run first,
+    /// then the ET and BT formulas, then the input filters. Both RoR formulas run before the
+    /// delta smoothing. A formula sees the arrays as they are at its own step.
     pub fn push_sample(
         &mut self,
         t: f64,
@@ -482,6 +536,10 @@ impl Recorder {
         let limits = self.settings.ror_display_limits;
         let delta_filter_et = self.settings.delta_et_filter;
         let delta_filter_bt = self.settings.delta_bt_filter;
+        let timeindex = self.timeindex;
+        let phases = self.phases;
+        let settings = &self.settings;
+        let ror_before = self.ror;
 
         if !recording {
             self.mon.trim(curve_filter);
@@ -496,54 +554,114 @@ impl Recorder {
             s.extra = (0..extra.len()).map(|_| Extra::default()).collect();
         }
 
-        let v_et = ingest(&mut s.et, &s.timex, t, et_r, &cfg, false, charge);
-        let v_bt = ingest(&mut s.bt, &s.timex, t, bt_r, &cfg, true, charge);
-        let mut extra_out = Vec::with_capacity(s.extra.len());
-        for (j, e) in s.extra.iter_mut().enumerate() {
-            let pair = extra.get(j).copied().unwrap_or_default();
-            let a = ingest(
-                &mut e.ch1,
-                &e.timex,
-                t,
-                pair.first.unwrap_or(DROPOUT),
-                &cfg,
-                false,
-                charge,
-            );
-            let b = ingest(
-                &mut e.ch2,
-                &e.timex,
-                t,
-                pair.second.unwrap_or(DROPOUT),
-                &cfg,
-                false,
-                charge,
-            );
+        // realtime values (Python RTtemp1/2, RTextratemp1/2, rateofchange1/2) as the formulas see them
+        let n_extra = s.extra.len();
+        let raw1: Vec<f64> = (0..n_extra)
+            .map(|j| extra.get(j).and_then(|p| p.first).unwrap_or(DROPOUT))
+            .collect();
+        let raw2: Vec<f64> = (0..n_extra)
+            .map(|j| extra.get(j).and_then(|p| p.second).unwrap_or(DROPOUT))
+            .collect();
+        let mut rt = RealTime {
+            name: String::new(),
+            value: None,
+            temp1: et_r,
+            temp2: bt_r,
+            ror1: ror_before[0],
+            ror2: ror_before[1],
+            extra_temp1: raw1.clone(),
+            extra_temp2: raw2.clone(),
+        };
+
+        // 1. extra devices: formulas, input filters, then the sample is appended
+        let mut extra_out = Vec::with_capacity(n_extra);
+        for j in 0..n_extra {
+            let spec = settings.extra_math.get(j);
+            let mut e1 = raw1[j];
+            let mut e2 = raw2[j];
+            if let Some(m) = spec {
+                if !m.expression1.is_blank() {
+                    rt.name = format!("Y{}", 2 * j + 3);
+                    rt.value = Some(raw1[j]);
+                    let ctx = math_context(s, t, timeindex, phases, settings, &rt);
+                    e1 = m.expression1.eval(&ctx);
+                    rt.extra_temp1[j] = e1;
+                }
+                if !m.expression2.is_blank() {
+                    rt.name = format!("Y{}", 2 * j + 4);
+                    rt.value = Some(raw2[j]);
+                    let ctx = math_context(s, t, timeindex, phases, settings, &rt);
+                    e2 = m.expression2.eval(&ctx);
+                    rt.extra_temp2[j] = e2;
+                }
+            }
+            // virtual devices get no input filter (Python `extradevices[i] != 25`)
+            let cfg_j = if spec.is_some_and(|m| m.virtual_device) {
+                FilterCfg { skip: true, ..cfg }
+            } else {
+                cfg
+            };
+            let e = &mut s.extra[j];
+            let a = ingest(&mut e.ch1, &e.timex, t, e1, &cfg_j, false, charge);
+            let b = ingest(&mut e.ch2, &e.timex, t, e2, &cfg_j, false, charge);
             e.timex.push(t);
             extra_out.push((opt(a), opt(b)));
         }
+
+        // 2. ET and BT formulas, both before any main input filter or append
+        let mut et_rt = et_r;
+        if !settings.et_function.is_blank() {
+            rt.name = "Y1".into();
+            rt.value = Some(et_r);
+            let ctx = math_context(s, t, timeindex, phases, settings, &rt);
+            et_rt = settings.et_function.eval(&ctx);
+            rt.temp1 = et_rt;
+        }
+        let mut bt_rt = bt_r;
+        if !settings.bt_function.is_blank() {
+            rt.name = "Y2".into();
+            rt.value = Some(bt_r);
+            let ctx = math_context(s, t, timeindex, phases, settings, &rt);
+            bt_rt = settings.bt_function.eval(&ctx);
+            rt.temp2 = bt_rt;
+        }
+
+        // 3. input filters, then the time is appended
+        let v_et = ingest(&mut s.et, &s.timex, t, et_rt, &cfg, false, charge);
+        let v_bt = ingest(&mut s.bt, &s.timex, t, bt_rt, &cfg, true, charge);
         s.timex.push(t);
 
-        let plot_et = smooth_and_delta(
-            &mut s.et,
-            &s.timex,
-            v_et,
-            curve_filter,
-            ds_et,
-            delta_filter_et,
-            interval,
-            limits,
-        );
-        let plot_bt = smooth_and_delta(
-            &mut s.bt,
-            &s.timex,
-            v_bt,
-            curve_filter,
-            ds_bt,
-            delta_filter_bt,
-            interval,
-            limits,
-        );
+        // 4. curve smoothing, RoR, RoR formulas, delta smoothing
+        smooth_curve(&mut s.et, curve_filter, interval);
+        smooth_curve(&mut s.bt, curve_filter, interval);
+        let len_gt1 = s.timex.len() > 1;
+        let raw_et = raw_ror(&s.et, &s.timex, v_et, ds_et);
+        let raw_bt = raw_ror(&s.bt, &s.timex, v_bt, ds_bt);
+        let mut et_rate = raw_et;
+        let mut bt_rate = raw_bt;
+        if len_gt1 {
+            rt.ror1 = raw_et;
+            rt.ror2 = raw_bt;
+            if !settings.delta_et_function.is_blank() {
+                rt.name = "R1".into();
+                rt.value = Some(raw_et);
+                let ctx = math_context(s, t, timeindex, phases, settings, &rt);
+                et_rate = settings.delta_et_function.eval(&ctx);
+            }
+            rt.ror1 = et_rate;
+            if !settings.delta_bt_function.is_blank() {
+                rt.name = "R2".into();
+                rt.value = Some(raw_bt);
+                let ctx = math_context(s, t, timeindex, phases, settings, &rt);
+                bt_rate = settings.delta_bt_function.eval(&ctx);
+            }
+        }
+        let (before_et, plot_et) =
+            finish_delta(&mut s.et, &s.timex, et_rate, delta_filter_et, interval, limits);
+        let (before_bt, plot_bt) =
+            finish_delta(&mut s.bt, &s.timex, bt_rate, delta_filter_bt, interval, limits);
+        self.ror = [before_et, before_bt];
+
         let index = s.timex.len() - 1;
         let (et_seen, bt_seen) = (s.et.has_reading(), s.bt.has_reading());
 
@@ -719,6 +837,29 @@ impl Recorder {
             Value::List(self.phases.iter().map(|&x| Value::Int(x)).collect()),
         );
         p.set("samplinginterval", Value::Float(self.settings.interval));
+        // symbolic formulas, under the keys Python saves them with
+        let text = |f: &MathFormula| Value::Str(f.source().to_string());
+        p.set("ETfunction", text(&self.settings.et_function));
+        p.set("BTfunction", text(&self.settings.bt_function));
+        p.set("DeltaETfunction", text(&self.settings.delta_et_function));
+        p.set("DeltaBTfunction", text(&self.settings.delta_bt_function));
+        // one entry per extra device, blank where no formula is set
+        let n_devices = self.settings.extra_math.len().max(self.rec.extra.len());
+        let formula_at = |j: usize, second: bool| -> Value {
+            match self.settings.extra_math.get(j) {
+                Some(m) if second => text(&m.expression2),
+                Some(m) => text(&m.expression1),
+                None => Value::Str(String::new()),
+            }
+        };
+        p.set(
+            "extramathexpression1",
+            Value::List((0..n_devices).map(|j| formula_at(j, false)).collect()),
+        );
+        p.set(
+            "extramathexpression2",
+            Value::List((0..n_devices).map(|j| formula_at(j, true)).collect()),
+        );
         if !self.rec.extra.is_empty() {
             p.set(
                 "extratimex",
@@ -753,6 +894,7 @@ impl Recorder {
         self.tp_alarm = None;
         self.after_tp = false;
         self.phases = self.settings.phases;
+        self.ror = [0.0; 2];
         self.flagstart = false;
     }
 
