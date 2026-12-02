@@ -2,9 +2,14 @@
 
 mod app;
 mod chart;
+mod control;
+mod device;
 mod format;
+mod live;
 mod model;
+mod prefs;
 mod ror;
+mod schedule;
 mod theme;
 
 use eframe::egui;

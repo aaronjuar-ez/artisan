@@ -9,6 +9,7 @@ rust-version.workspace = true
 rumqttc = "0.25.1"
 tungstenite = "0.29.0"
 serde_json = { workspace = true }
+thiserror = { workspace = true }
 
 [dev-dependencies]
 rumqttd = "0.20.0"

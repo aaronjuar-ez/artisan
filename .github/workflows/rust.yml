@@ -6,6 +6,11 @@ on:
   pull_request:
     paths: ['rust/**', '.github/workflows/rust.yml']
 
+# Checkpoint commits are pushed often; only the newest run per branch matters.
+concurrency:
+  group: rust-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -15,9 +20,7 @@ jobs:
     env:
       WIP_EXCLUDES: >-
         --exclude artisan-gui
-        --exclude artisan-s7
         --exclude artisan-mqtt
-        --exclude artisan-comparator
         --exclude artisan-designer
         --exclude artisan-roast-properties
         --exclude artisan-background

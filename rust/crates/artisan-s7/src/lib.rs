@@ -1,14 +1,15 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+//! Siemens S7 support for artisan: S7comm client over ISO-on-TCP, the read optimizer, and the
+//! synchronous port facade ported from `artisanlib/s7port.py`.
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+pub mod blocks;
+pub mod client;
+pub mod codec;
+pub mod error;
+pub mod port;
+pub mod settings;
 
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
-}
+pub use client::S7Client;
+pub use codec::{Divider, TempUnit};
+pub use error::S7Error;
+pub use port::{S7Port, MAX_REGISTER_SEGMENT};
+pub use settings::{ChannelSettings, PidSettings, S7Area, S7Settings, ValueType, CHANNELS, DEFAULT_HOST};

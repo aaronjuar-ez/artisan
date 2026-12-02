@@ -242,3 +242,40 @@ Python bugs mirrored on purpose (each changes what is synced or shown):
 Not ported: `getBlends` (the stock-to-blend builder), the GUI controller and
 dialogs, and translations. The OS keychain is behind a trait, with only an
 in-memory store so far.
+
+## S7 (artisan-s7)
+
+Siemens S7 client with no C library: ISO-on-TCP/COTP, setup communication,
+and Read/Write Var, tested against an in-process mock PLC. Python test
+vectors are ported.
+
+- **Not verified against a real PLC.** The COTP TSAPs (local 0x0100,
+  remote 0x0100 + rack*0x20 + slot) and transport sizes are assumptions to
+  check on an S7-300/1200/1500.
+- No CPU-state (SZL) check. After a comm error the port reconnects, where
+  Python kept the socket open while the CPU reported Run.
+- Mirrored: area index 0 reads as disabled, and a failed bit read in
+  `read_inputs` yields 0.0.
+
+## Fixes from the iOS port review
+
+- **LeBrew connect (port bug, fixed).** `on_connected` now sends the
+  start-measuring writes, as Python's `connected_handler` does. Added
+  `Lebrew::start_measuring` / `stop_measuring`.
+- **LeBrew buffer (robustness, fixed).** Unterminated input is dropped past
+  1 KiB instead of growing without limit.
+- **Recorder deltas.** A channel that has never had a reading (ET on a
+  BT-only device) reports `delta = None` instead of the seeded 0.0.
+  Dropouts on a real channel still repeat the last rate, as in Python.
+
+## Comparator (artisan-comparator)
+
+Roast comparator model: up to 10 profiles, conversion to a common C/F mode,
+alignment on CHARGE, TP, DRY, FCs or DROP, smoothing and RoR via
+artisan-signal, phase rows, auto axis limits and tooltips.
+
+- Smoothing and RoR rely on artisan-signal's numpy/scipy-checked code, but
+  the comparator's composed curves are not cross-checked against a Python
+  run. Alignment and phase math were checked by hand.
+- Not ported: extra-device curves, RoR math expressions, and Qt-locale
+  date rendering (dates show as ISO).

@@ -1,0 +1,237 @@
+//! Where readings come from. A simulator replays a profile file in the calling thread. A
+//! serial meter runs on a worker thread, because its reads block for up to the transport timeout.
+//! The worker hands samples to the recorder through [`ChannelDevice`], so the UI thread only
+//! ever waits on a channel.
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use artisan_devices::clock::Clock;
+use artisan_devices::serial::{SerialSettings, SerialTransport};
+use artisan_devices::simulator::{SimulatorDevice, SimulatorProfile};
+use artisan_devices::transport::TransportError;
+use artisan_devices::{Device, DeviceError, Sample};
+use artisan_profile::Profile;
+use artisan_serial_devices::{device_for_id, line_settings};
+
+/// How long the worker waits for a command while disconnected.
+const IDLE_POLL: Duration = Duration::from_millis(50);
+
+/// The configured reading source.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Source {
+    /// Replays a `.alog` or `.json` profile at `speed` times real time (1, 2, 4 or 8).
+    Simulator { profile: PathBuf, speed: f64 },
+    /// A serial meter by registry id on a port path.
+    Serial { id: u16, port: String },
+}
+
+/// A device ready for a recorder, with the time between readings in wall-clock seconds.
+pub struct Built {
+    pub device: Box<dyn Device>,
+    pub period: Duration,
+    /// Sampling interval for the recorder's settings, in seconds.
+    pub interval: f64,
+}
+
+/// Builds the device for `source`. `clock` drives the simulator; serial devices use the system
+/// time through the recorder.
+pub fn build(source: &Source, clock: Box<dyn Clock>) -> Result<Built, String> {
+    match source {
+        Source::Simulator { profile, speed } => {
+            let profile_data = Profile::load(profile)
+                .map_err(|e| format!("Could not open {}: {e}", profile.display()))?;
+            let sim = simulator_profile(&profile_data);
+            if sim.temp2.is_empty() {
+                return Err(format!("{} has no bean temperature readings", profile.display()));
+            }
+            let interval = profile_data.f64_field("samplinginterval").filter(|v| *v > 0.0).unwrap_or(1.0);
+            let device = SimulatorDevice::new(&sim, clock, *speed).map_err(|e| e.to_string())?;
+            Ok(Built {
+                device: Box::new(device),
+                period: Duration::from_secs_f64(interval / speed),
+                interval,
+            })
+        }
+        Source::Serial { id, port } => {
+            let line = line_settings(*id).ok_or_else(|| format!("No serial settings for device {id}"))?;
+            let mut settings = SerialSettings::new(port.clone(), line.baud_rate);
+            settings.timeout = line.timeout;
+            let inner = device_for_id(*id, Box::new(SerialTransport::new(settings)))
+                .ok_or_else(|| format!("No driver for device {id}"))?;
+            let interval = 1.0;
+            Ok(Built {
+                device: Box::new(ChannelDevice::spawn(inner, Duration::from_secs_f64(interval))),
+                period: Duration::from_secs_f64(interval),
+                interval,
+            })
+        }
+    }
+}
+
+/// Converts a loaded profile into the simulator's input. Extra channels are not replayed.
+pub fn simulator_profile(p: &Profile) -> SimulatorProfile {
+    SimulatorProfile {
+        timex: p.timex(),
+        temp1: p.temp1(),
+        temp2: p.temp2(),
+        extra_timex: Vec::new(),
+        extra_temp1: Vec::new(),
+        extra_temp2: Vec::new(),
+    }
+}
+
+/// Speeds offered for the simulator.
+pub const SPEEDS: [f64; 4] = [1.0, 2.0, 4.0, 8.0];
+
+enum Cmd {
+    Connect,
+    Disconnect,
+}
+
+/// A [`Device`] whose readings are produced by a worker thread. `connect` and `disconnect`
+/// return at once; a failed connect shows up as an error from the next `read`.
+pub struct ChannelDevice {
+    cmd: Sender<Cmd>,
+    out: Receiver<Result<Sample, DeviceError>>,
+}
+
+impl ChannelDevice {
+    /// Starts the worker. It reads `inner` once every `pace` while connected.
+    pub fn spawn(inner: Box<dyn Device>, pace: Duration) -> Self {
+        let (cmd_tx, cmd_rx) = mpsc::channel();
+        let (out_tx, out_rx) = mpsc::channel();
+        thread::Builder::new()
+            .name("artisan-device".into())
+            .spawn(move || run_worker(inner, pace, &cmd_rx, &out_tx))
+            .expect("spawning the device thread");
+        Self { cmd: cmd_tx, out: out_rx }
+    }
+}
+
+fn run_worker(
+    mut device: Box<dyn Device>,
+    pace: Duration,
+    cmds: &Receiver<Cmd>,
+    out: &Sender<Result<Sample, DeviceError>>,
+) {
+    let mut connected = false;
+    let mut due = Instant::now();
+    loop {
+        let wait = if connected { due.saturating_duration_since(Instant::now()) } else { IDLE_POLL };
+        match cmds.recv_timeout(wait) {
+            Ok(Cmd::Connect) => {
+                connected = match device.connect() {
+                    Ok(()) => true,
+                    Err(e) => {
+                        let _ = out.send(Err(e));
+                        false
+                    }
+                };
+                due = Instant::now();
+            }
+            Ok(Cmd::Disconnect) => {
+                let _ = device.disconnect();
+                connected = false;
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                let _ = device.disconnect();
+                return;
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        if connected && Instant::now() >= due {
+            due = Instant::now() + pace;
+            if out.send(device.read()).is_err() {
+                return;
+            }
+        }
+    }
+}
+
+impl Device for ChannelDevice {
+    fn connect(&mut self) -> Result<(), DeviceError> {
+        self.cmd.send(Cmd::Connect).map_err(|_| DeviceError::NotConnected)
+    }
+
+    fn read(&mut self) -> Result<Sample, DeviceError> {
+        match self.out.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => Err(DeviceError::Transport(TransportError::Timeout)),
+            Err(TryRecvError::Disconnected) => Err(DeviceError::Transport(TransportError::Closed)),
+        }
+    }
+
+    fn disconnect(&mut self) -> Result<(), DeviceError> {
+        let _ = self.cmd.send(Cmd::Disconnect);
+        Ok(())
+    }
+}
+
+/// Whether a profile path is one the simulator can open (`.alog`, `.json`).
+pub fn is_profile_path(path: &Path) -> bool {
+    matches!(
+        path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref(),
+        Some("alog" | "json")
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Returns one numbered sample per read.
+    struct Counter {
+        n: f64,
+        connected: bool,
+    }
+
+    impl Device for Counter {
+        fn connect(&mut self) -> Result<(), DeviceError> {
+            self.connected = true;
+            Ok(())
+        }
+        fn read(&mut self) -> Result<Sample, DeviceError> {
+            if !self.connected {
+                return Err(DeviceError::NotConnected);
+            }
+            self.n += 1.0;
+            Ok(Sample { time: Some(self.n), et: Some(200.0), bt: Some(100.0), extra: vec![] })
+        }
+        fn disconnect(&mut self) -> Result<(), DeviceError> {
+            self.connected = false;
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn read_before_connect_times_out() {
+        let mut dev = ChannelDevice::spawn(Box::new(Counter { n: 0.0, connected: false }), Duration::from_millis(5));
+        assert!(matches!(dev.read(), Err(DeviceError::Transport(TransportError::Timeout))));
+    }
+
+    #[test]
+    fn worker_delivers_paced_samples_after_connect() {
+        let mut dev = ChannelDevice::spawn(Box::new(Counter { n: 0.0, connected: false }), Duration::from_millis(5));
+        dev.connect().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let first = loop {
+            match dev.read() {
+                Ok(sample) => break sample,
+                Err(_) if Instant::now() < deadline => thread::sleep(Duration::from_millis(2)),
+                Err(e) => panic!("no sample: {e}"),
+            }
+        };
+        assert_eq!(first.bt, Some(100.0));
+        dev.disconnect().unwrap();
+    }
+
+    #[test]
+    fn profile_paths_are_recognised() {
+        assert!(is_profile_path(Path::new("roast.alog")));
+        assert!(is_profile_path(Path::new("ROAST.JSON")));
+        assert!(!is_profile_path(Path::new("roast.csv")));
+    }
+}

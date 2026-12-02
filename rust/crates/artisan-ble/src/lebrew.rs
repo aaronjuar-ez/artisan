@@ -81,6 +81,11 @@ pub fn stop_measuring_writes() -> Vec<Write> {
     }]
 }
 
+/// Bytes kept while waiting for a NUL separator. Real frames are well under
+/// 100 bytes; past this the buffer is dropped so a misbehaving peripheral
+/// cannot grow it without limit.
+pub const MAX_PENDING: usize = 1024;
+
 #[derive(Debug, Clone, Default)]
 pub struct Lebrew {
     pending: Vec<u8>,
@@ -90,6 +95,17 @@ impl Lebrew {
     pub fn new() -> Self {
         Self::default()
     }
+
+    /// Writes that start a measurement (also sent on connect, as Python's
+    /// `connected_handler` does).
+    pub fn start_measuring(&self) -> Vec<Write> {
+        start_measuring_writes()
+    }
+
+    /// Writes that stop a measurement.
+    pub fn stop_measuring(&self) -> Vec<Write> {
+        stop_measuring_writes()
+    }
 }
 
 impl BleDevice for Lebrew {
@@ -98,7 +114,8 @@ impl BleDevice for Lebrew {
     }
 
     fn on_connected(&mut self) -> Vec<Write> {
-        Vec::new()
+        // lebrew.py: connected_handler() calls start_measuring().
+        start_measuring_writes()
     }
 
     fn on_disconnected(&mut self) {
@@ -108,6 +125,10 @@ impl BleDevice for Lebrew {
     fn feed(&mut self, _characteristic: Uuid, data: &[u8]) -> Vec<Reading> {
         self.pending.extend_from_slice(data);
         let mut out = Vec::new();
+        if !self.pending.contains(&SEPARATOR) && self.pending.len() > MAX_PENDING {
+            self.pending.clear();
+            return out;
+        }
         while let Some(pos) = self.pending.iter().position(|&b| b == SEPARATOR) {
             let frame: Vec<u8> = self.pending.drain(..=pos).collect();
             if let Some(s) = decode_frame(&frame[..frame.len() - 1]) {
@@ -151,6 +172,25 @@ mod tests {
         out = l.feed(CHARACTERISTIC, b"00,40\x00");
         assert_eq!(out.len(), 1);
         assert!(matches!(out[0], Reading::Lebrew(_)));
+    }
+
+    #[test]
+    fn connect_starts_measuring_like_python() {
+        let mut d = Lebrew::new();
+        assert_eq!(d.on_connected(), start_measuring_writes());
+        assert_eq!(d.stop_measuring(), stop_measuring_writes());
+    }
+
+    #[test]
+    fn unterminated_input_is_bounded() {
+        let mut d = Lebrew::new();
+        for _ in 0..100 {
+            assert!(d.feed(CHARACTERISTIC, &[b'x'; 64]).is_empty());
+        }
+        assert!(d.pending.len() <= MAX_PENDING + 64);
+        // A good frame after the overflow still decodes.
+        let frame = b"1,2,3,4,5,6,7\0";
+        assert_eq!(d.feed(CHARACTERISTIC, frame).len(), 1);
     }
 
     #[test]

@@ -1,0 +1,210 @@
+//! Persisted GUI preferences in an `artisan-settings` (Qt INI) file in the platform config dir.
+//!
+//! Units, the serial device id and port use Artisan's own keys (`Mode`, `Device/id`,
+//! `SerialPort/comport`) through [`AppSettings`], so an Artisan settings file stays readable.
+//! The rest use `Gui/...` keys. Unknown keys in the file are kept.
+
+use std::path::{Path, PathBuf};
+
+use artisan_settings::{AppSettings, Mode, Settings};
+
+use crate::device::{Source, SPEEDS};
+
+/// Which reading source the device panel selects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceKind {
+    Simulator,
+    Serial,
+}
+
+/// The GUI preferences that survive a restart.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Prefs {
+    pub dark: bool,
+    /// Degrees Fahrenheit when true, Celsius otherwise.
+    pub fahrenheit: bool,
+    pub source: SourceKind,
+    pub sim_profile: String,
+    pub sim_speed: f64,
+    pub serial_id: i64,
+    pub serial_port: String,
+    pub palette_path: String,
+    pub alarms_path: String,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            dark: false,
+            fahrenheit: false,
+            source: SourceKind::Simulator,
+            sim_profile: String::new(),
+            sim_speed: 1.0,
+            serial_id: 101,
+            serial_port: String::new(),
+            palette_path: String::new(),
+            alarms_path: String::new(),
+        }
+    }
+}
+
+impl Prefs {
+    /// Reads the preferences from a settings file, with defaults for missing keys.
+    pub fn from_settings(s: &Settings) -> Self {
+        let d = Self::default();
+        let app = AppSettings::from_settings(s);
+        let speed = s.get_f64("Gui/sim_speed", d.sim_speed);
+        Self {
+            dark: s.get_bool("Gui/dark", d.dark),
+            fahrenheit: app.mode == Mode::Fahrenheit,
+            source: if s.get_str("Gui/source", "simulator") == "serial" {
+                SourceKind::Serial
+            } else {
+                SourceKind::Simulator
+            },
+            sim_profile: s.get_str("Gui/sim_profile", &d.sim_profile),
+            sim_speed: if SPEEDS.contains(&speed) { speed } else { d.sim_speed },
+            serial_id: app.device,
+            serial_port: app.comport,
+            palette_path: s.get_str("Gui/palette", &d.palette_path),
+            alarms_path: s.get_str("Gui/alarms", &d.alarms_path),
+        }
+    }
+
+    /// Returns `base` with these preferences written over it. Keys this struct does not own are kept.
+    pub fn apply(&self, base: &Settings) -> Settings {
+        let mut app = AppSettings::from_settings(base);
+        app.mode = if self.fahrenheit { Mode::Fahrenheit } else { Mode::Celsius };
+        app.device = self.serial_id;
+        app.comport = self.serial_port.clone();
+        let mut out = app.apply_changes(base);
+        out.set_bool("Gui/dark", self.dark);
+        out.set_str(
+            "Gui/source",
+            match self.source {
+                SourceKind::Simulator => "simulator",
+                SourceKind::Serial => "serial",
+            },
+        );
+        out.set_str("Gui/sim_profile", &self.sim_profile);
+        out.set_f64("Gui/sim_speed", self.sim_speed);
+        out.set_str("Gui/palette", &self.palette_path);
+        out.set_str("Gui/alarms", &self.alarms_path);
+        out
+    }
+
+    /// The device the panel currently selects.
+    pub fn source(&self) -> Source {
+        match self.source {
+            SourceKind::Simulator => Source::Simulator {
+                profile: PathBuf::from(self.sim_profile.trim()),
+                speed: self.sim_speed,
+            },
+            SourceKind::Serial => Source::Serial {
+                id: u16::try_from(self.serial_id).unwrap_or(0),
+                port: self.serial_port.trim().to_owned(),
+            },
+        }
+    }
+
+    /// Loads preferences from `path`. A missing or unreadable file gives the defaults.
+    pub fn load(path: &Path) -> Self {
+        Settings::load(path).map(|s| Self::from_settings(&s)).unwrap_or_default()
+    }
+
+    /// Writes preferences to `path`, creating its folder, and keeps any other keys already there.
+    pub fn save(&self, path: &Path) -> Result<(), String> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+        }
+        let base = Settings::load(path).unwrap_or_default();
+        self.apply(&base)
+            .save(path)
+            .map_err(|e| format!("Could not save settings: {e}"))
+    }
+}
+
+/// The settings file in the platform config directory, if one can be determined.
+pub fn default_path() -> Option<PathBuf> {
+    directories::ProjectDirs::from("org", "artisan", "Artisan")
+        .map(|d| d.config_dir().join("artisan-gui.aset"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_file(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("artisan-gui-prefs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join(name)
+    }
+
+    #[test]
+    fn missing_file_gives_defaults() {
+        let path = temp_file("missing.aset");
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(Prefs::load(&path), Prefs::default());
+    }
+
+    #[test]
+    fn save_and_load_round_trip() {
+        let path = temp_file("round.aset");
+        let prefs = Prefs {
+            dark: true,
+            fahrenheit: true,
+            source: SourceKind::Serial,
+            sim_profile: "/roasts/guji.alog".into(),
+            sim_speed: 4.0,
+            serial_id: 19,
+            serial_port: "/dev/ttyUSB0".into(),
+            palette_path: "/palettes/main.apal".into(),
+            alarms_path: "/alarms/first.alrm".into(),
+        };
+        prefs.save(&path).unwrap();
+        assert_eq!(Prefs::load(&path), prefs);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn save_keeps_keys_it_does_not_own() {
+        let path = temp_file("keep.aset");
+        let mut base = Settings::new();
+        base.set_str("Other/keep", "yes");
+        base.save(&path).unwrap();
+        Prefs::default().save(&path).unwrap();
+        let back = Settings::load(&path).unwrap();
+        assert_eq!(back.get_str("Other/keep", ""), "yes");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn unknown_speed_falls_back_to_real_time() {
+        let mut s = Settings::new();
+        s.set_f64("Gui/sim_speed", 3.0);
+        assert_eq!(Prefs::from_settings(&s).sim_speed, 1.0);
+    }
+
+    #[test]
+    fn selected_device_becomes_a_source() {
+        let sim = Prefs { sim_profile: " roast.alog ".into(), sim_speed: 2.0, ..Prefs::default() };
+        assert_eq!(
+            sim.source(),
+            Source::Simulator { profile: PathBuf::from("roast.alog"), speed: 2.0 }
+        );
+        let serial = Prefs {
+            source: SourceKind::Serial,
+            serial_id: 101,
+            serial_port: "/dev/ttyUSB1".into(),
+            ..Prefs::default()
+        };
+        assert_eq!(serial.source(), Source::Serial { id: 101, port: "/dev/ttyUSB1".into() });
+    }
+
+    #[test]
+    fn default_path_is_named_for_the_gui() {
+        if let Some(p) = default_path() {
+            assert!(p.ends_with("artisan-gui.aset"));
+        }
+    }
+}

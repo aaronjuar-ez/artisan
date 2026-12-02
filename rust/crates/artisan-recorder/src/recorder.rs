@@ -110,6 +110,15 @@ pub(crate) struct Channel {
 }
 
 impl Channel {
+    /// Whether the channel has ever produced a real reading. A channel the
+    /// device never fills (e.g. ET on a BT-only meter) reports no delta
+    /// instead of the seeded 0.0.
+    pub(crate) fn has_reading(&self) -> bool {
+        self.raw.iter().any(|&v| v != DROPOUT)
+    }
+}
+
+impl Channel {
     fn trim(&mut self, m: usize) {
         keep_last(&mut self.raw, m);
         keep_last(&mut self.curve_t, m);
@@ -536,6 +545,7 @@ impl Recorder {
             limits,
         );
         let index = s.timex.len() - 1;
+        let (et_seen, bt_seen) = (s.et.has_reading(), s.bt.has_reading());
 
         let mut events = Vec::new();
         if recording {
@@ -547,8 +557,8 @@ impl Recorder {
             time: t,
             et: opt(v_et),
             bt: opt(v_bt),
-            delta_et: plot_et,
-            delta_bt: plot_bt,
+            delta_et: plot_et.filter(|_| et_seen),
+            delta_bt: plot_bt.filter(|_| bt_seen),
             extra: extra_out,
             events,
             lcd,
@@ -605,8 +615,8 @@ impl Recorder {
             time: s.timex.last().copied(),
             et: s.et.raw.last().copied().and_then(opt),
             bt: s.bt.raw.last().copied().and_then(opt),
-            delta_et: s.et.delta.last().copied().flatten(),
-            delta_bt: s.bt.delta.last().copied().flatten(),
+            delta_et: s.et.delta.last().copied().flatten().filter(|_| s.et.has_reading()),
+            delta_bt: s.bt.delta.last().copied().flatten().filter(|_| s.bt.has_reading()),
             elapsed_since_charge: elapsed,
             phase: self.phase(),
             recording: self.flagstart,
@@ -947,6 +957,47 @@ impl Recorder {
             index: idx,
             auto,
         })
+    }
+}
+
+#[cfg(test)]
+mod missing_channel_tests {
+    use super::*;
+    use artisan_devices::{ManualClock, Sample};
+
+    struct Never;
+    impl Device for Never {
+        fn connect(&mut self) -> Result<(), DeviceError> {
+            Ok(())
+        }
+        fn read(&mut self) -> Result<Sample, DeviceError> {
+            Err(DeviceError::NotConnected)
+        }
+        fn disconnect(&mut self) -> Result<(), DeviceError> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn bt_only_device_reports_no_et_delta() {
+        let mut r = Recorder::new(
+            Box::new(Never),
+            Box::new(ManualClock::new()),
+            RecorderSettings::new(TempMode::C, 1.0),
+        );
+        r.start_recording().unwrap();
+        let mut out = None;
+        for i in 0..60 {
+            let t = i as f64;
+            // 12 °C/min, inside the default RoR limits (-10..45 °C/min).
+            out = Some(r.push_sample(t, None, Some(100.0 + t * 0.2), &[]));
+        }
+        let out = out.unwrap();
+        assert_eq!(out.delta_et, None, "ET never had a reading");
+        assert!(out.delta_bt.is_some());
+        let ro = r.readout();
+        assert_eq!(ro.delta_et, None);
+        assert!(ro.delta_bt.is_some());
     }
 }
 
