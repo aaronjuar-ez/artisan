@@ -622,4 +622,18 @@ mod tests {
         assert_eq!(s.bt, None);
         assert_eq!(dev.duty(), Some(12.0));
     }
+
+    #[test]
+    fn stale_bytes_are_discarded_before_the_request() {
+        // A late reply to an earlier request is queued before this read. The reset clears it, so
+        // the reply to this request is the one read.
+        let port = ScriptedPort::new().expect(
+            &message2send(1, 4, 31001, 1).unwrap(),
+            Some(&framed(&[0x01, 0x04, 0x02, 0x03, 0x84])),
+        );
+        port.push_incoming(&framed(&[0x01, 0x04, 0x02, 0x00, 0x01]));
+        let mut dev = device(&port, unit(PidModel::Pxg4));
+        assert_eq!(dev.read_pv(unit(PidModel::Pxg4)).unwrap(), Some(90.0));
+        assert_eq!(port.input_resets(), 1);
+    }
 }

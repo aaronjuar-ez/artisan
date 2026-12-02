@@ -82,7 +82,9 @@ mod tests {
     fn values_scale_radius_and_clamp() {
         let v = vertices(&[5.0, 20.0, -4.0], 0.0, 1.0);
         assert!((v[0][0] - 0.5).abs() < 1e-9);
-        assert!((v[1][0] - 1.0).abs() < 1e-9);
+        // spoke 1 of 3 sits at 120 degrees, so its radius 1.0 gives x = cos 120 = -0.5
+        assert!((v[1][0] + 0.5).abs() < 1e-9);
+        assert!((v[1][1] - 3f64.sqrt() / 2.0).abs() < 1e-9);
         assert_eq!(v[2], [0.0, 0.0]);
     }
 

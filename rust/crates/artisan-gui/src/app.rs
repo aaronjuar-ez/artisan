@@ -10,6 +10,7 @@ use crate::control::{self, Control, Effect, State, EVENT_BUTTONS};
 use crate::device::{self, SPEEDS};
 use crate::format::{self, reading};
 use crate::live::{self, LiveSession};
+use crate::marks;
 use crate::model::{Readout, RoastView};
 use crate::prefs::{self, Prefs, SourceKind};
 use crate::theme::{self, EVENT_LABEL_SIZE, READOUT_SIZE};
@@ -20,7 +21,7 @@ use artisan_events::Palette;
 use artisan_profile::Profile;
 use artisan_recorder::{Recorder, RecorderSettings, TempMode};
 use eframe::egui::{self, Align, Align2, Color32, Frame, FontFamily, FontId, Layout, Margin, RichText, Ui};
-use egui_plot::{AxisHints, HPlacement, Line, PlotBounds, PlotPoint, PlotPoints, Text, VLine};
+use egui_plot::{AxisHints, HPlacement, Line, PlotBounds, PlotPoint, PlotPoints, Points, Text, VLine};
 
 /// Width of the events column.
 const EVENTS_WIDTH: f32 = 240.0;
@@ -36,6 +37,10 @@ const EMPTY_HINT_LIVE: &str = "or press ON to monitor the simulator or a serial 
 const MIN_REPAINT: Duration = Duration::from_millis(16);
 /// Width of the label column in the device panel.
 const LABEL_WIDTH: f32 = 96.0;
+/// Height of the slider step band, as a fraction of the temperature span.
+const STEP_BAND: f64 = 0.15;
+/// How close, in screen pixels, the pointer must be to a special event marker for its hover text.
+const HIT_RADIUS: f32 = 8.0;
 
 pub struct ArtisanApp {
     /// A profile opened from a file. It takes precedence over the live run while shown.
@@ -45,6 +50,8 @@ pub struct ArtisanApp {
     show_events: bool,
     show_path: bool,
     show_device: bool,
+    /// Draw the slider step lines in a band under the RoR band.
+    show_steps: bool,
     path_input: String,
     /// The last error or message, shown in the path bar.
     error: Option<String>,
@@ -88,6 +95,7 @@ impl ArtisanApp {
             show_events: true,
             show_path: false,
             show_device: false,
+            show_steps: false,
             path_input: String::new(),
             error: None,
             hover: None,
@@ -128,6 +136,7 @@ impl ArtisanApp {
         );
         let mut session = LiveSession::new(recorder, Box::new(clock), built.period);
         session.set_palette(self.palette.clone().unwrap_or_default());
+        session.set_allow_programs(self.prefs.allow_programs);
         if let Some(set) = self.alarms.clone() {
             session.set_alarms(set);
         }
@@ -170,6 +179,7 @@ impl ArtisanApp {
         let Some(live) = self.live.as_mut() else {
             return;
         };
+        live.set_allow_programs(self.prefs.allow_programs);
         if let Err(e) = live.poll() {
             self.error = Some(e);
         }
@@ -396,6 +406,13 @@ impl ArtisanApp {
             );
             load_alarms |= ui.button("Load").clicked();
         });
+        row(ui, "Programs", secondary, |ui| {
+            let on = self.prefs.allow_programs;
+            if ui.add(egui::Button::new("Allow external programs").selected(on)).clicked() {
+                self.prefs.allow_programs = !on;
+            }
+            ui.label(RichText::new("buttons and alarms may start them").color(secondary));
+        });
         if load_palette {
             self.load_palette();
         }
@@ -435,9 +452,14 @@ impl ArtisanApp {
         });
     }
 
-    fn events_column(&self, ui: &mut Ui, view: &RoastView) {
+    fn events_column(&mut self, ui: &mut Ui, view: &RoastView) {
         let p = theme::palette(self.prefs.dark);
-        ui.label(RichText::new("Events").color(p.secondary));
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Events").color(p.secondary));
+            if ui.add(egui::Button::new("Slider steps").selected(self.show_steps)).clicked() {
+                self.show_steps = !self.show_steps;
+            }
+        });
         ui.add_space(8.0);
         egui::Grid::new("events_grid")
             .num_columns(3)
@@ -456,7 +478,15 @@ impl ArtisanApp {
     fn chart(&mut self, ui: &mut Ui, view: &RoastView, follow: bool) {
         let p = theme::palette(self.prefs.dark);
         let layout = ChartLayout::new(view.temp_range(), view.ror_range());
-        let (ymin, ymax) = layout.y_bounds();
+        let (ror_base, ymax) = layout.y_bounds();
+        // The slider step band sits under the RoR band, and only takes room when shown.
+        let step_height = if self.show_steps {
+            (layout.temp_hi - layout.temp_lo) * STEP_BAND
+        } else {
+            0.0
+        };
+        let step_bottom = ror_base - layout.gap - step_height;
+        let ymin = if self.show_steps { step_bottom } else { ror_base };
         let xmin = view.t.first().copied().unwrap_or(0.0);
         let xmax = view.t.last().copied().unwrap_or(1.0).max(xmin + 1.0);
 
@@ -470,6 +500,36 @@ impl ArtisanApp {
         let event_times: Vec<f64> = view.events.iter().map(|e| e.t).collect();
         let label_rows = chart::label_rows(&event_times, (xmax - xmin) * 0.08);
         let label_step = (ymax - ymin) * 0.035;
+
+        let steps: Vec<(usize, Vec<[f64; 2]>)> = if self.show_steps {
+            (0..EVENT_SLIDERS)
+                .map(|k| {
+                    let path = marks::step_path(&view.slider_samples(k), xmax, |v| {
+                        marks::step_y(v, step_bottom, step_height)
+                    });
+                    (k, path)
+                })
+                .filter(|(_, path)| !path.is_empty())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        // Special events sit on the BT curve, one series per marker shape. `hits` pairs each
+        // marker with its hover text.
+        let mut series: Vec<Vec<[f64; 2]>> = vec![Vec::new(); marks::MARKER_SLOTS];
+        let mut hits: Vec<(String, [f64; 2])> = Vec::new();
+        for special in &view.specials {
+            let Some(bt) = special.bt else { continue };
+            let at = [special.t, bt];
+            series[marks::marker_slot(special.etype)].push(at);
+            let time = format::format_mmss(special.t);
+            let text = if special.description.is_empty() {
+                time
+            } else {
+                format!("{} at {time}", special.description)
+            };
+            hits.push((text, at));
+        }
 
         let plot = egui_plot::Plot::new(("roast", self.generation))
             .show_background(false)
@@ -523,7 +583,7 @@ impl ArtisanApp {
                     .collect()
             });
 
-        let response = plot.show(ui, |plot_ui| {
+        let mut response = plot.show(ui, |plot_ui| {
             if follow {
                 plot_ui.set_plot_bounds(PlotBounds::from_min_max([xmin, ymin], [xmax, ymax]));
             }
@@ -538,6 +598,32 @@ impl ArtisanApp {
                             .color(p.secondary),
                     )
                     .anchor(Align2::LEFT_TOP),
+                );
+            }
+            for (k, path) in &steps {
+                let name = format!("S{}", k + 1);
+                if let Some(&[x, y]) = path.last() {
+                    plot_ui.text(
+                        Text::new(name.as_str(), PlotPoint::new(x, y), RichText::new(name.as_str()).color(p.secondary))
+                            .anchor(Align2::RIGHT_BOTTOM),
+                    );
+                }
+                plot_ui.line(
+                    Line::new(name, PlotPoints::new(path.clone()))
+                        .color(p.secondary)
+                        .width(1.0),
+                );
+            }
+            for (slot, points) in series.iter().enumerate() {
+                if points.is_empty() {
+                    continue;
+                }
+                plot_ui.points(
+                    Points::new("Events", PlotPoints::new(points.clone()))
+                        .shape(marks::marker_shape(slot))
+                        .filled(true)
+                        .radius(3.5)
+                        .color(p.secondary),
                 );
             }
             for (name, segments, color) in [
@@ -561,6 +647,20 @@ impl ArtisanApp {
             plot_ui.pointer_coordinate().map(|p| p.x)
         });
         self.hover = response.inner;
+
+        // Hover text for the special event nearest the pointer, if any is close enough.
+        if let Some(pointer) = response.response.hover_pos() {
+            let screen: Vec<[f32; 2]> = hits
+                .iter()
+                .map(|(_, at)| {
+                    let pos = response.transform.position_from_point(&PlotPoint::new(at[0], at[1]));
+                    [pos.x, pos.y]
+                })
+                .collect();
+            if let Some(i) = marks::nearest_within([pointer.x, pointer.y], &screen, HIT_RADIUS) {
+                let _ = response.response.clone().on_hover_text(hits[i].0.as_str());
+            }
+        }
     }
 
     fn empty_state(&self, ui: &mut Ui) {
@@ -689,7 +789,7 @@ impl eframe::App for ArtisanApp {
         let alarm = self
             .live
             .as_ref()
-            .and_then(|l| l.alarm_messages().last().cloned());
+            .and_then(|l| l.messages().last().cloned());
         if let Some((r, unit)) = readout {
             egui::Panel::top("readout")
                 .frame(bar)

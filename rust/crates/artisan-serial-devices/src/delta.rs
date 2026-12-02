@@ -275,4 +275,16 @@ mod tests {
         assert_eq!(s.et, None);
         assert_eq!(s.bt, None);
     }
+
+    #[test]
+    fn stale_bytes_are_discarded_and_each_request_resets_input() {
+        let port = ScriptedPort::new()
+            .expect(b":010347010001B3\r\n", Some(b":01030401900067"))
+            .expect(b":010347000001B4\r\n", Some(b":01030401F40067"));
+        port.push_incoming(b":01030401111166\r\n");
+        let mut dev = DeltaDevice::new(Box::new(port.clone()), 1).with_gap(Duration::ZERO);
+        let s = dev.read().unwrap();
+        assert_eq!(s.et, Some(50.0));
+        assert_eq!(port.input_resets(), 2);
+    }
 }

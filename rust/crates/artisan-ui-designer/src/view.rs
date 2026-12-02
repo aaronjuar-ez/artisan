@@ -10,7 +10,7 @@ use artisan_pyliteral::Value;
 use artisan_ui::chart::{label_rows, time_marks, ChartLayout};
 use artisan_ui::format::{format_mmss, reading, EMPTY};
 use artisan_ui::theme::{self, Palette, EVENT_LABEL_SIZE, READOUT_SIZE};
-use egui::{Align2, Button, Color32, CursorIcon, FontFamily, FontId, Layout, PointerButton, RichText, Sense, Ui};
+use egui::{Align2, Button, Color32, CursorIcon, FontFamily, FontId, Layout, PointerButton, RichText, Ui};
 use egui_plot::{GridMark, HLine, Line, MarkerShape, PlotBounds, PlotPoint, Plot, Points, Text, VLine};
 
 /// Spacing in pixels between event label rows.
@@ -110,7 +110,7 @@ impl DesignerView {
                 .default_size(232.0)
                 .resizable(false)
                 .show_separator_line(true)
-                .show_inside(ui, |ui| self.side_column(ui, &pal, chart.zone));
+                .show(ui, |ui| self.side_column(ui, &pal, chart.zone));
         }
 
         self.chart(ui, &pal, &chart, curves.as_ref().ok());
@@ -347,7 +347,7 @@ impl DesignerView {
                     plot_ui.line(Line::new("dBT", ror).color(pal.bt_ror).width(1.5));
                 }
 
-                let d = chart.designer;
+                let d = &chart.designer;
                 let et_pts: Vec<[f64; 2]> = d.timex.iter().zip(&d.temp1).map(|(&t, &v)| [rel(t), v]).collect();
                 let bt_pts: Vec<[f64; 2]> = d.timex.iter().zip(&d.temp2).map(|(&t, &v)| [rel(t), v]).collect();
                 plot_ui.points(
@@ -365,14 +365,16 @@ impl DesignerView {
                         .color(pal.bt),
                 );
 
-                for (row, (t, label)) in chart.events.iter().enumerate() {
-                    plot_ui.vline(VLine::new(*label, rel(*t)).color(pal.secondary).width(1.0));
+                let times: Vec<f64> = chart.events.iter().map(|e| e.0).collect();
+                let rows = label_rows(&times, LABEL_ROW_GAP_SECONDS);
+                for (&(t, label), &row) in chart.events.iter().zip(&rows) {
+                    plot_ui.vline(VLine::new(label, rel(t)).color(pal.secondary).width(1.0));
                     let y = layout.temp_hi - row as f64 * (layout.temp_hi - layout.temp_lo) * 0.06;
                     plot_ui.text(
                         Text::new(
-                            *label,
-                            PlotPoint::new(rel(*t), y),
-                            RichText::new(*label).size(EVENT_LABEL_SIZE).color(pal.secondary),
+                            label,
+                            PlotPoint::new(rel(t), y),
+                            RichText::new(label).size(EVENT_LABEL_SIZE).color(pal.secondary),
                         )
                         .anchor(Align2::LEFT_TOP),
                     );
@@ -461,8 +463,8 @@ impl DesignerView {
 }
 
 /// Everything the chart needs from the designer for one frame.
-struct ChartData<'a> {
-    designer: &'a Designer,
+struct ChartData {
+    designer: Designer,
     charge: f64,
     layout: ChartLayout,
     /// Temperature zone `(lo, hi)` for dragging and adding.
@@ -474,9 +476,9 @@ struct ChartData<'a> {
     drop_rel: Option<f64>,
 }
 
-impl<'a> ChartData<'a> {
-    fn new(editor: &'a Editor, curves: Option<&Curves>) -> Self {
-        let designer = editor.designer();
+impl ChartData {
+    fn new(editor: &Editor, curves: Option<&Curves>) -> Self {
+        let designer = editor.designer().clone();
         let charge = editor.charge_time();
         let temps = designer.temp1.iter().chain(&designer.temp2).copied();
         let curve_temps = curves.into_iter().flat_map(|c| c.et.iter().chain(&c.bt).copied());
@@ -527,8 +529,7 @@ fn number_field(ui: &mut Ui, field: &mut Field, model: String, salt: (&str, usiz
         egui::TextEdit::singleline(&mut field.text)
             .id_salt(salt)
             .desired_width(56.0)
-            .font(egui::TextStyle::Monospace)
-            .sense(Sense::click_and_drag()),
+            .font(egui::TextStyle::Monospace),
     );
     if response.lost_focus() && field.text != field.shown {
         return Commit::Text(field.text.clone());

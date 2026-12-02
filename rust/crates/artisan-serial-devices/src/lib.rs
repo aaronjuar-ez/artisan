@@ -257,4 +257,47 @@ mod tests {
             assert!(device_for_id(id, Box::new(transport)).is_none(), "id {id}");
         }
     }
+
+    #[test]
+    fn with_options_builds_fuji_and_dta_and_keeps_other_ids() {
+        let fuji = device_for_id_with(0, Box::new(ScriptedPort::new()), &DeviceOptions::default());
+        assert!(fuji.is_some());
+        let dta = device_for_id_with(26, Box::new(ScriptedPort::new()), &DeviceOptions::dta(3));
+        assert!(dta.is_some());
+        assert!(device_for_id_with(19, Box::new(ScriptedPort::new()), &DeviceOptions::default()).is_some());
+        assert!(device_for_id_with(53, Box::new(ScriptedPort::new()), &DeviceOptions::default()).is_none());
+    }
+
+    #[test]
+    fn with_options_rejects_mismatched_controllers() {
+        let port = || Box::new(ScriptedPort::new()) as Box<dyn Transport>;
+        // Device 0 needs a Fuji ET source, and cannot read BT from a DTA.
+        assert!(device_for_id_with(0, port(), &DeviceOptions::dta(1)).is_none());
+        let fuji_with_dta_bt = DeviceOptions {
+            control: PidSource::Fuji(fuji::DEFAULT_CONTROL),
+            bt: Some(PidSource::Dta { station: 2 }),
+        };
+        assert!(device_for_id_with(0, port(), &fuji_with_dta_bt).is_none());
+        // Device 26 needs a DTA ET source, and cannot read BT from a Fuji.
+        assert!(device_for_id_with(26, port(), &DeviceOptions::default()).is_none());
+        let dta_with_fuji_bt = DeviceOptions {
+            control: PidSource::Dta { station: 1 },
+            bt: Some(PidSource::Fuji(fuji::DEFAULT_BT)),
+        };
+        assert!(device_for_id_with(26, port(), &dta_with_fuji_bt).is_none());
+    }
+
+    #[test]
+    fn dta_options_read_the_chosen_station_with_sv_as_bt() {
+        // Python: controlETpid = [2, 3]. The request goes to station 3, and with no BT source the
+        // SV stands in for BT.
+        let port = ScriptedPort::new()
+            .expect(b":030347010001B1\r\n", Some(b":03030401900067"))
+            .expect(b":030347000001B2\r\n", Some(b":03030401F40067"));
+        let mut dev = device_for_id_with(26, Box::new(port.clone()), &DeviceOptions::dta(3)).unwrap();
+        let s = dev.read().unwrap();
+        assert_eq!(s.et, Some(50.0));
+        assert_eq!(s.bt, Some(40.0));
+        assert_eq!(port.remaining(), 0);
+    }
 }
