@@ -20,7 +20,6 @@ jobs:
     env:
       WIP_EXCLUDES: >-
         --exclude artisan-gui
-        --exclude artisan-mqtt
         --exclude artisan-designer
         --exclude artisan-roast-properties
         --exclude artisan-background

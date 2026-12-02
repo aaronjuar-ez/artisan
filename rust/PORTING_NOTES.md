@@ -279,3 +279,21 @@ artisan-signal, phase rows, auto axis limits and tooltips.
   run. Alignment and phase math were checked by hand.
 - Not ported: extra-device curves, RoR math expressions, and Qt-locale
   date rendering (dates show as ISO).
+
+## MQTT and WebSocket (artisan-mqtt)
+
+MQTT input device (rumqttc) and Artisan's WebSocket device (tungstenite),
+tested against in-process rumqttd and WebSocket servers.
+
+- MQTT v3.1.1 only. v3.1, v5 and MQTT-over-WebSockets return `Unsupported`.
+  TLS uses rustls roots and is untested. `connect_timeout` is stored but not
+  applied.
+- The JMESPath subset covers fields, quoted fields, sub-expressions and
+  indexes. Other expressions act as "no selector", as when Python fails to
+  compile one.
+- Incoming NaN/Infinity JSON is ignored (serde_json rejects it). Python
+  accepts it.
+- `publish` needs `start()` first and returns `NotConnected`. Python
+  auto-starts and drops silently.
+- WebSocket push messages come back as `PushAction`s for the app to apply.
+  Malformed lines are skipped (Python tears the connection down).
