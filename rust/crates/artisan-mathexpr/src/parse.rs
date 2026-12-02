@@ -1,7 +1,7 @@
 //! Tokenizer and recursive-descent parser for the Python expression subset
 //! accepted by the math expression language. No code is ever executed.
 
-use crate::value::{Bin, Cmp, Func, V};
+use crate::value::{Bin, Cmp, V};
 
 /// Placeholder delimiters used for rewritten series names inside the
 /// rewritten source. They are never valid in user input.
@@ -384,25 +384,3 @@ pub(crate) fn parse_body(src: &str) -> Option<Node> {
     parse_expr(src).ok()
 }
 
-/// Returns the builtin function bound to a namespace name, if any.
-pub(crate) fn builtin(name: &str) -> Option<Func> {
-    Some(match name {
-        "min" => Func::Min,
-        "max" => Func::Max,
-        "sin" => Func::Sin,
-        "cos" => Func::Cos,
-        "tan" => Func::Tan,
-        "pow" => Func::Pow,
-        "exp" => Func::Exp,
-        "abs" => Func::Abs,
-        "acos" => Func::Acos,
-        "asin" => Func::Asin,
-        "atan" => Func::Atan,
-        "log" => Func::Log,
-        "radians" => Func::Radians,
-        "sqrt" => Func::Sqrt,
-        "degrees" => Func::Degrees,
-        "bit" => Func::Bit,
-        _ => return None,
-    })
-}
