@@ -12,7 +12,7 @@ Each scenario is a set of extra devices (codes, formulas and stored-curve overri
 src/test/data/profile1.alog. The output JSON holds the scenario inputs and the Python results, so the
 Rust test (tests/virtual_reference.rs) can rebuild the same profile and compare.
 
-Python 3 only, no numpy. Do not run with a different interpreter than the one the fixture was made with.
+Python 3 only, no numpy.
 """
 import ast
 import copy
@@ -193,6 +193,10 @@ def run_scenario(base_profile, scn):
     p['extradevices'] = list(scn['extradevices'])
     p['extramathexpression1'] = list(scn['expression1'])
     p['extramathexpression2'] = list(scn['expression2'])
+    for i in scn.get('dropouts_at', []):
+        # a -1 dropout in both temperature channels at sample i
+        p['temp1'][i] = -1.0
+        p['temp2'][i] = -1.0
     for i in scn.get('empty_timex', []):
         # a device whose stored time array is empty (its curves are empty too)
         p['extratimex'][i] = []
@@ -265,13 +269,21 @@ def scenarios(p):
             'expression2': ['', '', 'Y6 + Y3'],
         },
         {
-            # device 3 has an empty time array and no formulas: it keeps -1 curves on the profile time.
-            # device 6 has no time array: Python's IndexError stops the loop there.
-            'name': 'empty_stored_curve_and_abort_at_missing_timex',
+            # devices 2, 3 and 5 have an empty stored time array. 2 and 5 get a formula, 3 has none and
+            # keeps -1 curves on the profile time.
+            'name': 'empty_stored_curves',
+            'extradevices': [25, 58, 25, 25, 22, 25],
+            'expression1': ['Y1 - 1', 'Y3', 'Y1 * 0 + 2', '', 'Y7', 'Y1'],
+            'expression2': ['', '', '', '', '', ''],
+            'empty_timex': [2, 3, 5],
+        },
+        {
+            # device 6 has no stored time array, so Python's IndexError stops the loop there. Formulas are
+            # blank: with an 7-device list and 6-entry curve lists, eval_math_expression itself would fail.
+            'name': 'abort_at_missing_timex',
             'extradevices': [25, 58, 25, 25, 22, 25, 25],
-            'expression1': ['Y1 - 1', 'Y3', 'Y1 * 0 + 2', '', 'Y7', 'Y1', 'Y1'],
+            'expression1': ['', '', '', '', '', '', ''],
             'expression2': ['', '', '', '', '', '', ''],
-            'empty_timex': [3],
         },
         {
             # the formula list has no entry for device 3: the loop stops after devices 0 to 2
@@ -285,6 +297,15 @@ def scenarios(p):
             'extradevices': [25],
             'expression1': ['WEIGHTin / 1000 + MOISTUREin / 100 + TEMPunit + aTMP'],
             'expression2': ['k * Y2 + o'],
+        },
+        {
+            # ET dropouts at samples 500 and 900. Y1 is left out of the -1 propagation check, so
+            # 'Y1 * 2 + 100' gives 98 at a dropout instead of -1 (Python bug, mirrored). Y2 propagates.
+            'name': 'et_dropout_not_propagated',
+            'extradevices': [25],
+            'expression1': ['Y1 * 2 + 100'],
+            'expression2': ['Y2 * 2 + 100'],
+            'dropouts_at': [500, 900],
         },
         {
             # R2 reads the delta array, which is empty offline
@@ -322,6 +343,7 @@ def main():
             'expression1': scn['expression1'],
             'expression2': scn['expression2'],
             'empty_timex': scn.get('empty_timex', []),
+            'dropouts_at': scn.get('dropouts_at', []),
             **result,
         })
     with open(OUT, 'w', encoding='utf-8') as f:

@@ -148,6 +148,23 @@ External readings can be fed with `push_sample` (used by the iOS app).
 - Not ported yet: polyfit RoR, PID/alarms
   integration, background profile, projections, quantifiers.
 - Extra devices share the main sample time (Python keeps one per device).
+- **Offline virtual-device recompute (mirrored).** `recompute_virtual_devices` ports
+  `calcVirtualdevices(update=True)` in main.py, which `setProfile` runs after a C/F change.
+  It checks against Python's method (extracted by ast) on `profile1.alog` in 11 scenarios
+  (`tests/virtual_reference.rs`, 1e-9). Devices run in order, so a device sees earlier devices'
+  new curves, expression 2 sees expression 1, and later devices keep their stored curves.
+  The caller converts the temperatures first. Python converts them before the call, and the
+  function does not. Mirrored Python behaviour:
+  - **ET dropout not propagated (Python bug, mirrored).** canvas.py's `eval_math_expression`
+    leaves `Y1` (and `t`, `b`) out of the -1 check, so `Y1 * 2 + 100` gives 98 at an ET
+    dropout instead of -1. `Y2` does propagate.
+  - **Self reference gives -1 everywhere.** A device's curve is reset to -1 before its formula
+    runs, so `Y3` in device 0's expression 1 is -1 at every sample.
+  - **Device 50 (dummy) is computed too** (`xd in {25, 50}`). The live recorder treats only 25
+    as virtual.
+  - **IndexError stops the loop.** A missing time array, formula entry or curve entry ends
+    the loop there and the call returns False. Devices after it keep their stored curves.
+  - **R1/R2 are -1 offline.** The profile stores no delta arrays.
 
 ## Alarms (artisan-alarms)
 
