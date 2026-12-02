@@ -555,5 +555,9 @@ readout strip, and the SV is drawn as a dashed line.
   21 SV. The first version only changed the mode for 17/18. That was fixed
   in review, with a test. Python's "control buttons enabled" gate is not
   modelled.
-- Ramp/soak row actions (svActions) are saved but not executed. Background
-  playback PID commands are not supported yet.
+- 22/23 Playback ON/OFF switch the app's playback toggle, as
+  `turn_playback_event_ON/OFF` set `backgroundPlaybackEvents`.
+- Background `::` events go to a Fuji PID only (the output that takes an SV),
+  as `self.device == 0` in canvas.py. `SETSV::v` sends the setpoint;
+  `SETRS::...` (rewriting the Fuji's own ramp/soak registers) is reported as
+  not supported. Not run against hardware.

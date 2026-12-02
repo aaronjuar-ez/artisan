@@ -396,6 +396,9 @@ impl ArtisanApp {
         if let Err(e) = live.poll_with(background) {
             self.error = Some(e);
         }
+        if let Some(on) = live.take_playback_request() {
+            self.playback_on = on;
+        }
         live.playback_tick(self.playback_on, background);
         if live.state().monitoring {
             ctx.request_repaint_after(live.wait().max(MIN_REPAINT));

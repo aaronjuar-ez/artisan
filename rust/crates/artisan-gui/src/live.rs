@@ -131,6 +131,8 @@ pub struct LiveSession {
     replay_samples: usize,
     /// The playback aid message for the background event coming up, if any.
     replay_message: Option<String>,
+    /// Playback switched by a Playback ON/OFF alarm, for the app to apply to its toggle.
+    playback_request: Option<bool>,
     /// The software PID. Its settings come from the preferences; a profile can change them.
     pid: PidController,
     /// Where the PID's output goes for this session's device.
@@ -177,6 +179,7 @@ impl LiveSession {
             replay_cfg,
             replay_samples: 0,
             replay_message: None,
+            playback_request: None,
             pid,
             pid_output: Output::Unsupported,
             pid_sent_sv: None,
@@ -201,6 +204,9 @@ impl LiveSession {
 
     /// Chooses where the PID output goes. Set once, when the session's device is built.
     pub fn set_pid_output(&mut self, output: Output) {
+        // Background `::` commands go to a Fuji PID only (canvas.py: `self.device == 0`); Fuji is
+        // the output that takes an SV.
+        self.replay_cfg.fuji_device = matches!(output, Output::Device { takes: Takes::Sv, .. });
         self.pid_output = output;
     }
 
@@ -241,6 +247,13 @@ impl LiveSession {
     }
 
     /// The playback aid message, if a background event is close.
+    /// Takes the playback switch requested by a Playback ON/OFF alarm since the last call.
+    /// canvas.py: `turn_playback_event_ON/OFF` set `backgroundPlaybackEvents`, the same flag the
+    /// background dialog's checkbox shows.
+    pub fn take_playback_request(&mut self) -> Option<bool> {
+        self.playback_request.take()
+    }
+
     pub fn replay_message(&self) -> Option<&str> {
         self.replay_message.as_deref()
     }
@@ -590,9 +603,8 @@ impl LiveSession {
             AlarmAction::PidOff => self.pid.off(),
             AlarmAction::Sv(None) => self.note(format!("Alarm {number}: SV value is not a number")),
             AlarmAction::Sv(Some(sv)) => self.pid.set_manual_sv(sv),
-            AlarmAction::PlaybackOn | AlarmAction::PlaybackOff => {
-                self.note(format!("Alarm {number}: playback is not supported yet"));
-            }
+            AlarmAction::PlaybackOn => self.playback_request = Some(true),
+            AlarmAction::PlaybackOff => self.playback_request = Some(false),
             // The chart stays monochrome (DESIGN.md), so the colour is reported and not shown.
             AlarmAction::SetCanvasColor(Some(color)) => {
                 self.note(format!("Alarm {number}: canvas colour {color} is not shown"));
@@ -885,11 +897,31 @@ impl LiveSession {
         }
     }
 
-    /// Carries out one playback action. Beeps and PID commands are not played; they say so once.
+    /// Sends a background event's Fuji command (`FujiPID.replay`). SETSV sets the setpoint;
+    /// SETRS would rewrite the Fuji's ramp/soak registers, which is not ported.
+    fn replay_fuji(&mut self, text: &str) {
+        let Output::Device { outbox, takes: Takes::Sv } = &self.pid_output else { return };
+        let outbox = Arc::clone(outbox);
+        match pid::fuji_replay(text) {
+            Some(pid::FujiReplay::SetSv(sv)) => {
+                outbox.push(Write::Sv(sv));
+                self.pid_sent_sv = Some(sv);
+                self.report_device_errors();
+            }
+            Some(pid::FujiReplay::SetRs) => self.note("Background SETRS is not supported yet"),
+            Some(pid::FujiReplay::Other) => {}
+            None => self.note(format!("Could not read background command {text}")),
+        }
+    }
+
+    /// Carries out one playback action. Beeps are not played; they say so.
     fn apply_replay(&mut self, bg: &Background, action: ReplayAction) {
         match action {
             ReplayAction::Beep => self.note("Background beep is not played"),
-            ReplayAction::PidCommand { .. } => self.note("Background PID command is not supported yet"),
+            ReplayAction::PidCommand { event } => {
+                let text = bg.events.get(event).map_or(String::new(), |e| e.text.clone());
+                self.replay_fuji(&text);
+            }
             ReplayAction::Message { event, timed, .. } => {
                 let text = bg.events.get(event).map_or("", |e| e.text.as_str());
                 let label = if text.is_empty() { "Background event" } else { text };
@@ -1646,6 +1678,40 @@ pub(crate) mod tests {
         let mut bg = Background::from_profile(&p, &artisan_background::BackgroundSettings::default()).unwrap();
         bg.events.push(artisan_background::BackgroundEvent { index: at, etype, value, text: "Dry".into() });
         bg
+    }
+
+    #[test]
+    fn playback_alarms_switch_the_app_toggle() {
+        for (code, want) in [(22, true), (23, false)] {
+            let (mut s, clock) = session();
+            s.set_alarms(alarm_set(&[(code, "")]));
+            start_with_charge(&mut s, &clock);
+            let mut got = None;
+            for _ in 0..60 {
+                step(&mut s, &clock);
+                got = got.or(s.take_playback_request());
+            }
+            assert_eq!(got, Some(want), "alarm action {code}");
+            assert!(!s.messages().iter().any(|m| m.contains("not supported")), "{:?}", s.messages());
+        }
+    }
+
+    #[test]
+    fn background_setsv_goes_to_a_fuji_pid() {
+        let outbox = Arc::new(Outbox::default());
+        let (mut s, clock) = session();
+        s.set_pid_output(Output::Device { outbox: Arc::clone(&outbox), takes: Takes::Sv });
+        let mut bg = background_with_event(20, 0, 0.0);
+        bg.events[0].text = "SETSV::230.5".into();
+        start_with_charge(&mut s, &clock);
+        s.playback_tick(true, Some(&bg));
+        let mut writes = Vec::new();
+        for _ in 0..60 {
+            step(&mut s, &clock);
+            s.playback_tick(true, Some(&bg));
+            writes.extend(outbox.take_writes());
+        }
+        assert_eq!(writes, vec![Write::Sv(230.5)]);
     }
 
     #[test]

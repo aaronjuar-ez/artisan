@@ -167,6 +167,27 @@ fn flag(v: &Value, key: &str, default: bool) -> bool {
     v.get(key).and_then(Value::as_bool).unwrap_or(default)
 }
 
+/// A background event's Fuji command (`FujiPID.replay` in pid_control.py).
+#[derive(Debug, Clone, PartialEq)]
+pub enum FujiReplay {
+    /// `SETSV::<value>`: set the Fuji setpoint.
+    SetSv(f64),
+    /// `SETRS::...`: rewrite the Fuji's own ramp/soak segments.
+    SetRs,
+    /// Any other command; Python ignores it.
+    Other,
+}
+
+/// Reads a `::` command. `None` when SETSV has no number (Python raises and logs).
+pub fn fuji_replay(command: &str) -> Option<FujiReplay> {
+    let mut parts = command.split("::");
+    match parts.next() {
+        Some("SETSV") => parts.next()?.trim().parse::<f64>().ok().filter(|v| v.is_finite()).map(FujiReplay::SetSv),
+        Some("SETRS") => Some(FujiReplay::SetRs),
+        _ => Some(FujiReplay::Other),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -228,5 +249,14 @@ mod tests {
             message(PidEvent::RampSoak(RampSoakEvent::SegmentPassed { index: 0 })),
             "Ramp/soak segment 1 passed"
         );
+    }
+
+    #[test]
+    fn fuji_replay_reads_setsv_and_setrs() {
+        assert_eq!(fuji_replay("SETSV::560.3"), Some(FujiReplay::SetSv(560.3)));
+        assert_eq!(fuji_replay("SETSV::abc"), None);
+        assert_eq!(fuji_replay("SETSV"), None);
+        assert_eq!(fuji_replay("SETRS::440.2::2::0"), Some(FujiReplay::SetRs));
+        assert_eq!(fuji_replay("::SETSV::1"), Some(FujiReplay::Other));
     }
 }
