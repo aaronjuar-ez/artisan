@@ -100,7 +100,14 @@ impl DesignerView {
     pub fn ui(&mut self, ui: &mut Ui) {
         let pal = theme::palette(ui.visuals().dark_mode);
         ui.painter().rect_filled(ui.max_rect(), 0.0, pal.canvas);
+        // DESIGN.md: 16 px side gutter, 8 px grid.
+        egui::Frame::NONE
+            .inner_margin(egui::Margin::symmetric(16, 8))
+            .show(ui, |ui| self.ui_inner(ui, &pal));
+    }
 
+    fn ui_inner(&mut self, ui: &mut Ui, pal: &Palette) {
+        let pal = *pal;
         self.top_bar(ui, &pal);
         ui.separator();
 

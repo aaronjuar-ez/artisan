@@ -410,3 +410,24 @@ been tried on real Cropster exports (none in the repo).
 Byte-exact against the real ikawa.py and santoker.py. The Ikawa heartbeat
 interval of 1 s is an assumption. Cube name matching is case-sensitive.
 Python casefolds it.
+
+### Comparator screen (artisan-ui-comparator)
+Profile list, add-by-path, align buttons, curve toggles, overlaid chart, and
+a phases table below the chart. Placing the phases below rather than in a
+right column departs from DESIGN.md. Callers must enable the RoR limits:
+without them the first samples reach about -293 °/min and flatten the band.
+Screenshot: `docs/comparator.png`.
+
+### Designer screen (artisan-ui-designer)
+Drag, add and remove control points, landmark editor, spline degrees, C/F, and
+"Create profile". Screenshot: `docs/designer.png`.
+- `Designer::convert` reads `specialevents` as designer point indices, but a
+  loaded profile's indices refer to its own `timex` (Python saves and
+  restores event *times*, `eventtimecopy`). The view rebases events onto the
+  nearest point by time. The model itself is unchanged.
+- Changing C/F converts only the control points, not the base profile's other
+  series.
+- `remove_point` at index 0 mirrors Python's `timex[i-1]` wrap. The editor
+  refuses to remove index 0.
+- The deep BT dip from the sample's control points is real: the spline
+  matches scipy to 1e-9, so Python's designer draws the same curve.
