@@ -6,3 +6,9 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+artisan-profile = { path = "../artisan-profile" }
+artisan-signal = { path = "../artisan-signal" }
+artisan-units = { path = "../artisan-units" }
+
+[dev-dependencies]
+serde_json = "1"
