@@ -116,24 +116,12 @@ impl LiveSession {
         &self.recorder
     }
 
-    pub fn log(&self) -> &Log {
-        &self.log
-    }
-
     pub fn palette(&self) -> &Palette {
         &self.palette
     }
 
-    pub fn slider_values(&self) -> &[f64] {
-        &self.slider_values
-    }
-
     pub fn slider_values_mut(&mut self) -> &mut [f64] {
         &mut self.slider_values
-    }
-
-    pub fn specials(&self) -> &EventList {
-        &self.specials
     }
 
     pub fn alarm_messages(&self) -> &[String] {
@@ -166,6 +154,12 @@ impl LiveSession {
     /// Replaces the alarm set. The engine starts untriggered.
     pub fn set_alarms(&mut self, set: AlarmSet) {
         self.alarms = Some(AlarmEngine::new(set));
+        self.alarm_messages.clear();
+    }
+
+    /// Removes the alarm set.
+    pub fn clear_alarms(&mut self) {
+        self.alarms = None;
         self.alarm_messages.clear();
     }
 
@@ -480,7 +474,7 @@ mod tests {
         let (mut s, clock) = session();
         clock.advance(Duration::from_secs(5));
         assert_eq!(s.poll(), Ok(false));
-        assert!(s.log().is_empty());
+        assert!(s.log.is_empty());
         assert!(s.view("x").is_none());
     }
 
@@ -493,8 +487,8 @@ mod tests {
         assert_eq!(s.poll(), Ok(false));
         clock.advance(Duration::from_millis(500));
         assert_eq!(s.poll(), Ok(true));
-        assert_eq!(s.log().len(), 2);
-        assert_eq!(s.log().bt[1], Some(50.0 + 1.0 * 0.2));
+        assert_eq!(s.log.len(), 2);
+        assert_eq!(s.log.bt[1], Some(50.0 + 1.0 * 0.2));
         assert!(!s.state().recording);
         assert!(s.view("x").is_some());
     }
@@ -506,7 +500,7 @@ mod tests {
         step(&mut s, &clock);
         s.apply(Effect::StopMonitoring).unwrap();
         assert!(!s.state().monitoring);
-        assert_eq!(s.log().len(), 1);
+        assert_eq!(s.log.len(), 1);
     }
 
     #[test]
@@ -515,7 +509,7 @@ mod tests {
         s.apply(Effect::StartMonitoring).unwrap();
         step(&mut s, &clock);
         s.apply(Effect::StartRecording).unwrap();
-        assert!(s.log().is_empty(), "START discards the monitoring run");
+        assert!(s.log.is_empty(), "START discards the monitoring run");
         for _ in 0..3 {
             step(&mut s, &clock);
         }
@@ -563,8 +557,8 @@ mod tests {
         s.apply(Effect::StartRecording).unwrap();
         step(&mut s, &clock);
         s.press_button(0).unwrap();
-        assert_eq!(s.specials().len(), 1);
-        let ev = s.specials().get(0).unwrap();
+        assert_eq!(s.specials.len(), 1);
+        let ev = s.specials.get(0).unwrap();
         // Absolute buttons move slider 1 to the button's value, clamped to its 0..100 range,
         // and the event records that slider position.
         assert_eq!((ev.etype, ev.value, ev.description.as_str()), (0, 100.0, "Air"));
@@ -581,7 +575,7 @@ mod tests {
         step(&mut s, &clock);
         s.slider_values_mut()[0] = 30.0;
         s.release_slider(0).unwrap();
-        let ev = s.specials().get(0).unwrap().clone();
+        let ev = s.specials.get(0).unwrap().clone();
         assert_eq!(ev.etype, 0);
         assert_eq!(ev.value, 30.0);
         assert_eq!(ev.description, "Slider 1 %");
@@ -592,7 +586,7 @@ mod tests {
         s.save(&path).unwrap();
         let back = Profile::load(&path).unwrap();
         assert!(back.get("specialevents").is_some());
-        assert_eq!(back.timex().len(), s.log().len());
+        assert_eq!(back.timex().len(), s.log.len());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

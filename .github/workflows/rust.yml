@@ -19,7 +19,6 @@ jobs:
         working-directory: rust
     env:
       WIP_EXCLUDES: >-
-        --exclude artisan-gui
         --exclude artisan-designer
         --exclude artisan-roast-properties
         --exclude artisan-background

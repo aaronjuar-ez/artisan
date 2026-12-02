@@ -297,3 +297,18 @@ tested against in-process rumqttd and WebSocket servers.
   auto-starts and drops silently.
 - WebSocket push messages come back as `PushAction`s for the app to apply.
   Malformed lines are skipped (Python tears the connection down).
+
+## GUI live recording (artisan-gui)
+
+Device picker (simulator or serial meter), ON/START and event buttons,
+live chart and readouts, .apal palette sliders and buttons that record
+special events, .alrm alarms (inline messages, Mark actions), .alog save,
+and preferences in the platform config dir. Serial reads run on a worker
+thread.
+
+- The top bar has two rows: 11 control buttons don't fit in one at 13px.
+- Only Mark alarm actions and palette recording are executed. Slider,
+  button, START/OFF and call-program actions show their message only.
+- Serial transport is fixed at 8N1. Fuji and Delta (which need a station
+  number) can't be chosen yet.
+- Special events are saved but not drawn on the chart yet.
