@@ -24,7 +24,7 @@ pub const DEVICE_ID: u16 = 26;
 /// Process value register (`pv`).
 pub const PV_ADDRESS: &str = "4700";
 /// Set point register (`sv`).
-pub const SV_ADDRESS: &str = "4701";
+const SV_ADDRESS: &str = "4701";
 /// Length of every reply Python reads.
 pub const REPLY_LEN: usize = 15;
 /// Pause after the SV read (Python `sleep(.1)`).

@@ -2,10 +2,9 @@
 //! model built from a [`Comparison`], the table lines and file loading. Nothing here
 //! touches a window, so every rule has a unit test.
 
-use crate::test_support as _;
 use artisan_comparator::{Comparison, PhaseRow, RoastProfile};
 use artisan_profile::{Profile, RoastEvent};
-use artisan_ui::chart::{label_rows, series_segments, time_marks, ChartLayout};
+use artisan_ui::chart::{label_rows, series_segments, ChartLayout};
 use artisan_ui::format::{format_mmss, reading, temp_unit, EMPTY};
 use artisan_ui::theme;
 use egui::Color32;
@@ -238,7 +237,6 @@ pub fn build_chart(c: &Comparison, dark: bool) -> ChartModel {
         let t: Vec<f64> = p.timex.iter().map(|x| x - p.timeoffset).collect();
         let color = to_color32(p.color);
         let rate_color = theme::tint(color, canvas, RATE_TINT);
-        let first = traces.len();
         let mut bt_at = None;
         let mut et_at = None;
 
@@ -276,7 +274,6 @@ pub fn build_chart(c: &Comparison, dark: bool) -> ChartModel {
                 labelled: false,
             });
         }
-        debug_assert!(traces.len() >= first);
         if let Some(at) = bt_at.or(et_at) {
             traces[at].labelled = true;
         }
@@ -348,11 +345,6 @@ fn x_range(c: &Comparison, traces: &[Trace]) -> (f64, f64) {
     }
 }
 
-/// Grid marks for the time axis, as `(value, step size)` pairs.
-pub fn time_grid(x_range: (f64, f64)) -> Vec<(f64, f64)> {
-    time_marks(x_range.0, x_range.1, 12)
-}
-
 fn finite_values(values: &[Option<f64>]) -> impl Iterator<Item = f64> + '_ {
     values.iter().flatten().copied().filter(|v| v.is_finite())
 }
@@ -416,7 +408,7 @@ fn phase_line(r: &PhaseRow, unit: &str) -> PhaseLine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{pair, sample_path, sample_profile, shifted};
+    use crate::test_support::{pair, sample_path};
     use artisan_comparator::CompareSettings;
 
     #[test]
@@ -568,8 +560,7 @@ mod tests {
         assert!(labelled.iter().all(|t| t.curve == Curve::Et));
         c.curve_visibility[Curve::Et.index()] = false;
         let m = build_chart(&c, false);
-        assert!(m.traces.iter().filter(|t| matches!(t.curve, Curve::Et | Curve::Bt)).all(|_| true));
-        assert!(m.traces.iter().all(|t| !t.labelled || t.curve.index() > 1));
+        assert!(m.traces.iter().all(|t| !t.labelled), "no ET or BT means no label");
     }
 
     #[test]
@@ -659,6 +650,5 @@ mod tests {
         let rows = phase_lines(&c);
         assert_eq!(rows[0].total, rows[1].total, "a time shift does not change durations");
         assert_eq!(rows[0].phases, rows[1].phases);
-        let _ = (sample_profile(), shifted(&sample_profile(), 1.0));
     }
 }
