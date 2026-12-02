@@ -1215,6 +1215,20 @@ impl ArtisanApp {
             )
         });
 
+        // Extra-device channels: thin lines in their stored colours, labelled at their last point.
+        let extra_lines: Vec<_> = view
+            .extras
+            .iter()
+            .map(|c| {
+                let segments = if c.on_delta {
+                    chart::series_segments(&c.t, &c.values, |r| layout.ror_to_y(r))
+                } else {
+                    chart::series_segments(&c.t, &c.values, |y| y)
+                };
+                (c.label.as_str(), segments, crate::extras::curve_color(&c.color, p.canvas, p.text))
+            })
+            .filter(|(_, segments, _)| !segments.is_empty())
+            .collect();
         let et = chart::series_segments(&view.t, &view.et, |y| y);
         let bt = chart::series_segments(&view.t, &view.bt, |y| y);
         let ror = chart::series_segments(&view.t, &view.ror, |r| layout.ror_to_y(r));
@@ -1324,6 +1338,19 @@ impl ArtisanApp {
                 ] {
                     for seg in segments {
                         plot_ui.line(Line::new("Background", PlotPoints::new(seg.clone())).color(color).width(1.0));
+                    }
+                }
+            }
+            for (name, segments, color) in &extra_lines {
+                for seg in segments {
+                    plot_ui.line(Line::new(*name, PlotPoints::new(seg.clone())).color(*color).width(1.0));
+                }
+                if let Some(&[x, y]) = segments.last().and_then(|s| s.last()) {
+                    if !name.is_empty() {
+                        plot_ui.text(
+                            Text::new(*name, PlotPoint::new(x, y), RichText::new(*name).color(*color))
+                                .anchor(Align2::RIGHT_BOTTOM),
+                        );
                     }
                 }
             }

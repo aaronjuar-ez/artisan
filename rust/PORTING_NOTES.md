@@ -830,3 +830,24 @@ Deviations of the Rust port:
   (weight and moisture loss, roast defects, ambient, energy, green and roasted
   density). Those fields render `0`.
 - The Python PLUS and status messages are not modelled.
+
+## Extra-device curves (artisan-gui `extras`)
+
+- A loaded profile's extra-device channels are drawn as `canvas.redraw` draws them: one curve per
+  channel whose `extraCurveVisibilityN[i]` is true (missing entries count as true), against the
+  RoR axis when `extraDeltaN[i]` is set, in the stored `extradevicecolorN[i]`. Python loops over
+  the shortest of `extratimex`, `extratemp1/2`, `extradevicecolor1/2` and `extraname1/2`; so does Rust.
+- Labels go through `device_name_subst`: `name.format(etypes[0..3], mode)`, keeping the name on
+  any format error (`t{FCS}`, a stray brace, an index past 4, mixed `{}`/`{0}` numbering). Format
+  specs (`{0:>5}`) are not interpreted; such names are kept as they are.
+- Differences: Python smooths the stored values before drawing; with its default "Smooth Spikes"
+  the `-1` dropouts never show. Rust draws the stored values with `-1`/`None` as gaps, and every
+  curve as a thin solid line (widths, styles, markers and fills are not used). Colours are
+  `#rgb`/`#rrggbb`/`#rrggbbaa` or common matplotlib names. A colour that does not parse, or that
+  would barely show on the canvas (black curves in dark mode), is drawn in the text colour.
+  Extras do not widen the autoscaled temperature range.
+- Live runs draw no extras yet: the app has no extra-device configuration (names, colours).
+- Python does not recompute virtual devices on load. It recomputes them after a unit conversion
+  or a device-settings change, and the app has neither yet, so `recompute_virtual_devices`
+  is not called from the GUI.
+- Screenshot: `docs/extra_devices.png` (profile1: DRUM, COOL, HT, Duty).

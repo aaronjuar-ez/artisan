@@ -1,6 +1,7 @@
 //! View model: turns a loaded [`Profile`] into the series, event markers and
 //! readouts the UI draws. Everything here is plain data and is unit-tested.
 
+use crate::extras::{extra_curves, ExtraCurve};
 use crate::format::temp_unit;
 use crate::ror::{ror_per_min, ror_per_min_with};
 use artisan_recorder::{MathFormula, ProfileMath, VirtualDeviceSettings};
@@ -62,6 +63,8 @@ pub struct RoastView {
     pub events: Vec<EventMark>,
     /// Special events, in recording order. Events outside the samples are dropped.
     pub specials: Vec<SpecialMark>,
+    /// Visible extra-device channels of a loaded profile; empty for live runs.
+    pub extras: Vec<ExtraCurve>,
 }
 
 fn finite(v: f64) -> Option<f64> {
@@ -132,6 +135,7 @@ impl RoastView {
             ror,
             events,
             specials: Vec::new(),
+            extras: extra_curves(profile, charge),
         }
         .with_special_events(&specials)
     }
@@ -184,6 +188,7 @@ impl RoastView {
             ror: ror[..n].to_vec(),
             events,
             specials: Vec::new(),
+            extras: Vec::new(),
         }
     }
 
