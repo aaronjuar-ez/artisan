@@ -40,7 +40,10 @@ pub fn default_designer(fahrenheit: bool) -> Result<Designer, String> {
 /// The roast identity a transposition writes, stamped with `now` as Artisan stamps a roast:
 /// the epoch, the local offset (positive west of UTC, as Python's `time.timezone`) and the date
 /// and time texts.
-pub fn transpose_stamp<Tz: TimeZone>(now: DateTime<Tz>) -> RoastStamp {
+pub fn transpose_stamp<Tz: TimeZone>(now: DateTime<Tz>) -> RoastStamp
+where
+    Tz::Offset: std::fmt::Display,
+{
     RoastStamp {
         epoch: now.timestamp(),
         tz_offset: -i64::from(now.offset().fix().local_minus_utc()),

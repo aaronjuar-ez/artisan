@@ -822,6 +822,142 @@ impl LiveSession {
                 self.note(if on { "Alarms on" } else { "Alarms off" });
                 Ok(())
             }
+            Op::ButtonStyle => Ok(()),
+            Op::AutoCharge(on) => {
+                let mut settings = self.recorder.settings().clone();
+                settings.auto_charge = on;
+                self.recorder.set_settings(settings);
+                self.replay_cfg.auto_charge = on;
+                self.note(if on { "autoCHARGE on" } else { "autoCHARGE off" });
+                Ok(())
+            }
+            Op::AutoDrop(on) => {
+                let mut settings = self.recorder.settings().clone();
+                settings.auto_drop = on;
+                self.recorder.set_settings(settings);
+                self.note(if on { "autoDROP on" } else { "autoDROP off" });
+                Ok(())
+            }
+            Op::Sleep(duration) => {
+                if !duration.is_zero() {
+                    self.sleep_until = Some(self.clock.now() + duration);
+                }
+                Ok(())
+            }
+            Op::Message(text) => {
+                self.note(text);
+                Ok(())
+            }
+            // pidOn/pidOff in canvas.py set svMode and switch the PID; `lastArtisanResult` is set
+            // here as Python's handler sets it (PIDon only while monitoring).
+            Op::PidOn => {
+                if self.state().monitoring {
+                    self.last_result = Some(1.0);
+                }
+                self.pid.on();
+                Ok(())
+            }
+            Op::PidOff => {
+                self.last_result = Some(0.0);
+                self.pid.off();
+                Ok(())
+            }
+            Op::PidToggle => {
+                let turns_on = self.state().monitoring && !self.pid.is_on();
+                self.last_result = Some(if turns_on { 1.0 } else { 0.0 });
+                if self.pid.is_on() {
+                    self.pid.off();
+                } else {
+                    self.pid.on();
+                }
+                Ok(())
+            }
+            Op::PidMode(n) => {
+                let (mode, text) = match n {
+                    0 => (SvMode::Manual, "PID mode manual"),
+                    1 => (SvMode::RampSoak, "PID mode Ramp/Soak"),
+                    2 => (SvMode::Background, "PID mode background"),
+                    // Python does nothing for other numbers.
+                    _ => return Ok(()),
+                };
+                self.pid.set_mode(mode);
+                self.note(text);
+                Ok(())
+            }
+            Op::PidSv(sv) => {
+                self.pid.set_manual_sv(sv.max(0.0));
+                Ok(())
+            }
+            Op::PidSvCelsius(celsius) => {
+                let target = if self.mode_char() == 'F' { TempUnit::F } else { TempUnit::C };
+                let sv = convert_temp(celsius, Some(TempUnit::C), Some(target));
+                self.pid.set_manual_sv(sv.max(0.0));
+                Ok(())
+            }
+            Op::AdjustSv(by) => {
+                self.pid.adjust_manual_sv(by as f64);
+                Ok(())
+            }
+            Op::PidGains { kp, ki, kd } => {
+                self.change_pid_settings(|s| s.gains = Gains { kp, ki, kd });
+                Ok(())
+            }
+            Op::PidSource(source) => {
+                self.change_pid_settings(|s| s.source = source);
+                Ok(())
+            }
+            Op::PidLookahead(seconds) => {
+                self.change_pid_settings(|s| s.lookahead = seconds);
+                self.note(format!("PID Lookahead: {seconds}"));
+                Ok(())
+            }
+            Op::PidWeights { beta, gamma } => {
+                self.change_pid_settings(|s| {
+                    if let Some(beta) = beta {
+                        s.p_weight = beta;
+                    }
+                    if let Some(gamma) = gamma {
+                        s.d_weight = gamma;
+                    }
+                });
+                Ok(())
+            }
+            Op::ReplayLookahead(seconds) => {
+                self.replay_cfg.ramp_lookahead = seconds as f64;
+                self.note(format!("Replay Lookahead: {seconds}"));
+                Ok(())
+            }
+            Op::PlaybackMode(n) => {
+                // (replay type, playback on) as playbackmode in main.py sets them.
+                let (replay_type, on, text) = match n {
+                    0 => (0, false, "playback off"),
+                    1 => (0, true, "playback by time"),
+                    2 => (1, true, "playback by BT"),
+                    3 => (2, true, "playback by ET"),
+                    4 => (3, true, "playback by time/BT"),
+                    5 => (4, true, "playback by time/ET"),
+                    _ => return Ok(()),
+                };
+                self.replay_cfg.replay_type = replay_type;
+                self.playback_request = Some(on);
+                self.note(text);
+                Ok(())
+            }
+            Op::Playback { number, enabled } => {
+                // Python ignores event types outside 1 to 4.
+                let index = number.checked_sub(1).and_then(|i| usize::try_from(i).ok());
+                if let Some(slot) = index.and_then(|i| self.replay_cfg.playback.get_mut(i)) {
+                    *slot = enabled;
+                }
+                Ok(())
+            }
+            Op::Ramp { number, enabled } => {
+                let index = number.checked_sub(1).and_then(|i| usize::try_from(i).ok());
+                if let Some(slot) = index.and_then(|i| self.replay_cfg.playback_ramp.get_mut(i)) {
+                    *slot = enabled;
+                }
+                Ok(())
+            }
             Op::Unsupported(text) => Err(format!("{text} is not supported yet")),
             Op::Malformed(text) => Err(format!("Could not read {text}")),
         }
@@ -1690,11 +1826,148 @@ pub(crate) mod tests {
         s.apply(Effect::StartRecording).unwrap();
         step(&mut s, &clock);
         step(&mut s, &clock);
-        s.run_artisan_command("pidSV(55); button(CHARGE)");
+        s.run_artisan_command("pidRS(2); button(CHARGE)");
         let all = s.messages().join("\n");
-        assert!(all.contains("pidSV(55) is not supported yet"), "{all}");
+        assert!(all.contains("pidRS(2) is not supported yet"), "{all}");
         step(&mut s, &clock);
         assert!(is_marked(s.recorder().timeindex(), RoastEvent::Charge));
+    }
+
+    /// A session in Fahrenheit, for the `pidSVC` conversion.
+    fn fahrenheit_session() -> (LiveSession, ManualClock) {
+        let clock = ManualClock::new();
+        let device = SimulatorDevice::new(&profile(), Box::new(clock.clone()), 1.0).unwrap();
+        let recorder = Recorder::new(
+            Box::new(device),
+            Box::new(clock.clone()),
+            RecorderSettings::new(TempMode::F, 1.0),
+        );
+        (LiveSession::new(recorder, Box::new(clock.clone()), Duration::from_secs(1)), clock)
+    }
+
+    #[test]
+    fn button_sets_the_pid_sv_and_switches_it_on() {
+        let (mut s, clock) = session();
+        s.set_palette(palette_with(vec![button("Pid", 20, "pidSV(150);PIDon")], vec![]));
+        s.apply(Effect::StartRecording).unwrap();
+        step(&mut s, &clock);
+        s.press_button(0).unwrap();
+        assert!(s.pid().is_on());
+        assert_eq!(s.pid().manual_sv(), 150.0);
+        assert!(!s.messages().iter().any(|m| m.contains("not supported")), "{:?}", s.messages());
+    }
+
+    #[test]
+    fn pid_switches_set_the_underscore_result_like_python() {
+        let (mut s, _clock) = session();
+        s.apply(Effect::StartMonitoring).unwrap();
+        s.run_artisan_command("message(_)");
+        assert_eq!(s.messages().last().map(String::as_str), Some("0"), "no result yet");
+        s.run_artisan_command("PIDtoggle; message(_)");
+        assert!(s.pid().is_on());
+        assert_eq!(s.messages().last().map(String::as_str), Some("1"));
+        s.run_artisan_command("PIDtoggle; message(_)");
+        assert!(!s.pid().is_on());
+        assert_eq!(s.messages().last().map(String::as_str), Some("0"));
+        s.run_artisan_command("PIDon");
+        assert_eq!(s.messages().last().map(String::as_str), Some("PID on"));
+        s.run_artisan_command("PIDoff; message(_)");
+        assert!(!s.pid().is_on());
+        assert_eq!(s.messages().last().map(String::as_str), Some("0"));
+    }
+
+    #[test]
+    fn pid_on_without_monitoring_leaves_the_underscore_result_alone() {
+        let (mut s, _clock) = session();
+        s.run_artisan_command("PIDon");
+        assert!(s.pid().is_on(), "the PID switches on anyway, as Python does");
+        s.run_artisan_command("message(_)");
+        assert_eq!(s.messages().last().map(String::as_str), Some("0"));
+    }
+
+    #[test]
+    fn sleep_holds_back_the_commands_after_it() {
+        let (mut s, clock) = session();
+        s.apply(Effect::StartRecording).unwrap();
+        step(&mut s, &clock);
+        s.run_artisan_command("sleep(2); message(later); button(CHARGE)");
+        assert!(!is_marked(s.recorder().timeindex(), RoastEvent::Charge));
+        assert!(!s.messages().iter().any(|m| m == "later"), "{:?}", s.messages());
+        assert_eq!(s.wait(), Duration::from_secs(1), "the frame loop wakes when the sleep ends");
+        step(&mut s, &clock);
+        assert!(!s.messages().iter().any(|m| m == "later"), "one second of two");
+        step(&mut s, &clock);
+        assert!(s.messages().iter().any(|m| m == "later"), "{:?}", s.messages());
+        assert!(is_marked(s.recorder().timeindex(), RoastEvent::Charge));
+    }
+
+    #[test]
+    fn messages_popups_and_notifications_reach_the_message_line() {
+        let (mut s, _clock) = session();
+        s.run_artisan_command(r#"message("hi"); popup(Hi, 5); notify(Title, "Body"); popup(a, b)"#);
+        let all = s.messages().to_vec();
+        assert_eq!(all, vec!["hi", "Hi", "Title: Body", "Could not read popup(a, b)"]);
+    }
+
+    #[test]
+    fn auto_charge_and_drop_switch_the_recorder_settings() {
+        let (mut s, _clock) = session();
+        s.run_artisan_command("autoCHARGE(no); autoDROP(yes)");
+        assert!(!s.recorder().settings().auto_charge);
+        assert!(s.recorder().settings().auto_drop);
+        assert_eq!(s.messages(), ["autoCHARGE off", "autoDROP on"]);
+    }
+
+    #[test]
+    fn pid_settings_commands_change_the_controller() {
+        let (mut s, _clock) = session();
+        s.run_artisan_command("p-i-d(2,0.5,1); pidSource(1); pidLookahead(3); pidWeights(0.7,0.2)");
+        let settings = s.pid().settings();
+        assert_eq!((settings.gains.kp, settings.gains.ki, settings.gains.kd), (2.0, 0.5, 1.0));
+        assert_eq!(settings.source, 2);
+        assert_eq!(settings.lookahead, 3);
+        assert_eq!((settings.p_weight, settings.d_weight), (0.7, 0.2));
+        assert!(s.messages().iter().any(|m| m == "PID Lookahead: 3"), "{:?}", s.messages());
+    }
+
+    #[test]
+    fn pid_mode_and_sv_arithmetic() {
+        let (mut s, _clock) = session();
+        s.run_artisan_command("pidSV(100); adjustSV(-5.9); pidmode(1)");
+        assert_eq!(s.pid().manual_sv(), 95.0, "adjustSV truncates like int()");
+        assert_eq!(s.pid().mode(), SvMode::RampSoak);
+        assert!(s.messages().iter().any(|m| m == "PID mode Ramp/Soak"), "{:?}", s.messages());
+        s.run_artisan_command("pidmode(9); pidSV(-20)");
+        assert_eq!(s.pid().mode(), SvMode::RampSoak, "other numbers do nothing");
+        assert_eq!(s.pid().manual_sv(), 0.0, "a negative SV is clamped to 0");
+    }
+
+    #[test]
+    fn pid_sv_celsius_converts_to_fahrenheit_sessions() {
+        let (mut s, _clock) = fahrenheit_session();
+        s.run_artisan_command("pidSVC(100)");
+        assert_eq!(s.pid().manual_sv(), 212.0);
+    }
+
+    #[test]
+    fn playback_commands_set_the_playback_request_and_flags() {
+        let (mut s, _clock) = session();
+        s.run_artisan_command("playbackmode(2); ramp(1,true); playback(3,no); replayLookahead(4)");
+        assert_eq!(s.take_playback_request(), Some(true));
+        assert_eq!(s.replay_cfg.replay_type, 1);
+        assert!(s.replay_cfg.playback_ramp[0]);
+        assert!(!s.replay_cfg.playback[2]);
+        assert_eq!(s.replay_cfg.ramp_lookahead, 4.0);
+        s.run_artisan_command("playbackmode(0)");
+        assert_eq!(s.take_playback_request(), Some(false));
+    }
+
+    #[test]
+    fn malformed_and_silent_commands_do_not_change_the_session() {
+        let (mut s, _clock) = session();
+        s.run_artisan_command("pidSV(x); button(2,true); tare(1)");
+        assert_eq!(s.messages(), ["Could not read pidSV(x)", "tare(1) is not supported yet"]);
+        assert_eq!(s.pid().manual_sv(), 0.0);
     }
 
     #[test]

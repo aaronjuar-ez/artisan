@@ -30,5 +30,8 @@ artisan-ui-comparator = { path = "../artisan-ui-comparator" }
 artisan-ui-designer = { path = "../artisan-ui-designer" }
 artisan-ui-properties = { path = "../artisan-ui-properties" }
 artisan-ui-pid = { path = "../artisan-ui-pid" }
+artisan-ui-transposer = { path = "../artisan-ui-transposer" }
+artisan-weblcds = { path = "../artisan-weblcds" }
+tokio = { version = "1", features = ["rt-multi-thread"] }
 artisan-pid = { path = "../artisan-pid" }
 serde_json.workspace = true

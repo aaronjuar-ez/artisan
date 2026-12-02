@@ -297,12 +297,15 @@ dependencies = [
  "artisan-ui-designer",
  "artisan-ui-pid",
  "artisan-ui-properties",
+ "artisan-ui-transposer",
  "artisan-units",
+ "artisan-weblcds",
  "chrono",
  "directories",
  "eframe",
  "egui_plot",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]

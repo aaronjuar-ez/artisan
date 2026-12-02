@@ -578,3 +578,47 @@ readout strip, and the SV is drawn as a dashed line.
   as `self.device == 0` in canvas.py. `SETSV::v` sends the setpoint;
   `SETRS::...` (rewriting the Fuji's own ramp/soak registers) is reported as
   not supported. Not run against hardware.
+
+## Autosave (artisan-autosave)
+
+Ported: the `.alog` filename (`generateFilename`, `parseAutosaveprefix`, including
+the `'...'`/`"..."` sections, the `~field` table and the Qt date formats), the
+automatic prefix and target paths (`automaticsave`), and the image dispatch in
+`autosave()`. Checked against the real Python code by `tests/gen_reference.py`
+(1400 filename and 350 automatic cases, Python 3.13) through `tests/reference.rs`.
+Saves happen on OFF with CHARGE and DROP set, as `OffRecorder` does.
+
+Python bugs, mirrored on purpose:
+
+- **Shadowed energy fields.** Fields are replaced one name at a time, in list
+  order. `~co2batch`, `~co2roast`, `~btubatch` and `~bturoast` come before
+  their `...pergreenkg` twins, so `~btubatchpergreenkg` gives `1234.5pergreenkg`.
+- **Field values are `re` templates.** `re.sub` expands backslashes in the value,
+  so `\n` becomes a newline, `\\` a backslash, and bad escapes such as `\d`,
+  `\1` or a trailing `\` make `re.sub` raise. The fields after that one stay
+  unreplaced. The raise happens even when the field has no match.
+- **Zero `green_density` discards all fields.** The `densityloss` division raises
+  `ZeroDivisionError`, so `parseAutosaveprefix` returns the prefix with newlines
+  removed and no fields replaced.
+- **Newlines in a prefix without `~`.** Returned unchanged, so a newline stays in
+  the file name.
+- **Image after a failed save.** `automaticsave` writes the image even when the
+  `.alog` could not be written (the path does not exist).
+
+Deviations of the Rust port:
+
+- Numbers are `f64`. Python int-valued fields differ. `float2str(0)` gives `''`
+  for an int 0, which can happen for `whole_color` in a fresh session before any
+  profile is loaded (loading converts it to float). Not modelled.
+- Case-insensitive field names fold ASCII only. Python also folds `ſ` to `s` and
+  Kelvin `K` to `k`.
+- Paths are joined with POSIX rules, as `os.path.join` does on Linux and macOS.
+- Qt date formats: only the tokens the autosave fields use, with English names.
+- `currtime` and the GUI roast date: the clock is UTC, not local time.
+- `lcd_decimal_places` is always true in the GUI (Python default).
+- GUI (`artisan-gui/src/autosave.rs`): only the `.alog` is written. Not wired:
+  image export, the recent-files list, the recorder clear, a prefix setting, and
+  the profile values that Python computes but the Rust profile does not yet
+  (weight and moisture loss, roast defects, ambient, energy, green and roasted
+  density). Those fields render `0`.
+- The Python PLUS and status messages are not modelled.

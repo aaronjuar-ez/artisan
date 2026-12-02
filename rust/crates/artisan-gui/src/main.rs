@@ -16,6 +16,7 @@ mod ror;
 mod schedule;
 mod screen;
 mod tools;
+mod web_lcd;
 
 use eframe::egui;
 use std::path::PathBuf;

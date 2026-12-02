@@ -44,6 +44,10 @@ pub struct Prefs {
     pub background_path: String,
     /// The software PID's settings, kept as one JSON value under `Gui/pid`.
     pub pid: PidSettings,
+    /// Whether the WebLCDs server runs.
+    pub weblcds_on: bool,
+    /// Port of the WebLCDs server.
+    pub weblcds_port: u16,
 }
 
 impl Default for Prefs {
@@ -64,6 +68,8 @@ impl Default for Prefs {
             autosave_path: String::new(),
             background_path: String::new(),
             pid: PidSettings::for_mode('C'),
+            weblcds_on: false,
+            weblcds_port: crate::web_lcd::DEFAULT_PORT,
         }
     }
 }
@@ -94,6 +100,8 @@ impl Prefs {
             autosave_path: s.get_str("Gui/autosave_path", &d.autosave_path),
             background_path: s.get_str("Gui/background", &d.background_path),
             pid: pid::settings_from_json(&s.get_str("Gui/pid", ""), &PidSettings::for_mode('C')),
+            weblcds_on: s.get_bool("Gui/weblcds_on", d.weblcds_on),
+            weblcds_port: u16::try_from(s.get_i64("Gui/weblcds_port", i64::from(d.weblcds_port))).ok().filter(|p| *p > 0).unwrap_or(d.weblcds_port),
         }
     }
 
@@ -122,6 +130,8 @@ impl Prefs {
         out.set_str("Gui/autosave_path", &self.autosave_path);
         out.set_str("Gui/background", &self.background_path);
         out.set_str("Gui/pid", &pid::settings_to_json(&self.pid));
+        out.set_bool("Gui/weblcds_on", self.weblcds_on);
+        out.set_i64("Gui/weblcds_port", i64::from(self.weblcds_port));
         out
     }
 
@@ -277,5 +287,16 @@ mod tests {
         if let Some(p) = default_path() {
             assert!(p.ends_with("artisan-gui.aset"));
         }
+    }
+
+    #[test]
+    fn weblcds_settings_round_trip_and_default_off() {
+        let d = Prefs::default();
+        assert!(!d.weblcds_on);
+        assert_eq!(d.weblcds_port, 8080);
+        let set = Prefs { weblcds_on: true, weblcds_port: 9123, ..Prefs::default() };
+        let back = Prefs::from_settings(&set.apply(&Settings::new()));
+        assert!(back.weblcds_on);
+        assert_eq!(back.weblcds_port, 9123);
     }
 }

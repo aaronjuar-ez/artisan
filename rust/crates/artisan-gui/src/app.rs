@@ -20,6 +20,7 @@ use crate::prefs::{self, Prefs, SourceKind};
 use crate::screen::Screen;
 use crate::theme::{self, BODY_SIZE, EVENT_LABEL_SIZE, READOUT_SIZE};
 use crate::tools;
+use crate::web_lcd::{self, WebLcdHost};
 use artisan_alarms::AlarmSet;
 use artisan_autosave::{plan_automatic_save, AutosaveEvent};
 use artisan_background::projection::Curve;
@@ -32,6 +33,7 @@ use artisan_recorder::{Recorder, RecorderSettings, TempMode};
 use artisan_ui_comparator::ComparatorView;
 use artisan_ui_designer::DesignerView;
 use artisan_ui_pid::{PidController, PidPanel, PidSettings};
+use artisan_ui_transposer::{Outcome, TransposerView};
 use artisan_ui_properties::{DialogContext, DialogResult, RoastPropertiesView};
 use eframe::egui::{self, Align, Align2, Color32, Frame, FontFamily, FontId, Layout, Margin, RichText, Ui};
 use egui_plot::{AxisHints, HPlacement, Line, LineStyle, PlotBounds, PlotPoint, PlotPoints, Points, Text, VLine};
@@ -78,6 +80,9 @@ pub struct ArtisanApp {
     properties_base: Option<Profile>,
     compare: Option<ComparatorView>,
     designer: Option<DesignerView>,
+    transposer: Option<TransposerView>,
+    /// The WebLCDs server, while it runs.
+    weblcds: Option<WebLcdHost>,
     /// The PID screen's panel. Its settings are in the active controller (the live session's, else
     /// `idle_pid`), and they are kept in the preferences.
     pid_panel: PidPanel,
@@ -135,6 +140,9 @@ impl ArtisanApp {
         app.idle_pid = PidController::new(app.prefs.pid.clone());
         app.load_palette();
         app.load_alarms();
+        if app.prefs.weblcds_on {
+            app.start_weblcds();
+        }
         if let Some(path) = initial {
             app.load(&path);
         }
@@ -156,6 +164,8 @@ impl ArtisanApp {
             properties_base: None,
             compare: None,
             designer: None,
+            transposer: None,
+            weblcds: None,
             pid_panel: PidPanel::default(),
             idle_pid: PidController::new(PidSettings::for_mode('C')),
             generation: 0,
@@ -280,6 +290,15 @@ impl ArtisanApp {
                 }
                 Err(e) => self.error = Some(format!("Could not open the designer: {e}")),
             },
+            Screen::Transpose => {
+                let Some(profile) = self.profile.clone() else {
+                    self.error = Some("Open a profile to transpose it".into());
+                    return;
+                };
+                let stamp = tools::transpose_stamp(chrono::Local::now());
+                self.transposer = Some(TransposerView::new(profile, stamp));
+                self.screen = Screen::Transpose;
+            }
             Screen::Pid => {
                 self.pid_panel = PidPanel::new(if self.prefs.fahrenheit { 'F' } else { 'C' });
                 self.screen = Screen::Pid;
@@ -306,6 +325,7 @@ impl ArtisanApp {
         self.properties_base = None;
         self.compare = None;
         self.designer = None;
+        self.transposer = None;
     }
 
     /// Ends Roast Properties. Cancel changes nothing; Apply replaces the loaded profile, or on a
@@ -331,6 +351,41 @@ impl ArtisanApp {
     fn adopt_designed(&mut self, profile: Profile) {
         self.close_tools();
         self.show_profile(profile, DESIGNED_NAME);
+    }
+
+    /// Ends the transposer. Apply replaces the loaded profile with the transformed one; nothing is
+    /// saved until Save. Apply with no target changes anything leaves the profile as it was.
+    fn finish_transpose(&mut self, outcome: Outcome) {
+        match outcome {
+            Outcome::Applied(profile) => {
+                let name = self.profile_name.clone();
+                self.close_tools();
+                self.show_profile(profile, &name);
+            }
+            Outcome::Unchanged => self.close_tools(),
+        }
+    }
+
+    /// Starts the WebLCDs server on the port in the preferences. A failure is reported and leaves
+    /// it off.
+    fn start_weblcds(&mut self) {
+        match WebLcdHost::start(self.prefs.weblcds_port) {
+            Ok(host) => {
+                self.weblcds = Some(host);
+                self.prefs.weblcds_on = true;
+            }
+            Err(e) => {
+                self.error = Some(e);
+                self.prefs.weblcds_on = false;
+            }
+        }
+    }
+
+    fn stop_weblcds(&mut self) {
+        if let Some(host) = self.weblcds.take() {
+            host.stop();
+        }
+        self.prefs.weblcds_on = false;
     }
 
     /// Builds a session from the current preferences, with the loaded palette and alarms.
@@ -435,8 +490,14 @@ impl ArtisanApp {
             return;
         };
         live.set_allow_programs(self.prefs.allow_programs);
-        if let Err(e) = live.poll_with(background) {
-            self.error = Some(e);
+        match live.poll_with(background) {
+            Ok(true) => {
+                if let Some(host) = self.weblcds.as_ref() {
+                    host.push(&web_lcd::sample_values(&live.recorder().readout()));
+                }
+            }
+            Ok(false) => {}
+            Err(e) => self.error = Some(e),
         }
         if let Some(on) = live.take_playback_request() {
             self.playback_on = on;
@@ -714,7 +775,7 @@ impl ArtisanApp {
                     self.show_path = !self.show_path;
                 }
                 // Right to left: added last sits leftmost, so the bar reads Properties, Compare, Designer.
-                for screen in [Screen::Designer, Screen::Compare, Screen::Properties, Screen::Pid] {
+                for screen in [Screen::Designer, Screen::Transpose, Screen::Compare, Screen::Properties, Screen::Pid] {
                     if ui.add(egui::Button::new(screen.label()).frame(false)).clicked() {
                         self.open_screen(screen);
                     }
@@ -793,6 +854,7 @@ impl ArtisanApp {
         match finished {
             Some(Finished::Properties(result)) => self.finish_properties(result),
             Some(Finished::Designed(profile)) => self.adopt_designed(profile),
+            Some(Finished::Transposed(outcome)) => self.finish_transpose(outcome),
             None if back => self.open_screen(Screen::Roast),
             None => {}
         }
@@ -817,6 +879,11 @@ impl ArtisanApp {
                 let view = self.designer.as_mut()?;
                 view.ui(ui);
                 view.take_profile().map(Finished::Designed)
+            }
+            Screen::Transpose => {
+                let view = self.transposer.as_mut()?;
+                view.ui(ui);
+                view.take_outcome().map(Finished::Transposed)
             }
             Screen::Pid => {
                 let ctl = match self.live.as_mut() {
@@ -944,6 +1011,24 @@ impl ArtisanApp {
                     .desired_width(f32::INFINITY),
             );
         });
+        let mut toggle_weblcds = false;
+        let port_before = self.prefs.weblcds_port;
+        row(ui, "WebLCDs", secondary, |ui| {
+            let on = self.weblcds.is_some();
+            toggle_weblcds |= ui.add(egui::Button::new(if on { "On" } else { "Off" }).selected(on)).clicked();
+            ui.add(egui::DragValue::new(&mut self.prefs.weblcds_port).range(1..=65535).prefix("port "));
+            ui.label(RichText::new("page at /artisan").color(secondary));
+        });
+        if toggle_weblcds {
+            if self.weblcds.is_some() {
+                self.stop_weblcds();
+            } else {
+                self.start_weblcds();
+            }
+        } else if self.prefs.weblcds_port != port_before && self.weblcds.is_some() {
+            self.stop_weblcds();
+            self.start_weblcds();
+        }
         if scan_ports {
             self.scan_ports();
         }
@@ -1319,6 +1404,7 @@ fn projection_points(curve: Option<&Curve>, origin: f64) -> Vec<[f64; 2]> {
 enum Finished {
     Properties(DialogResult),
     Designed(Profile),
+    Transposed(Outcome),
 }
 
 /// Sliders and custom buttons of the palette, in a slim bottom strip. Buttons and sliders
