@@ -564,6 +564,19 @@ Chromium via Playwright with live pushes and no console errors
 - ΔET/ΔBT and extra LCDs are not sent, because weblcds.py's message format
   doesn't include them.
 
+GUI integration (artisan-gui `web_lcd.rs`):
+
+- Device panel, WebLCDs row: On/Off and the port (default 8080). The server
+  starts at launch when it was on. A busy port is reported and leaves it off.
+  Settings are `Gui/weblcds_on` and `Gui/weblcds_port` in the GUI settings file,
+  not Python's `WebLCDs/active` keys.
+- The server runs on its own one-thread Tokio runtime, so the frame loop only
+  pushes values. Every sample that `poll_live` takes pushes BT and ET (one
+  decimal, dashes when missing or outside -100..1000) and the timer once CHARGE
+  is set. The timer is `mm:ss` as Python's `stringfromseconds`.
+- Not ported to the GUI yet: alarm popups (`WebLCDsAlerts`), and the
+  monitoring-only timer rule in `updateWebLCDs`.
+
 ## Screens in the desktop app
 
 Properties, Compare and Designer open from the top bar in place of the chart,
@@ -593,6 +606,23 @@ outputs. It includes a numpy.polyfit-compatible least-squares fit.
   rank-deficient time fit leaves the samples unchanged.
 - Not ported: copying targets from the background profile via table-header
   clicks (UI gestures).
+
+GUI integration (artisan-ui-transposer, Transposer button in the top bar):
+
+- Opens from the top bar next to Designer and Compare, or with
+  `ARTISAN_GUI_SCREEN=transposer`. It needs a loaded file on screen: a live run
+  has no editable time arrays, so the screen says to open a profile.
+- Apply replaces the loaded profile in memory, as Properties does, and resets
+  the roast identity to the local time now (Python's `apply()`). Save writes it.
+  Apply with no effective target changes nothing. Back cancels, since nothing
+  changes until Apply.
+- The preview chart draws the loaded profile dashed and the result solid. Only
+  events the profile has are drawn, as hairlines with labels.
+- The screen follows DESIGN.md: sentence-case row labels, uppercase event
+  labels on the chart. The screenshot is `docs/transposer.png`.
+- Time text in the tables is unpadded (`9:30`), as the dialog's table shows it.
+  The dialog's window-position memory and background-copy shortcuts are not
+  ported.
 
 ## Background profile in the app
 
