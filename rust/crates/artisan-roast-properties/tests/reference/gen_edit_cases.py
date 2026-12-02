@@ -13,6 +13,7 @@ pe.exec_top_level('util.py', {'comma2dot', 'weightVolumeDigits', 'float2float', 
                               'convertWeight', 'convertVolume', 'weight_units', 'weight_units_lower',
                               'volume_units'}, ns)
 ns['QApplication'] = pe.Translate
+AW_METHODS = pe.class_methods('main.py', 'ApplicationWindow', ['weight_loss', 'volume_increase'], ns)
 
 METHODS = ['weightoutedit_text', 'percent', 'defect_percent', 'density_percent', 'moisture_percent',
            'volume_percent', 'calc_density', 'calculated_density', 'calc_organic_loss',
@@ -111,6 +112,8 @@ def build(case):
     d.volumeUnitsComboBox = FCombo(['l', 'gal', 'qt', 'pt', 'cup', 'ml'], case['volume_unit'])
     d.modified_density_in_text = case['modified_density_in']
     d.aw = FAW()
+    for k, fn in AW_METHODS.items():
+        setattr(d.aw, k, fn)
     d.aw.percent_decimals = case['percent_decimals']
     d.aw.app = FAW()
     d.aw.app.darkmode = False

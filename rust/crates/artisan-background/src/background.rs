@@ -331,7 +331,7 @@ impl Background {
 
         let mk = |ds: usize, filter: usize| DeltaParams {
             ds,
-            optimal_smoothing: !(!settings.optimal_smoothing),
+            optimal_smoothing: settings.optimal_smoothing,
             timex_lin: Some(&tb_lin),
             delta_filter: filter,
             roast: roast_start..=roast_end,

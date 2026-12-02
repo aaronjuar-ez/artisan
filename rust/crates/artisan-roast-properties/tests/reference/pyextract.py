@@ -100,7 +100,9 @@ class Translate:
 
 
 def base_namespace():
+    import typing
     ns = {
+        'Final': typing.Final, 'Any': typing.Any,
         'sys': sys,
         'math': __import__('math'),
         'logging': __import__('logging'),
