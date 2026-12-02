@@ -546,3 +546,335 @@ fn guard_after_display(guard: i64, rows: usize) -> i64 {
         NO_ALARM
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use artisan_alarms::Alarm;
+
+    fn row(guard: i64, negguard: i64) -> Alarm {
+        Alarm { guard, negguard, ..Alarm::default() }
+    }
+
+    fn table_of(rows: Vec<Alarm>) -> AlarmTable {
+        let set = AlarmSet { label: "Set".into(), alarms: rows };
+        AlarmTable::new(&set, &SourceNames::default())
+    }
+
+    #[test]
+    fn added_rows_have_the_addalarm_defaults() {
+        let mut t = table_of(vec![]);
+        let i = t.add_default();
+        assert_eq!(i, 0);
+        let r = &t.rows()[0];
+        assert!(r.enabled);
+        assert_eq!((r.guard, r.negguard), (NO_ALARM, NO_ALARM));
+        assert_eq!(r.time, TimeRef::Start);
+        assert_eq!(r.offset, 0);
+        assert_eq!(r.condition, Condition::Above);
+        assert_eq!(r.source, Source::Bt);
+        assert_eq!(r.temperature, 500.0);
+        assert_eq!(r.action, 0, "code 0 is Pop Up");
+        assert!(!r.beep);
+        assert_eq!(r.description, "");
+    }
+
+    #[test]
+    fn duplicate_appends_a_copy() {
+        let mut t = table_of(vec![row(-1, -1), row(0, 1), row(-1, -1)]);
+        t.row_mut(1).unwrap().description = "second".into();
+        assert_eq!(t.duplicate(1), Some(3));
+        assert_eq!(t.len(), 4);
+        assert_eq!(t.rows()[3], t.rows()[1]);
+        assert_eq!(t.duplicate(9), None);
+    }
+
+    #[test]
+    fn insert_copies_the_row_above_and_moves_later_references_down() {
+        // Row 0 refers to nothing, row 1 to row 0, row 2 to rows 1 (guard) and 2 (but not).
+        let mut t = table_of(vec![row(-1, -1), row(0, -1), row(1, 2)]);
+        assert_eq!(t.insert_before(1), Some(1));
+        assert_eq!(t.len(), 4);
+        // The copy of row 1 keeps its reference to row 0, which is above the insertion.
+        assert_eq!(t.rows()[1].guard, 0);
+        // Row 2 (now 3) referred to 1 and 2: both are at or after the insertion, so both move.
+        assert_eq!(t.rows()[3].guard, 2);
+        assert_eq!(t.rows()[3].negguard, 3);
+        // The copy of row 1 (its guard is 0) and row 2 (now at index 2) keep their order.
+        assert_eq!(t.rows()[2].guard, 0);
+    }
+
+    #[test]
+    fn insert_needs_a_row() {
+        let mut t = table_of(vec![]);
+        assert_eq!(t.insert_before(0), None);
+        assert!(t.is_empty());
+    }
+
+    #[test]
+    fn delete_moves_references_and_points_one_at_the_row_above_the_deleted_one() {
+        // Row 2 refers to the row being deleted (row 1). Python moves it to row 0, not to none.
+        let mut t = table_of(vec![row(-1, -1), row(0, -1), row(1, -1), row(2, -1)]);
+        assert_eq!(t.delete(Some(1)), Some(1));
+        assert_eq!(t.len(), 3);
+        assert_eq!(t.rows()[1].guard, 0, "reference to the deleted row moves to the row above");
+        assert_eq!(t.rows()[2].guard, 1, "reference to a later row moves up by one");
+    }
+
+    #[test]
+    fn deleting_row_zero_clears_a_reference_to_it() {
+        let mut t = table_of(vec![row(0, 0), row(0, -1)]);
+        assert_eq!(t.delete(Some(0)), Some(0));
+        assert_eq!(t.rows()[0].guard, NO_ALARM);
+        assert_eq!(t.rows()[0].negguard, NO_ALARM);
+    }
+
+    #[test]
+    fn deleting_the_selected_last_row_selects_nothing() {
+        let mut t = table_of(vec![row(-1, -1), row(-1, -1)]);
+        assert_eq!(t.delete(Some(1)), None);
+        assert_eq!(t.len(), 1);
+    }
+
+    #[test]
+    fn delete_without_selection_pops_the_last_row_and_clears_references_to_it() {
+        let mut t = table_of(vec![row(1, -1), row(-1, 0)]);
+        assert_eq!(t.delete(None), None);
+        assert_eq!(t.len(), 1);
+        assert_eq!(t.rows()[0].guard, NO_ALARM, "reference to the removed row is cleared");
+        assert_eq!(t.rows()[0].negguard, NO_ALARM);
+    }
+
+    #[test]
+    fn delete_on_an_empty_table_does_nothing() {
+        let mut t = table_of(vec![]);
+        assert_eq!(t.delete(None), None);
+        assert_eq!(t.delete(Some(0)), None);
+    }
+
+    #[test]
+    fn all_on_and_all_off_set_every_status() {
+        let mut t = table_of(vec![row(-1, -1), row(-1, -1)]);
+        t.set_all_enabled(false);
+        assert!(t.rows().iter().all(|r| !r.enabled));
+        t.set_all_enabled(true);
+        assert!(t.rows().iter().all(|r| r.enabled));
+    }
+
+    #[test]
+    fn clear_removes_rows_and_label() {
+        let mut t = table_of(vec![row(-1, -1)]);
+        t.clear();
+        assert!(t.is_empty());
+        assert_eq!(t.label(), "");
+    }
+
+    #[test]
+    fn label_survives_replacing_the_rows() {
+        let mut t = table_of(vec![row(-1, -1)]);
+        t.replace_alarms(&AlarmSet { label: "other".into(), alarms: vec![] }, &SourceNames::default());
+        assert_eq!(t.label(), "Set");
+        assert!(t.is_empty());
+    }
+
+    #[test]
+    fn guard_text_follows_savealarms() {
+        assert_eq!(guard_from_text("", 3), NO_ALARM);
+        assert_eq!(guard_from_text("0", 3), NO_ALARM);
+        assert_eq!(guard_from_text("1", 3), 0);
+        assert_eq!(guard_from_text(" 3 ", 3), 2);
+        assert_eq!(guard_from_text("4", 3), NO_ALARM, "past the last row");
+        assert_eq!(guard_from_text("-1", 3), NO_ALARM);
+        assert_eq!(guard_from_text("x", 3), NO_ALARM);
+        assert_eq!(guard_text(NO_ALARM), "0");
+        assert_eq!(guard_text(2), "3");
+    }
+
+    #[test]
+    fn a_row_may_refer_to_itself() {
+        let mut t = table_of(vec![row(-1, -1), row(-1, -1)]);
+        t.set_guard_text(1, "2");
+        assert_eq!(t.rows()[1].guard, 1);
+    }
+
+    #[test]
+    fn stored_references_past_the_end_are_cleared_on_build() {
+        let t = table_of(vec![row(5, 0)]);
+        assert_eq!(t.rows()[0].guard, NO_ALARM);
+        assert_eq!(t.rows()[0].negguard, 0);
+    }
+
+    #[test]
+    fn offset_text_is_mm_ss() {
+        assert_eq!(parse_offset("00:00"), Some(0));
+        assert_eq!(parse_offset("1:05"), Some(65));
+        assert_eq!(parse_offset("59:59"), Some(MAX_OFFSET_SECONDS));
+        assert_eq!(parse_offset("60:00"), None);
+        assert_eq!(parse_offset("1:60"), None);
+        assert_eq!(parse_offset("1"), None);
+        assert_eq!(parse_offset("x:y"), None);
+        assert_eq!(offset_text(65), "01:05");
+        assert_eq!(offset_text(-4), "00:00");
+    }
+
+    #[test]
+    fn invalid_offset_text_leaves_the_row_alone() {
+        let mut t = table_of(vec![Alarm { offset: 30, ..Alarm::default() }]);
+        assert!(!t.set_offset_text(0, "bad"));
+        assert_eq!(t.rows()[0].offset, 30);
+        assert!(t.set_offset_text(0, "00:45"));
+        assert_eq!(t.rows()[0].offset, 45);
+    }
+
+    #[test]
+    fn offsets_past_59_minutes_show_as_zero() {
+        // time2QTime makes an invalid QTime for 60 minutes and more; the widget keeps 00:00.
+        let t = table_of(vec![Alarm { offset: 3600, ..Alarm::default() }, Alarm { offset: -5, ..Alarm::default() }]);
+        assert_eq!(t.rows()[0].offset, 0);
+        assert_eq!(t.rows()[1].offset, 0);
+        let t = table_of(vec![Alarm { offset: 3599, ..Alarm::default() }]);
+        assert_eq!(t.rows()[0].offset, 3599);
+    }
+
+    #[test]
+    fn comma2dot_matches_util_py() {
+        assert_eq!(comma2dot("12,5"), "12.5");
+        assert_eq!(comma2dot(" -0.04 "), "-0.04");
+        assert_eq!(comma2dot("7."), "7");
+        assert_eq!(comma2dot("1,234.5"), "1234.5");
+        assert_eq!(comma2dot("1.234,5"), "1234.5");
+        assert_eq!(comma2dot("3,500"), "3.5");
+        assert_eq!(comma2dot("2.50"), "2.5");
+    }
+
+    #[test]
+    fn temperature_text_is_read_like_savealarms() {
+        assert_eq!(parse_temperature("12,5"), 12.5);
+        assert_eq!(parse_temperature(""), 0.0, "savealarms stores 0.0 when the text is not a number");
+        assert_eq!(parse_temperature("x"), 0.0);
+        assert_eq!(parse_temperature("1e2"), 100.0);
+    }
+
+    #[test]
+    fn temperature_is_shown_to_one_decimal_as_float2float_does() {
+        assert_eq!(temperature_text(500.0), "500.0");
+        assert_eq!(temperature_text(1.25), "1.2");
+        assert_eq!(temperature_text(0.35), "0.3");
+        assert_eq!(temperature_text(-0.04), "-0.0");
+        assert_eq!(temperature_text(f64::NAN), "0.0");
+        assert_eq!(temperature_text(f64::INFINITY), "inf");
+        // The table keeps the rounded value, as the widget text is what savealarms reads.
+        let t = table_of(vec![Alarm { temperature: 1.25, ..Alarm::default() }]);
+        assert_eq!(t.rows()[0].temperature, 1.2);
+    }
+
+    #[test]
+    fn alarm_time_menu_indices_follow_canvas_py() {
+        // Combo index for a raw alarm time, and the raw time for a combo index (canvas.py).
+        let combo: Vec<(i64, usize)> = vec![(9, 0), (-1, 1), (0, 2), (8, 3), (1, 4), (2, 5), (3, 6), (4, 7), (5, 8), (6, 9), (7, 10), (10, 11)];
+        for (raw, idx) in combo {
+            assert_eq!(time_index(TimeRef::from_raw(raw)), Some(idx), "raw {raw}");
+            assert_eq!(TIME_CHOICES[idx].raw(), raw, "index {idx}");
+        }
+    }
+
+    #[test]
+    fn negative_alarm_times_wrap_as_python_list_indices_do() {
+        // alarmtime2menuidx[-2] is entry 10, so -2 shows "If Alarm" and is saved as 10.
+        let t = table_of(vec![
+            Alarm { time: TimeRef::from_raw(-2), ..Alarm::default() },
+            Alarm { time: TimeRef::from_raw(-12), ..Alarm::default() },
+            Alarm { time: TimeRef::from_raw(11), ..Alarm::default() },
+        ]);
+        assert_eq!(t.rows()[0].time, TimeRef::IfAlarm);
+        assert_eq!(t.rows()[1].time, TimeRef::Charge);
+        assert_eq!(t.rows()[2].time, TimeRef::Start, "Python raises here; the port shows START");
+    }
+
+    #[test]
+    fn combo_boxes_after_set_index() {
+        assert_eq!(combo_after_set(3, 5), 3);
+        assert_eq!(combo_after_set(5, 5), 0, "out of range keeps the first entry");
+        assert_eq!(combo_after_set(-1, 5), -1, "-1 clears the box");
+        assert_eq!(combo_after_set(-2, 5), 0);
+    }
+
+    #[test]
+    fn source_list_matches_build_alarm_source_list() {
+        let plain = SourceNames::default();
+        assert_eq!(plain.labels(), vec!["", "DeltaET", "DeltaBT", "ET", "BT"]);
+        let with_device = SourceNames {
+            extra_devices: vec![("Air".into(), "Drum".into())],
+            ..SourceNames::default()
+        };
+        assert_eq!(with_device.labels(), vec!["", "DeltaET", "DeltaBT", "ET", "BT", "Air", "Drum"]);
+        assert_eq!(with_device.entries(), 7);
+    }
+
+    #[test]
+    fn sources_are_coerced_as_the_dialog_shows_them() {
+        let set = |raw: i64| AlarmSet { label: String::new(), alarms: vec![Alarm { source: Source::from_raw(raw), ..Alarm::default() }] };
+        let plain = SourceNames::default();
+        // 2 is extra device 0 (first reading), which this roast does not have: shown as ET.
+        assert_eq!(AlarmTable::new(&set(2), &plain).to_set().alarms[0].source, Source::Et);
+        // -5 is below the first entry: Qt ignores the index, so the box shows blank as NoSource.
+        assert_eq!(AlarmTable::new(&set(-5), &plain).to_set().alarms[0].source, Source::NoSource);
+        // -4 clears the box, which saves -4.
+        assert_eq!(AlarmTable::new(&set(-4), &plain).to_set().alarms[0].source, Source::Other(-4));
+        // With one device, raw 2 is the device's first reading.
+        let one = SourceNames { extra_devices: vec![("A".into(), "B".into())], ..SourceNames::default() };
+        assert_eq!(AlarmTable::new(&set(2), &one).to_set().alarms[0].source, Source::Extra { device: 0, odd: false });
+    }
+
+    #[test]
+    fn conditions_and_actions_are_coerced_as_the_dialog_shows_them() {
+        let with = |cond: i64, action: i64| AlarmSet {
+            label: String::new(),
+            alarms: vec![Alarm { condition: Condition::from_raw(cond), action, ..Alarm::default() }],
+        };
+        let s = SourceNames::default();
+        assert_eq!(AlarmTable::new(&with(5, 0), &s).to_set().alarms[0].condition, Condition::Below);
+        assert_eq!(AlarmTable::new(&with(-1, 0), &s).to_set().alarms[0].condition, Condition::Other(-1));
+        assert_eq!(AlarmTable::new(&with(3, 0), &s).to_set().alarms[0].condition, Condition::NotEqual);
+        assert_eq!(AlarmTable::new(&with(1, 25), &s).to_set().alarms[0].action, 25);
+        assert_eq!(AlarmTable::new(&with(1, 26), &s).to_set().alarms[0].action, -1, "past the list: blank");
+        assert_eq!(AlarmTable::new(&with(1, -1), &s).to_set().alarms[0].action, -1);
+        assert_eq!(AlarmTable::new(&with(1, -2), &s).to_set().alarms[0].action, -2, "-2 clears the box and is kept");
+        assert_eq!(AlarmTable::new(&with(1, -3), &s).to_set().alarms[0].action, -1);
+    }
+
+    #[test]
+    fn action_labels_follow_the_combo_box() {
+        let sliders = SourceNames::default().sliders;
+        let labels = action_labels(&sliders);
+        assert_eq!(labels.len(), ACTION_COUNT);
+        assert_eq!(labels[0], "");
+        assert_eq!(labels[1], "Pop Up");
+        assert_eq!(labels[4], "Slider Air");
+        assert_eq!(labels[8], "START");
+        assert_eq!(labels[26], "Reset Canvas Color");
+    }
+
+    #[test]
+    fn setting_combo_indices_stores_the_codes_savealarms_writes() {
+        let mut t = table_of(vec![row(-1, -1)]);
+        t.set_source_index(0, 0);
+        assert_eq!(t.rows()[0].source, Source::NoSource);
+        t.set_action_index(0, 1);
+        assert_eq!(t.rows()[0].action, 0);
+        t.set_action_index(0, 0);
+        assert_eq!(t.rows()[0].action, -1);
+        t.set_time_index(0, 11);
+        assert_eq!(t.rows()[0].time, TimeRef::IfAlarm);
+        t.set_time_index(0, 12);
+        assert_eq!(t.rows()[0].time, TimeRef::IfAlarm, "an index with no entry changes nothing");
+        t.set_condition_index(0, 2);
+        assert_eq!(t.rows()[0].condition, Condition::Equal);
+    }
+
+    #[test]
+    fn source_combo_index_is_source_plus_three() {
+        let t = table_of(vec![Alarm { source: Source::Et, ..Alarm::default() }]);
+        assert_eq!(t.source_combo(0), Some(3));
+    }
+}

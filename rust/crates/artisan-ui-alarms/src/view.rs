@@ -567,21 +567,31 @@ impl AlarmTableView {
             }
         }
         ui.add_space(8.0);
+        let chosen = self.slot_selected.is_some();
         ui.horizontal(|ui| {
-            let chosen = self.slot_selected.is_some();
             if ui.add_enabled(chosen, Button::new("<< Store Alarm Set")).clicked() {
-                if let Some(i) = self.slot_selected {
-                    self.slots[i] = self.table.to_set();
-                    self.alarms_file.clear();
-                }
+                self.store_slot();
             }
             if ui.add_enabled(chosen, Button::new("Activate Alarm Set >>")).clicked() {
-                if let Some(i) = self.slot_selected {
-                    self.table = AlarmTable::new(&self.slots[i], &self.sources);
-                    self.after_structure_change(None);
-                }
+                self.activate_slot();
             }
         });
+    }
+
+    /// Store Alarm Set: copies the table into the selected alarm set.
+    fn store_slot(&mut self) {
+        if let Some(i) = self.slot_selected {
+            self.slots[i] = self.table.to_set();
+            self.alarms_file.clear();
+        }
+    }
+
+    /// Activate Alarm Set: copies the selected alarm set into the table.
+    fn activate_slot(&mut self) {
+        if let Some(i) = self.slot_selected {
+            self.table = AlarmTable::new(&self.slots[i], &self.sources);
+            self.after_structure_change(None);
+        }
     }
 }
 
@@ -595,4 +605,206 @@ fn cell(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui)) {
 fn rule(ui: &mut Ui, p: &Palette) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
     ui.painter().rect_filled(rect, CornerRadius::ZERO, p.hairline);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use artisan_alarms::{Alarm, Condition, Source, TimeRef};
+
+    fn sample() -> AlarmDialogState {
+        let set = AlarmSet {
+            label: "Fan".into(),
+            alarms: vec![
+                Alarm { description: "Start".into(), ..Alarm::default() },
+                Alarm {
+                    guard: 0,
+                    time: TimeRef::Dry,
+                    offset: 90,
+                    condition: Condition::Below,
+                    source: Source::Et,
+                    temperature: 180.5,
+                    action: 2,
+                    beep: true,
+                    description: "Dry end".into(),
+                    ..Alarm::default()
+                },
+                Alarm { enabled: false, negguard: 1, source: Source::Extra { device: 0, odd: true }, ..Alarm::default() },
+            ],
+        };
+        AlarmDialogState { set, ..AlarmDialogState::default() }
+    }
+
+    fn one_device() -> SourceNames {
+        SourceNames { extra_devices: vec![("Air".into(), "Drum".into())], ..SourceNames::default() }
+    }
+
+    fn draw(ctx: &egui::Context, view: &mut AlarmTableView, dark: bool) -> Option<AlarmTableOutcome> {
+        let mut out = None;
+        let mut full = ctx.run_ui(egui::RawInput::default(), |ui| out = view.ui(ui, dark));
+        full.textures_delta.clear();
+        out
+    }
+
+    #[test]
+    fn panel_draws_both_tabs_in_light_and_dark_mode() {
+        let ctx = egui::Context::default();
+        artisan_ui::theme::apply(&ctx, false);
+        let mut view = AlarmTableView::new(sample(), one_device());
+        view.select(Some(1));
+        for dark in [false, true] {
+            for tab in [Tab::Table, Tab::Sets] {
+                view.tab = tab;
+                for _ in 0..2 {
+                    assert_eq!(draw(&ctx, &mut view, dark), None);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn state_round_trips_and_pads_the_alarm_sets() {
+        let mut state = sample();
+        state.slots.truncate(3);
+        state.popup_timeout = 500;
+        let view = AlarmTableView::new(state.clone(), SourceNames::default());
+        let back = view.state();
+        assert_eq!(back.slots.len(), ALARMSET_COUNT);
+        assert_eq!(back.popup_timeout, 120, "clamped to the dialog's range");
+        assert_eq!(back.set, state.set);
+    }
+
+    #[test]
+    fn row_operations_keep_the_selection_on_the_new_row() {
+        let mut view = AlarmTableView::new(sample(), one_device());
+        view.add();
+        assert_eq!(view.table().len(), 4);
+        assert_eq!(view.selected(), Some(3));
+        view.select(Some(0));
+        view.insert();
+        assert_eq!(view.table().len(), 5);
+        assert_eq!(view.selected(), Some(0));
+        view.duplicate();
+        assert_eq!(view.table().len(), 6);
+        assert_eq!(view.selected(), Some(5));
+        view.select(Some(2));
+        view.delete();
+        assert_eq!(view.table().len(), 5);
+        assert_eq!(view.selected(), Some(2));
+        view.select(None);
+        view.delete();
+        assert_eq!(view.table().len(), 4, "no selection deletes the last row");
+        assert_eq!(view.selected(), None);
+    }
+
+    #[test]
+    fn insert_and_duplicate_need_a_selection() {
+        let mut view = AlarmTableView::new(sample(), one_device());
+        view.insert();
+        view.duplicate();
+        assert_eq!(view.table().len(), 3);
+    }
+
+    #[test]
+    fn all_on_and_all_off_change_status_without_losing_other_edits() {
+        let mut view = AlarmTableView::new(sample(), one_device());
+        view.table.row_mut(0).unwrap().description = "edited".into();
+        view.all_on();
+        assert!(view.table().rows().iter().all(|r| r.enabled));
+        assert_eq!(view.table().rows()[0].description, "edited");
+        view.all_off();
+        assert!(view.table().rows().iter().all(|r| !r.enabled));
+    }
+
+    #[test]
+    fn clear_empties_the_table_and_the_file_name() {
+        let mut state = sample();
+        state.alarms_file = "/tmp/x.alrm".into();
+        let mut view = AlarmTableView::new(state, one_device());
+        view.clear();
+        assert!(view.table().is_empty());
+        assert!(view.state().alarms_file.is_empty());
+        assert_eq!(view.state().set.label, "");
+    }
+
+    #[test]
+    fn store_and_activate_move_the_table_through_the_sets() {
+        let mut view = AlarmTableView::new(sample(), one_device());
+        view.tab = Tab::Sets;
+        view.slot_selected = Some(4);
+        view.store_slot();
+        view.clear();
+        view.slot_selected = Some(4);
+        view.activate_slot();
+        let state = view.state();
+        assert_eq!(state.set.alarms.len(), 3);
+        assert_eq!(state.set.label, "Fan");
+        assert_eq!(state.slots[4], state.set);
+        assert_eq!(view.selected(), None);
+    }
+
+    #[test]
+    fn save_then_load_restores_the_table_and_names_the_file() {
+        let dir = std::env::temp_dir().join(format!("artisan-ui-alarms-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("fan.alrm");
+        let path_text = path.to_string_lossy().into_owned();
+
+        let mut view = AlarmTableView::new(sample(), one_device());
+        view.save_file(&path_text).unwrap();
+        let saved_text = std::fs::read_to_string(&path).unwrap();
+        assert!(saved_text.starts_with("{\"alarmflags\":[1,1,0]"));
+        assert!(saved_text.ends_with("}\n"));
+
+        let mut other = AlarmTableView::new(AlarmDialogState::default(), one_device());
+        other.load_file(&path_text).unwrap();
+        assert_eq!(other.state().alarms_file, path_text);
+        assert_eq!(other.table().len(), 3);
+        assert_eq!(other.table().rows()[1].offset, 90);
+        assert_eq!(other.table().rows()[2].source, Source::Extra { device: 0, odd: true });
+        assert_eq!(other.table().label(), "", "loading keeps the label, which is empty here");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn load_reports_errors_without_changing_the_table() {
+        let mut view = AlarmTableView::new(sample(), one_device());
+        let err = view.load_file("/nonexistent/dir/missing.alrm").unwrap_err();
+        assert!(err.starts_with("Error loading alarm file"), "{err}");
+        assert_eq!(view.table().len(), 3);
+        let err = view.load_file("profile.alog").unwrap_err();
+        assert!(err.contains(".alrm"), "{err}");
+    }
+
+    #[test]
+    fn copy_text_is_the_table_as_the_panel_shows_it() {
+        let view = AlarmTableView::new(sample(), one_device());
+        let text = view.copy_text();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 4);
+        assert_eq!(
+            lines[0],
+            "Nr\tStatus\tIf Alarm\tBut Not\tFrom\tTime\tSource\tCondition\tValue\tAction\tBeep\tDescription"
+        );
+        assert_eq!(lines[2], "2\tFalse\t1\t0\tDRY END\t01:30\tET\t<\t180.5\tCall Program\tTrue\tDry end");
+        assert!(lines[3].starts_with("3\tFalse\t0\t2\tSTART\t00:00\tAir\t>\t500.0\tPop Up\tFalse\t"));
+    }
+
+    #[test]
+    fn source_changes_recoerce_rows_as_the_dialog_rebuilds_the_table() {
+        let mut view = AlarmTableView::new(sample(), one_device());
+        assert_eq!(view.table().rows()[2].source, Source::Extra { device: 0, odd: true });
+        view.set_sources(SourceNames::default());
+        assert_eq!(view.table().rows()[2].source, Source::Et, "device 0 is gone: shown as ET");
+    }
+
+    #[test]
+    fn panel_mutations_do_not_reach_the_application_before_apply() {
+        let mut view = AlarmTableView::new(sample(), one_device());
+        view.delete();
+        view.add();
+        assert!(view.state().set.alarms.len() == 3, "state is the edited copy");
+        assert_eq!(draw(&egui::Context::default(), &mut view, false), None);
+    }
 }
