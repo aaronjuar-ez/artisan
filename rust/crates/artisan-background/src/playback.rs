@@ -42,11 +42,10 @@ pub struct ReplayConfig {
     pub auto_charge: bool,
     /// Sampling interval in seconds (`delay / 1000`).
     pub sample_interval: f64,
-    /// `replayDropType`: 0 time, 1 BT, 2 ET. Stored by `playbackdropmode(n)`. The DROP replay
-    /// itself (`canvas.py` `playbackdrop`) is not ported yet, so nothing reads it.
+    /// `replayDropType`: 0 time, 1 BT, 2 ET. Set by `playbackdropmode(n)`. Read by
+    /// [`ReplayState::playback_drop`].
     pub replay_drop_type: u8,
-    /// `backgroundPlaybackDROP`: replay the background's DROP. Stored by `playbackdropmode(n)`;
-    /// not read yet (see `replay_drop_type`).
+    /// `backgroundPlaybackDROP`: replay the background's DROP. Set by `playbackdropmode(n)`.
     pub background_playback_drop: bool,
 }
 
@@ -98,6 +97,21 @@ pub struct ReplayState {
     pub replayed: HashSet<usize>,
     /// Background events that already beeped (`beepedBackgroundEvents`).
     pub beeped: HashSet<usize>,
+    /// The background DROP was already marked by the replay (`autoDropIdx` is no longer 0 in
+    /// Python). Set by [`ReplayState::playback_drop`] and never cleared within a roast.
+    pub drop_done: bool,
+}
+
+/// Minimum time after CHARGE before a background DROP is replayed, in seconds
+/// (`playbackdrop_min_roasttime`, canvas.py:429, 4 min).
+pub const PLAYBACK_DROP_MIN_ROAST_TIME: f64 = 4.0 * 60.0;
+
+/// A background DROP that the replay marks now (`playbackdrop` in `canvas.py`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlaybackDrop {
+    /// The index Python gives `autoDropIdx`: `len(timex) - 2`, the sample before the newest one.
+    /// The recorder API marks the newest sample instead (see `live.rs`).
+    pub index: usize,
 }
 
 fn last_valid(v: &[f64]) -> Option<f64> {
@@ -263,6 +277,62 @@ impl ReplayState {
         }
         actions
     }
+
+    /// Decides whether the background's DROP is replayed now (`playbackdrop`, called after each
+    /// sample while `backgroundPlaybackDROP` is on). Returns the DROP to mark, once.
+    ///
+    /// Python's guards, all required: recording (`local_flagstart`), CHARGE set, DROP not set
+    /// in the foreground, the background has a DROP, the roast is past
+    /// [`PLAYBACK_DROP_MIN_ROAST_TIME`] since CHARGE, and the replay DROP is due. `now` is the
+    /// time of the newest sample (`timeclock.elapsed()` in Python). Missing samples fail the
+    /// check, as Python's exceptions do.
+    pub fn playback_drop(
+        &mut self,
+        bg: &Background,
+        fg: &Foreground<'_>,
+        now: f64,
+        cfg: &ReplayConfig,
+    ) -> Option<PlaybackDrop> {
+        if !cfg.background_playback_drop || self.drop_done || !fg.flagstart {
+            return None;
+        }
+        let charge = usize::try_from(fg.timeindex[0]).ok()?;
+        let last = *fg.timex.last()?;
+        let charge_time = *fg.timex.get(charge)?;
+        let elapsed = last - charge_time;
+        // a NaN time is not past the minimum
+        if elapsed.is_nan() || elapsed <= PLAYBACK_DROP_MIN_ROAST_TIME || fg.timeindex[6] != 0 {
+            return None;
+        }
+        let bi = usize::try_from(bg.timeindex[6]).ok().filter(|&i| i > 0)?;
+        let due = match cfg.replay_drop_type {
+            // by time: the background's DROP time has been reached
+            0 => bg.time.get(bi).is_some_and(|&t| t - now <= 0.0),
+            // by BT, then by ET, after the turning point
+            1 => drop_reached_by_temp(fg.ctemp2, &bg.stemp2, bi, fg.tp_index),
+            2 => drop_reached_by_temp(fg.ctemp1, &bg.stemp1, bi, fg.tp_index),
+            _ => false,
+        };
+        if !due {
+            return None;
+        }
+        let index = fg.timex.len().checked_sub(2)?;
+        self.drop_done = true;
+        Some(PlaybackDrop { index })
+    }
+}
+
+/// Whether the foreground temperature `current` (the last reading of the replayed curve) has
+/// reached the background's temperature at `bi` (the `BT`/`ET` branches of `playbackdrop`).
+fn drop_reached_by_temp(ctemp: &[f64], stemp: &[f64], bi: usize, tp_index: Option<usize>) -> bool {
+    // Python truthiness: a TP index of 0 counts as unset
+    if tp_index.unwrap_or(0) == 0 {
+        return false;
+    }
+    let Some(&current) = ctemp.last().filter(|v| !v.is_nan()) else {
+        return false;
+    };
+    stemp.get(bi).is_some_and(|&s| s - current <= 0.0)
 }
 
 /// The ramp value for event `i` of type `k`, interpolated between the last

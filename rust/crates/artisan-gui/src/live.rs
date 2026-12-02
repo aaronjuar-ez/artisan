@@ -133,6 +133,8 @@ pub struct LiveSession {
     replay_cfg: ReplayConfig,
     /// Samples the playback has already run on, so a frame without a new sample does nothing.
     replay_samples: usize,
+    /// Samples the background DROP replay has already checked (`playbackdrop` runs once per sample).
+    replay_drop_samples: usize,
     /// The playback aid message for the background event coming up, if any.
     replay_message: Option<String>,
     /// Playback switched by a Playback ON/OFF alarm, for the app to apply to its toggle.
@@ -191,6 +193,7 @@ impl LiveSession {
             replay: ReplayState::new(),
             replay_cfg,
             replay_samples: 0,
+            replay_drop_samples: 0,
             replay_message: None,
             playback_request: None,
             keep_on: false,
@@ -390,6 +393,7 @@ impl LiveSession {
                 self.replay = ReplayState::new();
                 self.replay_cfg.playback_enabled = false;
                 self.replay_samples = 0;
+                self.replay_drop_samples = 0;
                 self.replay_message = None;
                 self.recorder.start_recording()
             }
@@ -1106,6 +1110,8 @@ impl LiveSession {
     /// and only when a new sample has arrived since the last call. Events already passed when
     /// playback is switched on are marked as replayed, so they do not fire late.
     pub fn playback_tick(&mut self, want: bool, background: Option<&Background>) {
+        // Python runs playbackdrop after each sample whether or not event playback is on.
+        self.playback_drop_tick(background);
         let Some(bg) = background.filter(|_| want) else {
             self.replay.turn_off(&mut self.replay_cfg);
             self.replay_message = None;
@@ -1128,6 +1134,31 @@ impl LiveSession {
         let actions = self.replay.playback(bg, &fg, now, &self.replay_cfg);
         for action in actions {
             self.apply_replay(bg, action);
+        }
+    }
+
+    /// Marks the background's DROP when its replay is due (`playbackdrop`). Python calls it after
+    /// each sample, and only while `backgroundPlaybackDROP` is on and a background is loaded. The
+    /// DROP is marked as the DROP command marks it. Python's message: none, the DROP only.
+    fn playback_drop_tick(&mut self, background: Option<&Background>) {
+        let Some(bg) = background.filter(|_| self.replay_cfg.background_playback_drop) else {
+            return;
+        };
+        if !self.recorder.is_recording() || self.log.len() == self.replay_drop_samples {
+            return;
+        }
+        self.replay_drop_samples = self.log.len();
+        let snapshot = self.foreground_snapshot();
+        let fg = snapshot.foreground();
+        let Some(&now) = snapshot.timex.last() else {
+            return;
+        };
+        if self.replay.playback_drop(bg, &fg, now, &self.replay_cfg).is_some() {
+            // Python's `autoDropIdx` (len - 2) is not reachable through the recorder, so the DROP
+            // lands on the newest sample, as the DROP command puts it.
+            if let Err(e) = self.run_op(Op::Mark(EventMark::Drop)) {
+                self.note(e);
+            }
         }
     }
 
@@ -1389,6 +1420,7 @@ pub fn alarms_from_text(text: &str) -> Result<AlarmSet, String> {
 pub(crate) mod tests {
     use super::*;
     use crate::control::is_marked;
+    use artisan_background::playback::PLAYBACK_DROP_MIN_ROAST_TIME;
     use crate::background::ShownBackground;
     use crate::device::{Outbox, Takes, Write};
     use artisan_devices::clock::ManualClock;
@@ -1426,6 +1458,18 @@ pub(crate) mod tests {
     pub(crate) fn step(s: &mut LiveSession, clock: &ManualClock) {
         clock.advance(Duration::from_secs(1));
         assert_eq!(s.poll(), Ok(true));
+    }
+
+    /// One sample, then the playback for it, as the app's frame does. `playback_on` is the
+    /// Playback switch (events), which does not gate the DROP replay.
+    fn step_with_playback(s: &mut LiveSession, clock: &ManualClock, bg: &Background, playback_on: bool) {
+        step(s, clock);
+        s.playback_tick(playback_on, Some(bg));
+    }
+
+    fn step_with_playback_none(s: &mut LiveSession, clock: &ManualClock) {
+        step(s, clock);
+        s.playback_tick(false, None);
     }
 
     /// Starts recording and marks CHARGE. The recorder needs two readings before it marks an event.
@@ -2212,6 +2256,89 @@ pub(crate) mod tests {
         let mut bg = Background::from_profile(&p, &artisan_background::BackgroundSettings::default()).unwrap();
         bg.events.push(artisan_background::BackgroundEvent { index: at, etype, value, text: "Dry".into() });
         bg
+    }
+
+    /// A background whose DROP is at `drop` (`timeindex[6]`). Its time axis is the sample index.
+    fn background_with_drop(drop: usize) -> Background {
+        let mut bg = background_with_event(20, 0, 0.0);
+        bg.events.clear();
+        bg.timeindex[6] = drop as i64;
+        bg
+    }
+
+    #[test]
+    fn playback_drop_marks_the_background_drop_once_four_minutes_have_passed() {
+        // The background DROP (index 10) is already due at CHARGE, but the replay waits for 4 min.
+        let bg = background_with_drop(10);
+        let (mut s, clock) = session();
+        s.run_artisan_command("playbackdropmode(1)");
+        start_with_charge(&mut s, &clock);
+        let charge = s.recorder().timeindex()[0] as usize;
+        let mut marked_at = None;
+        for _ in 0..400 {
+            step_with_playback(&mut s, &clock, &bg, false);
+            if is_marked(s.recorder().timeindex(), RoastEvent::Drop) {
+                marked_at = Some(s.recorder().timeindex()[6] as usize);
+                break;
+            }
+        }
+        let drop = marked_at.expect("the background DROP is replayed");
+        let timex = s.recorder().timex();
+        assert!(timex.last().unwrap() - timex[charge] > PLAYBACK_DROP_MIN_ROAST_TIME, "DROP after 4 min");
+        assert!(drop + 1 >= timex.len(), "DROP is on one of the newest samples");
+        // Marked once: more samples do not move or undo it.
+        for _ in 0..20 {
+            step_with_playback(&mut s, &clock, &bg, false);
+        }
+        assert_eq!(s.recorder().timeindex()[6] as usize, drop);
+    }
+
+    #[test]
+    fn playback_drop_by_time_waits_for_the_background_drop_time() {
+        // The background DROP is at 300 s on its time axis; the roast is past 4 min by then.
+        let bg = background_with_drop(300);
+        let (mut s, clock) = session();
+        s.run_artisan_command("playbackdropmode(1)");
+        start_with_charge(&mut s, &clock);
+        let mut before = None;
+        for _ in 0..400 {
+            if is_marked(s.recorder().timeindex(), RoastEvent::Drop) {
+                break;
+            }
+            before = s.recorder().timex().last().copied();
+            step_with_playback(&mut s, &clock, &bg, false);
+        }
+        assert!(is_marked(s.recorder().timeindex(), RoastEvent::Drop), "the DROP is replayed");
+        let at = *s.recorder().timex().last().unwrap();
+        assert!(at >= 300.0, "marked at {at}, before the DROP time");
+        assert!(before.is_some_and(|b| b < 300.0), "marked on the first sample at the DROP time, not later");
+    }
+
+    #[test]
+    fn playback_drop_does_nothing_when_off_without_a_background_or_with_a_drop_set() {
+        let (mut s, clock) = session();
+        // playbackdropmode(0) turns the replay off; event playback being on does not matter.
+        s.run_artisan_command("playbackdropmode(0)");
+        start_with_charge(&mut s, &clock);
+        for _ in 0..400 {
+            step_with_playback(&mut s, &clock, &background_with_drop(10), true);
+        }
+        assert!(!is_marked(s.recorder().timeindex(), RoastEvent::Drop), "playback DROP off");
+
+        // On, but no background is loaded.
+        s.run_artisan_command("playbackdropmode(1)");
+        for _ in 0..400 {
+            step_with_playback_none(&mut s, &clock);
+        }
+        assert!(!is_marked(s.recorder().timeindex(), RoastEvent::Drop), "no background");
+
+        // A DROP the user already set is kept as it is.
+        s.apply(Effect::Mark(RoastEvent::Drop)).unwrap();
+        let set = s.recorder().timeindex()[6];
+        for _ in 0..20 {
+            step_with_playback(&mut s, &clock, &background_with_drop(10), false);
+        }
+        assert_eq!(s.recorder().timeindex()[6], set, "an existing DROP is not replaced");
     }
 
     #[test]

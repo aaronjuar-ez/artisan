@@ -559,6 +559,39 @@ seeded cases (`tests/fixtures/background_parity.json`).
   as always true.
 - Not ported: delta projections, between-batch protocol (bbp), background
   unit conversion, and manual PID/ramp-soak SV (follow mode only).
+- Background DROP replay (`playbackdrop`, canvas.py:6128) is ported as
+  `ReplayState::playback_drop`, returning `Option<PlaybackDrop>`. It runs after
+  each new sample while `backgroundPlaybackDROP` is on (`playbackdropmode(n)`),
+  whether or not event playback is on (canvas.py:5151-5155). Guards: recording,
+  CHARGE set, foreground DROP not set, background DROP index > 0, more than 4 min
+  (240 s, `playbackdrop_min_roasttime`) between CHARGE and the newest sample.
+  `replayDropType` 0 compares the background DROP time with the newest sample;
+  1 and 2 compare the background BT or ET at its DROP with the last reading, once
+  the turning point is found. A DROP fires once per roast (`drop_done`). Parity:
+  264 seeded cases in `playback_drop` of the fixture (14 categories), and
+  `live.rs` session tests for the time type, the 4 min wait, the off switch and
+  a missing background.
+- Python quirks, mirrored:
+  - The TP index counts as unset when it is 0 (`self.TPalarmtimeindex and ...`,
+    canvas.py:6134 and 6136), though 0 is a valid index.
+  - A DROP that fires sets `autoDropIdx = len(timex) - 2` (canvas.py:6138), the
+    sample before the newest one, and `markDrop` places the DROP there (canvas.py:
+    15013). The recorder has no index-based DROP, so the port marks the newest
+    sample, as the DROP command does. Deviation: the DROP is one sample later than
+    Python's. The port keeps Python's index in `PlaybackDrop::index`.
+  - A missing reading (`ctemp[-1] is None`, canvas.py:6134) or a missing
+    background value makes the check fail, as the Python exception does.
+- Not ported: the DROP side effects of `markDrop` (sound, PLUS upload, PID off
+  on DROP, the Fuji follow stop). The DROP command does not do them either. The
+  replay sets no message; Python shows none for this either.
+- Not a difference: Python's `autoDropIdx` also holds autoDROP's pending index.
+  The recorder applies an autoDROP DROP within the same sample (recorder.rs:1076),
+  so the DROP guard sees it in `timeindex[6]` and the port needs no separate flag.
+- Session: `playback_tick` runs the DROP check first, so it works with event
+  playback off. The DROP is marked through `Op::Mark(EventMark::Drop)`, the DROP
+  command's path (it needs recording and an empty DROP slot).
+- Not ported: delta projections, between-batch protocol (bbp), background
+  unit conversion, and manual PID/ramp-soak SV (follow mode only).
 
 ## Designer (artisan-designer)
 
@@ -681,9 +714,6 @@ Not supported (say "is not supported yet" on the message line):
   keeps one table (`PidSettings.label` and `rows`) and no stored sets, so it
   cannot select one.
 - `pidDerivativeFilter`, `pidIRoC`: `PidSettings` has no fields for these yet.
-- `playbackdropmode(n)` stores the DROP setting, but the replay of the background's
-  DROP (canvas.py `playbackdrop`, which moves `autoDropIdx`) is not ported, so
-  the setting has no effect yet.
 - `$` (the state of the pressed button) is not substituted.
 - Python has no `playback(bool)`. Its global playback switch is `playbackmode(n)`.
 

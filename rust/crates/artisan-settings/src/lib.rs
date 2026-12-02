@@ -6,6 +6,7 @@
 //! `util.py` (`toInt`, `toFloat`, `toBool`, `toString`, `toStringList`).
 
 pub mod app;
+pub mod extra_devices;
 mod ini;
 mod qfmt;
 mod settings;
@@ -14,6 +15,11 @@ mod value;
 mod variant;
 
 pub use app::{AppSettings, Mode, Persist};
+pub use extra_devices::{
+    device_choices, device_display_name, registry_name, DeviceChoice, ExtraDevice, ExtraDeviceLists,
+    ExtraDevices, Slot, COLUMN_HEADERS, DEFAULT_COLOR, DEFAULT_NAME1, DEFAULT_NAME2, NONE_ID,
+    N_LCDS, VIRTUAL_ID,
+};
 pub use qfmt::{double_to_text, escape_key, unescape_key};
 pub use settings::{Error, Settings};
 pub use theme::Theme;

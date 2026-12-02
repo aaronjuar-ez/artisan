@@ -92,7 +92,7 @@ def extract(path, class_name, names, ns):
 
 CANVAS = f'{SRC}/artisanlib/canvas.py'
 PIDC = f'{SRC}/artisanlib/pid_control.py'
-CANVAS_NAMES = ['timealign', 'movebackground', 'updateReplayedBackgroundEvents', 'playbackevent',
+CANVAS_NAMES = ['timealign', 'movebackground', 'updateReplayedBackgroundEvents', 'playbackevent', 'playbackdrop',
                 'updateProjection', 'backgroundBTat', 'backgroundSmoothedBTat', 'backgroundETat',
                 'backgroundSmoothedETat', 'backgroundXTat', 'timetemparray2temp',
                 'eventsInternal2ExternalValue', 'recomputeDeltas']
@@ -437,6 +437,99 @@ def run_playback(bg, case):
                 beeped=sorted(q.beepedBackgroundEvents))
 
 
+DROP_RNG = random.Random(20261202)  # separate stream: the other sections stay as they were
+DROP_CATEGORIES = ['time', 'bt', 'et', 'off', 'no_bg_drop', 'no_charge', 'drop_set', 'auto_drop_done',
+                   'not_recording', 'early', 'tp_missing']
+
+
+def drop_cases(bg):
+    """Cases for playbackdrop, grouped by category (the category is the generator's intent).
+
+    `now` is the time of the newest sample (timeclock.elapsed in Python). The foreground timex is
+    one sample per second. The background DROP index is drawn from the profile, and the foreground
+    temperatures start near the background's at that index, so the BT and ET checks go both ways.
+    """
+    R = DROP_RNG
+    lt = len(bg['timeB'])
+    cases = []
+    for cat in DROP_CATEGORIES:
+        for _ in range(24):
+            charge = R.randint(0, 30)
+            if cat == 'early':
+                n = R.randint(charge + 2, charge + 240)  # not more than 4 min after CHARGE
+            else:
+                n = R.randint(charge + 245, charge + 400)
+            bti = list(bg['timeindexB'])
+            bti_drop = R.randint(1, min(lt - 1, 600))
+            if cat == 'no_bg_drop':
+                bti_drop = 0
+            bti[6] = bti_drop
+            # the background's values at its DROP: the foreground starts close to them
+            ref_bt = bg['stemp2B'][bti_drop] if bti_drop > 0 else 120.0
+            ref_et = bg['stemp1B'][bti_drop] if bti_drop > 0 else 120.0
+            timex = [float(i) for i in range(n)]
+            t1, t2 = [], []
+            a, b = ref_et + R.uniform(-8, 8), ref_bt + R.uniform(-8, 8)
+            for _ in range(n):
+                a += R.uniform(-0.6, 1.2) * 0.2
+                b += R.uniform(-0.4, 1.0) * 0.2
+                t1.append(round(a, 3))
+                t2.append(round(b, 3))
+            # a None reading at the newest sample now and then
+            if R.random() < 0.1:
+                t1[-1] = None
+            if R.random() < 0.1:
+                t2[-1] = None
+            ti = [charge, 0, 0, 0, 0, 0, 0, 0]
+            if cat == 'no_charge':
+                ti[0] = -1
+            if cat == 'drop_set':
+                ti[6] = R.randint(charge + 1, n - 1)
+            if cat in ('bt', 'et', 'tp_missing'):
+                tp = R.choice([None, 0, R.randrange(1, n), R.randrange(1, n), R.randrange(1, n)])
+            else:
+                tp = R.randrange(1, n)
+            if cat == 'tp_missing':
+                tp = R.choice([None, 0])
+            auto = R.choice([-1, 5]) if cat == 'auto_drop_done' else 0
+            on = cat != 'off'
+            rt = {'time': 0, 'bt': 1, 'et': 2}.get(cat, R.choice([0, 1, 2]))
+            if cat == 'tp_missing':
+                rt = R.choice([1, 2])  # BT or ET: the turning point is what is missing
+            # by time: the newest sample is around the background's DROP time
+            now = round(bg['timeB'][bti_drop] + R.uniform(-30, 30), 3) if bti_drop > 0 else round(R.uniform(0, n), 3)
+            if cat == 'time' and R.random() < 0.5:
+                now = round(R.uniform(0, n + 60), 3)
+            fg = dict(timex=timex, timeindex=ti, temp1=t1, temp2=t2, ctemp1=list(t1), ctemp2=list(t2),
+                      flagstart=cat != 'not_recording', specialevents=[], specialeventstype=[],
+                      specialeventsvalue=[])
+            cases.append(dict(category=cat, fg=fg, tp=tp, bti=bti, events=[], now=now,
+                              auto_drop_idx=auto, on=on, rt=rt))
+    return cases
+
+
+def run_playback_drop(bg, case):
+    q = make_canvas(None, bg)
+    fg = case['fg']
+    set_fg(q, fg)
+    q.TPalarmtimeindex = case['tp']
+    q.timeindexB = list(case['bti'])
+    q.autoDropIdx = case['auto_drop_idx']
+    q.replayDropType = case['rt']
+    q.backgroundPlaybackDROP = case['on']
+    q.playbackdrop_min_roasttime = 4 * 60
+    q.timeclock.elapsed = lambda: case['now'] * 1000.0
+    q.markDropSignal = Obj()
+    q.markDropSignal.emit = lambda noaction: LOG.append(('drop', noaction))
+    del LOG[:]
+    # the call site in sample_processing (canvas.py:5151-5155)
+    if q.flagstart and q.backgroundPlaybackDROP and (q.timeindex[0] > -1 or q.timeindexB[0] < 0):
+        q.playbackdrop()
+    assert not any(e[0] == 'error' for e in LOG), 'playbackdrop raised for a generated case'
+    triggered = any(e[0] == 'drop' for e in LOG)
+    return dict(triggered=triggered, index=q.autoDropIdx if triggered else None)
+
+
 def run_update_replayed(bg, case):
     q = make_canvas(None, bg)
     set_fg(q, case['fg'])
@@ -684,6 +777,9 @@ def main():
         fl_fuji.append(dict(case=c, expected=run_follow_fuji(bg, c)))
     out['follow_pid'] = fl_pid
     out['follow_fuji'] = fl_fuji
+
+    # playbackdrop (the background DROP replay)
+    out['playback_drop'] = [dict(case=c, expected=run_playback_drop(bg, c)) for c in drop_cases(bg)]
 
     with open(OUT, 'w', encoding='utf-8') as fh:
         json.dump(clean(out), fh)

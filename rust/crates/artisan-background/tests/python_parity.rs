@@ -490,3 +490,67 @@ fn follow_fuji_matches_python_calcsv() {
         }
     }
 }
+
+/// The DROP replay config. Only the DROP fields matter to `playback_drop`.
+fn drop_config(c: &Value) -> ReplayConfig {
+    ReplayConfig {
+        replay_type: 0,
+        playback_enabled: false,
+        playback: [false; 4],
+        playback_ramp: [false; 4],
+        playback_aid: [false; 4],
+        reproduce: false,
+        reproduce_beep: false,
+        detect_time: 0.0,
+        ramp_lookahead: 0.0,
+        fuji_device: false,
+        auto_charge: false,
+        sample_interval: 1.0,
+        replay_drop_type: c["rt"].as_u64().unwrap() as u8,
+        background_playback_drop: c["on"].as_bool().unwrap(),
+    }
+}
+
+#[test]
+fn playback_drop_matches_python_playbackdrop() {
+    let fx = fixture();
+    // (category, triggered) counts, and the drop types that fired and that did not fire
+    let mut outcomes = std::collections::BTreeMap::<(String, bool), usize>::new();
+    let mut fired = [[false; 2]; 3];
+    for item in section(&fx, "playback_drop") {
+        let case = &item["case"];
+        let want = &item["expected"];
+        let bg = case_background(case);
+        let tmp = tmp_of(&case["fg"]);
+        let tx = fg_timex(&case["fg"]);
+        let fg = foreground(&case["fg"], &case["tp"], &tx, &tmp);
+        let cfg = drop_config(case);
+        // Python's autoDropIdx: 0 before the replay ran, anything else once it was set
+        let mut st = ReplayState::new();
+        st.drop_done = case["auto_drop_idx"].as_i64().unwrap() != 0;
+        let got = st.playback_drop(&bg, &fg, case["now"].as_f64().unwrap(), &cfg);
+        let want_index = want["index"].as_u64().map(|x| x as usize);
+        assert_eq!(got.map(|d| d.index), want_index, "playback DROP for {case}");
+        let triggered = want["triggered"].as_bool().unwrap();
+        // a DROP set before the call stays set; a trigger sets it
+        let prior_done = case["auto_drop_idx"].as_i64().unwrap() != 0;
+        assert_eq!(st.drop_done, triggered || prior_done, "drop_done for {case}");
+        let cat = case["category"].as_str().unwrap().to_owned();
+        *outcomes.entry((cat, triggered)).or_default() += 1;
+        if triggered {
+            fired[cfg.replay_drop_type as usize][1] = true;
+        } else {
+            fired[cfg.replay_drop_type as usize][0] = true;
+        }
+    }
+    // every category is covered, and each drop type both fires and waits
+    for cat in ["time", "bt", "et", "off", "no_bg_drop", "no_charge", "drop_set", "auto_drop_done",
+        "not_recording", "early", "tp_missing"]
+    {
+        assert!(outcomes.keys().any(|(c, _)| c == cat), "no '{cat}' cases");
+    }
+    for (rt, seen) in fired.iter().enumerate() {
+        assert!(seen[0] && seen[1], "replay DROP type {rt} must both fire and wait: {seen:?}");
+    }
+    assert!(outcomes.get(&("time".to_owned(), true)).copied().unwrap_or(0) > 5);
+}

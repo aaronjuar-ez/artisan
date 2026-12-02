@@ -430,6 +430,7 @@ dependencies = [
 name = "artisan-settings"
 version = "0.1.0"
 dependencies = [
+ "artisan-devices",
  "artisan-units",
  "serde_json",
  "thiserror 1.0.69",
@@ -496,6 +497,30 @@ dependencies = [
  "egui",
  "egui_plot",
  "thiserror 1.0.69",
+]
+
+[[package]]
+name = "artisan-ui-devices"
+version = "0.1.0"
+dependencies = [
+ "artisan-mathexpr",
+ "artisan-profile",
+ "artisan-pyliteral",
+ "artisan-recorder",
+ "artisan-settings",
+ "artisan-ui",
+ "egui",
+]
+
+[[package]]
+name = "artisan-ui-events"
+version = "0.1.0"
+dependencies = [
+ "artisan-events",
+ "artisan-ui",
+ "artisan-units",
+ "egui",
+ "serde_json",
 ]
 
 [[package]]
