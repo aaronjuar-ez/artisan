@@ -408,6 +408,14 @@ dependencies = [
 [[package]]
 name = "artisan-ui-comparator"
 version = "0.1.0"
+dependencies = [
+ "artisan-comparator",
+ "artisan-profile",
+ "artisan-ui",
+ "eframe",
+ "egui",
+ "egui_plot",
+]
 
 [[package]]
 name = "artisan-ui-designer"
@@ -416,6 +424,16 @@ version = "0.1.0"
 [[package]]
 name = "artisan-ui-properties"
 version = "0.1.0"
+dependencies = [
+ "artisan-profile",
+ "artisan-pyliteral",
+ "artisan-roast-properties",
+ "artisan-ui",
+ "artisan-units",
+ "eframe",
+ "egui",
+ "indexmap",
+]
 
 [[package]]
 name = "artisan-units"

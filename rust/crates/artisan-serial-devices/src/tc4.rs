@@ -19,7 +19,7 @@
 use artisan_devices::transport::{Transport, TransportError};
 use artisan_devices::{from_error_value, ChannelPair, Device, DeviceError, Sample};
 
-use crate::io::{c_to_f, drop_last2, ensure_open, f_to_c, py_float, read_until};
+use crate::io::{c_to_f, drop_last2, ensure_open, f_to_c, py_float, read_until, reset_buffers};
 
 /// Python device id of the main ArduinoTC4 device (`-ARDUINOTC4`).
 pub const DEVICE_ID: u16 = 19;
@@ -277,6 +277,8 @@ impl Tc4Device {
 
     /// Writes one command and returns its reply line without the `\r\n`.
     fn reply_to(&mut self, command: &str) -> Result<String, TransportError> {
+        // Python clears both buffers before CHAN, UNITS and FILT.
+        reset_buffers(&mut *self.transport)?;
         self.transport.write_all(command.as_bytes())?;
         let line = read_until(&mut *self.transport, b"\n")?;
         Ok(drop_last2(&String::from_utf8_lossy(&line)).to_owned())
@@ -284,6 +286,8 @@ impl Tc4Device {
 
     /// Sends `READ` and splits the reply.
     fn read_values(&mut self) -> Result<Vec<String>, TransportError> {
+        // Python clears both buffers before READ.
+        reset_buffers(&mut *self.transport)?;
         self.transport.write_all(b"READ\n")?;
         let line = read_until(&mut *self.transport, b"\n")?;
         Ok(split_response(&line))

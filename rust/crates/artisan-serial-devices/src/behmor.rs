@@ -12,7 +12,7 @@
 use artisan_devices::transport::{Transport, TransportError};
 use artisan_devices::{from_error_value, ChannelPair, Device, DeviceError, Sample};
 
-use crate::io::{c_to_f, ensure_open, py_float, read_until};
+use crate::io::{c_to_f, ensure_open, py_float, read_until, reset_buffers};
 
 /// Python device id `Behmor BT/CT`.
 pub const DEVICE_ID: u16 = 101;
@@ -65,6 +65,7 @@ impl BehmorDevice {
 
     /// Reads one channel. A timeout or a bad number is `None`.
     fn channel(&mut self, channel: u8) -> Result<Option<f64>, TransportError> {
+        reset_buffers(&mut *self.transport)?;
         self.transport
             .write_all(channel_request(channel).as_bytes())?;
         let reply = read_until(&mut *self.transport, b"\r")?;

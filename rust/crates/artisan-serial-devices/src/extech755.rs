@@ -7,7 +7,7 @@
 use artisan_devices::transport::{Transport, TransportError};
 use artisan_devices::{from_error_value, Device, DeviceError, Sample};
 
-use crate::io::{ensure_open, py_float, read_up_to};
+use crate::io::{ensure_open, py_float, read_up_to, reset_buffers};
 
 /// Python device id `EXTECH 755`.
 pub const DEVICE_ID: u16 = 57;
@@ -43,6 +43,7 @@ impl Extech755Device {
         let mut retry = self.retry;
         loop {
             ensure_open(&mut *self.transport)?;
+            reset_buffers(&mut *self.transport)?;
             self.transport.write_all(&REQUEST)?;
             let reply = read_up_to(&mut *self.transport, REPLY_LEN)?;
             if let Some(value) = decode(&reply) {

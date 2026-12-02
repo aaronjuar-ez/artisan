@@ -11,7 +11,7 @@
 use artisan_devices::transport::{Transport, TransportError};
 use artisan_devices::{from_error_value, Device, DeviceError, Sample};
 
-use crate::io::{be16, ensure_open, read_up_to};
+use crate::io::{be16, ensure_open, read_up_to, reset_buffers};
 
 /// `HH806AU` (device 1).
 pub const HH806AU_ID: u16 = 1;
@@ -76,6 +76,7 @@ impl Hh806auDevice {
         let mut retry = self.retry;
         loop {
             ensure_open(&mut *self.transport)?;
+            reset_buffers(&mut *self.transport)?;
             self.transport.write_all(HH806AU_REQUEST)?;
             let reply = read_up_to(&mut *self.transport, HH806AU_REPLY_LEN)?;
             if let Some(values) = decode_hh806au(&reply) {
@@ -158,6 +159,7 @@ impl Hh506raDevice {
     /// attempts are left out.
     fn fetch_id(&mut self) -> Result<(), TransportError> {
         ensure_open(&mut *self.transport)?;
+        reset_buffers(&mut *self.transport)?;
         for _ in 0..HH506RA_SYNC_ATTEMPTS {
             self.transport.write_all(b"\r\n")?;
             let sync = read_up_to(&mut *self.transport, 5)?;
@@ -184,6 +186,7 @@ impl Hh506raDevice {
         let mut retry = self.retry;
         loop {
             ensure_open(&mut *self.transport)?;
+            reset_buffers(&mut *self.transport)?;
             self.transport.write_all(request.as_bytes())?;
             let reply = read_up_to(&mut *self.transport, HH506RA_REPLY_LEN)?;
             if reply.len() == HH506RA_REPLY_LEN {

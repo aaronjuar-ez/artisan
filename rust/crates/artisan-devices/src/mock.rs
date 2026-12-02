@@ -13,6 +13,7 @@ struct State {
     eof: bool,
     incoming: VecDeque<u8>,
     written: Vec<u8>,
+    input_resets: usize,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -42,6 +43,11 @@ impl MockTransport {
     /// Returns and clears everything written so far.
     pub fn take_written(&self) -> Vec<u8> {
         std::mem::take(&mut self.lock().written)
+    }
+
+    /// How many times the input buffer was reset while open.
+    pub fn input_resets(&self) -> usize {
+        self.lock().input_resets
     }
 
     /// After the queued bytes are consumed, reads fail with `Closed` instead of `Timeout`.
@@ -104,5 +110,38 @@ impl Transport for MockTransport {
             *slot = s.incoming.pop_front().unwrap_or_default();
         }
         Ok(n)
+    }
+
+    fn reset_input_buffer(&mut self) -> Result<(), TransportError> {
+        let mut s = self.lock();
+        if !s.open {
+            return Err(TransportError::NotOpen);
+        }
+        s.incoming.clear();
+        s.input_resets += 1;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reset_input_buffer_discards_unread_bytes_and_counts() {
+        let mut port = MockTransport::new();
+        port.open().unwrap();
+        port.push_incoming(b"stale");
+        port.reset_input_buffer().unwrap();
+        let mut buf = [0u8; 8];
+        assert!(matches!(port.read(&mut buf), Err(TransportError::Timeout)));
+        assert_eq!(port.input_resets(), 1);
+    }
+
+    #[test]
+    fn reset_requires_an_open_port() {
+        let mut port = MockTransport::new();
+        assert!(matches!(port.reset_input_buffer(), Err(TransportError::NotOpen)));
+        assert!(port.reset_output_buffer().is_ok());
     }
 }
