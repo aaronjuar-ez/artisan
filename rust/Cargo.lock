@@ -280,6 +280,7 @@ dependencies = [
  "artisan-settings",
  "artisan-signal",
  "artisan-ui",
+ "artisan-units",
  "directories",
  "eframe",
  "egui_plot",

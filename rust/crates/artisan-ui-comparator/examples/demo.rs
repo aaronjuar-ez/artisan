@@ -27,12 +27,22 @@ fn shifted_copy(profile: &Profile, seconds: f64) -> Profile {
     let mut copy = profile.clone();
     let times = profile.timex().into_iter().map(|t| Value::Float(t + seconds)).collect();
     copy.set("timex", Value::List(times));
+    // A different batch number, so the two rows get different labels.
+    copy.set("roastbatchnr", Value::Float(337.0));
     copy
 }
 
 fn main() -> eframe::Result {
     let profile = Profile::load(SAMPLE).expect("sample profile loads");
-    let mut view = ComparatorView::new(CompareSettings::default());
+    // Artisan's RoR limits (the gui uses -10..45 deg/min). Without them the first
+    // samples produce spikes of several hundred deg/min that flatten the RoR band.
+    let settings = CompareSettings {
+        ror_limit_flag: true,
+        ror_limit_m: -10.0,
+        ror_limit: 45.0,
+        ..CompareSettings::default()
+    };
+    let mut view = ComparatorView::new(settings);
     view.add_profile(&profile, SAMPLE).expect("sample is added");
     view.add_profile(&shifted_copy(&profile, SHIFT_SECONDS), "profile1 shifted.alog")
         .expect("shifted copy is added");

@@ -28,6 +28,8 @@ pub struct Prefs {
     pub sim_speed: f64,
     pub serial_id: i64,
     pub serial_port: String,
+    /// Unit number of a Fuji or Delta PID (0..=255). Other meters ignore it.
+    pub serial_station: i64,
     pub palette_path: String,
     pub alarms_path: String,
     /// Whether event buttons, sliders and alarms may start external programs.
@@ -44,6 +46,7 @@ impl Default for Prefs {
             sim_speed: 1.0,
             serial_id: 101,
             serial_port: String::new(),
+            serial_station: 1,
             palette_path: String::new(),
             alarms_path: String::new(),
             allow_programs: false,
@@ -69,6 +72,7 @@ impl Prefs {
             sim_speed: if SPEEDS.contains(&speed) { speed } else { d.sim_speed },
             serial_id: app.device,
             serial_port: app.comport,
+            serial_station: s.get_f64("Gui/serial_station", d.serial_station as f64).round() as i64,
             palette_path: s.get_str("Gui/palette", &d.palette_path),
             alarms_path: s.get_str("Gui/alarms", &d.alarms_path),
             allow_programs: s.get_bool("Gui/allow_programs", d.allow_programs),
@@ -92,6 +96,7 @@ impl Prefs {
         );
         out.set_str("Gui/sim_profile", &self.sim_profile);
         out.set_f64("Gui/sim_speed", self.sim_speed);
+        out.set_f64("Gui/serial_station", self.serial_station as f64);
         out.set_str("Gui/palette", &self.palette_path);
         out.set_str("Gui/alarms", &self.alarms_path);
         out.set_bool("Gui/allow_programs", self.allow_programs);
@@ -108,6 +113,7 @@ impl Prefs {
             SourceKind::Serial => Source::Serial {
                 id: u16::try_from(self.serial_id).unwrap_or(0),
                 port: self.serial_port.trim().to_owned(),
+                station: u8::try_from(self.serial_station.clamp(0, 255)).unwrap_or(0),
             },
         }
     }
@@ -163,6 +169,7 @@ mod tests {
             sim_speed: 4.0,
             serial_id: 19,
             serial_port: "/dev/ttyUSB0".into(),
+            serial_station: 3,
             palette_path: "/palettes/main.apal".into(),
             alarms_path: "/alarms/first.alrm".into(),
             allow_programs: true,
@@ -210,7 +217,10 @@ mod tests {
             serial_port: "/dev/ttyUSB1".into(),
             ..Prefs::default()
         };
-        assert_eq!(serial.source(), Source::Serial { id: 101, port: "/dev/ttyUSB1".into() });
+        assert_eq!(
+            serial.source(),
+            Source::Serial { id: 101, port: "/dev/ttyUSB1".into(), station: 1 }
+        );
     }
 
     #[test]

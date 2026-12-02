@@ -3,7 +3,9 @@
 //! column with the landmark fields, spline degrees and C/F mode.
 
 use crate::editor::{Editor, EditError};
-use crate::geometry::{finite_range, parse_mmss, readout_at, time_range, Readout, ViewMap};
+use crate::geometry::{
+    band_label_ticks, finite_range, parse_mmss, readout_at, time_range, Readout, ViewMap,
+};
 use artisan_designer::{Curves, Designer, DesignerError, DesignerOptions, Reproduce, NUM_LANDMARKS};
 use artisan_profile::{Profile, RoastEvent};
 use artisan_pyliteral::Value;
@@ -108,7 +110,7 @@ impl DesignerView {
 
         if self.details_open {
             egui::Panel::right("designer_side")
-                .default_size(232.0)
+                .default_size(264.0)
                 .resizable(false)
                 .show_separator_line(true)
                 .show(ui, |ui| self.side_column(ui, &pal, chart.zone));
@@ -189,6 +191,7 @@ impl DesignerView {
         egui::Grid::new("designer_landmarks")
             .num_columns(4)
             .spacing([8.0, 6.0])
+            .min_col_width(56.0)
             .show(ui, |ui| {
                 ui.label("");
                 ui.label(RichText::new("time").color(pal.secondary));
@@ -299,6 +302,7 @@ impl DesignerView {
             .width(width)
             .height(height)
             .show_background(false)
+            .grid_color(pal.hairline)
             .show_axes([true, true])
             .show_x(false)
             .show_y(false)
@@ -368,34 +372,39 @@ impl DesignerView {
 
                 let times: Vec<f64> = chart.events.iter().map(|e| e.0).collect();
                 let rows = label_rows(&times, LABEL_ROW_GAP_SECONDS);
+                // labels near the right edge hang to the left of their line so they stay visible
+                let right_edge = x_lo + (x_hi - x_lo) * 0.85;
                 for (&(t, label), &row) in chart.events.iter().zip(&rows) {
                     plot_ui.vline(VLine::new(label, rel(t)).color(pal.secondary).width(1.0));
                     let y = layout.temp_hi - row as f64 * (layout.temp_hi - layout.temp_lo) * 0.06;
+                    let anchor = if rel(t) > right_edge { Align2::RIGHT_TOP } else { Align2::LEFT_TOP };
                     plot_ui.text(
                         Text::new(
                             label,
                             PlotPoint::new(rel(t), y),
                             RichText::new(label).size(EVENT_LABEL_SIZE).color(pal.secondary),
                         )
-                        .anchor(Align2::LEFT_TOP),
+                        .anchor(anchor),
                     );
                 }
 
-                for r in layout.ror_ticks() {
+                // rate ticks inside the band, at its left edge
+                let (rate_lo, rate_hi) = (layout.ror_lo, layout.ror_hi);
+                for r in band_label_ticks(rate_lo, rate_hi) {
                     plot_ui.text(
                         Text::new(
                             "",
-                            PlotPoint::new(x_hi, layout.ror_to_y(r)),
+                            PlotPoint::new(x_lo, layout.ror_to_y(r)),
                             RichText::new(format!("{r:.0}")).size(EVENT_LABEL_SIZE).color(pal.secondary),
                         )
-                        .anchor(Align2::RIGHT_BOTTOM),
+                        .anchor(Align2::LEFT_BOTTOM),
                     );
                 }
                 plot_ui.text(
                     Text::new(
                         "",
                         PlotPoint::new(x_lo, layout.ror_base() + layout.band),
-                        RichText::new("dBT \u{00b0}/min").size(EVENT_LABEL_SIZE).color(pal.secondary),
+                        RichText::new("dBT rate \u{00b0}/min").size(EVENT_LABEL_SIZE).color(pal.secondary),
                     )
                     .anchor(Align2::LEFT_TOP),
                 );

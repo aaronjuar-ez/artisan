@@ -2,15 +2,18 @@
 """Builds the Cropster importer fixtures and their expected output.
 
 Outputs (under tests/fixtures/cropster/):
-  variants.json        cases {name, spec, expected}: every translation entry of every
-                       list in cropster.py, comment types, edge paths. The expected
-                       output comes from the original cropster.py (harness.py, spec mode).
+  variants-NN.json     cases {name, spec, expected} packed into chunks under 700 KB:
+                       every translation entry of every list in cropster.py, comment
+                       types, edge paths. The expected output comes from the original
+                       cropster.py (harness.py, spec mode). Curves are 8 samples long.
   files/<name>.xls     real Excel 97-2003 workbooks, read by real xlrd for expected output
   files/<name>.xlsx    the same content as .xlsx (xlrd 2 cannot read it, so the expected
                        output of the .xls is reused)
   files/<name>.expected.json
 
-Run from any directory:  python3 -I tools/make_fixtures.py  (needs xlrd 2.0.2, xlwt, openpyxl)
+Run with TZ=UTC from any directory:  TZ=UTC python3 -I tools/make_fixtures.py
+(needs xlrd 2.0.2, xlwt, openpyxl; regenerate tables with tools/gen_tables.py first if cropster.py changes).
+Larger cases can be produced locally by raising the sample counts in this script.
 """
 import ast
 import datetime as dt

@@ -418,11 +418,11 @@ impl LiveSession {
             .units
             .clone();
         let raw = self.slider_values.get(index).copied().unwrap_or(0.0);
-        let label = if units.is_empty() {
-            format!("Slider {}", index + 1)
-        } else {
-            format!("Slider {} {units}", index + 1)
-        };
+        // main.py recordsliderevent: the description is the value sent to the
+        // action (offset + factor * position, 2 decimals, trailing zeros dropped)
+        // followed by the slider's units.
+        let sent = self.palette.sliders[index].event_value(raw).map_err(|e| e.to_string())?;
+        let label = format!("{}{units}", artisan_units::float2str(artisan_units::float2float(sent, 2)));
         self.slider_event(index, raw, &label)
     }
 
@@ -436,7 +436,9 @@ impl LiveSession {
                 .get(index)
                 .ok_or_else(|| format!("No slider {}", index + 1))?;
             (
-                slider.event_value(raw).map_err(|e| e.to_string())?,
+                // main.py stores the slider *position* in Artisan's internal event
+                // encoding (eventsExternal2InternalValue), not the scaled value.
+                artisan_units::events_external_to_internal_value(raw.round() as i64),
                 slider.command_for(raw).map_err(|e| e.to_string())?,
             )
         };
@@ -830,8 +832,9 @@ mod tests {
         s.release_slider(0).unwrap();
         let ev = s.specials.get(0).unwrap().clone();
         assert_eq!(ev.etype, 0);
-        assert_eq!(ev.value, 30.0);
-        assert_eq!(ev.description, "Slider 1 %");
+        // Internal event encoding of position 30, as main.py recordsliderevent stores it.
+        assert_eq!(ev.value, 4.0);
+        assert_eq!(ev.description, "30%");
 
         let dir = std::env::temp_dir().join(format!("artisan-gui-live-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -1040,7 +1043,8 @@ mod tests {
         assert_eq!(s.slider_values_mut()[0], 50.0, "clamped to the slider maximum");
         assert_eq!(s.specials.len(), 1);
         let ev = s.specials.get(0).unwrap();
-        assert_eq!((ev.etype, ev.value, ev.description.as_str()), (0, 50.0, "A1 (S1)"));
+        // Python records (slidervalue + 10) / 10 for an alarm-moved slider: (50 + 10) / 10.
+        assert_eq!((ev.etype, ev.value, ev.description.as_str()), (0, 6.0, "A1 (S1)"));
     }
 
     #[test]

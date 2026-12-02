@@ -19,3 +19,4 @@ directories = "5"
 eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "wayland", "x11", "clipboard", "links"] }
 egui_plot = "0.38.0"
 artisan-ui = { path = "../artisan-ui" }
+artisan-units = { path = "../artisan-units" }

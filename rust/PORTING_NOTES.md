@@ -361,3 +361,52 @@ and 300 cupping cases. All 8 bundled wheels round-trip byte-exactly.
   defects weight is subtracted from gram-converted weights.
 - Not ported: energy and setup tabs, the plus stock/blend selectors, scale
   and tare.
+
+## Batch 4
+
+### Santoker serial codec (port bug, fixed)
+Python sends pymodbus' byte-swapped CRC (`compute_CRC(..).to_bytes(2, 'big')`),
+so the wire carries the standard CRC-16/MODBUS low byte first. On receive,
+Python checks only the second byte, the CRC's high byte. The Rust codec wrote
+the CRC high byte first and checked the low byte. It now matches Python, and a
+golden test pins the frame real Python produces
+(`eeb5fa0204030003e8f0c3fffcffff`). The Bluetooth agent found this.
+
+### GUI actions and special events (artisan-gui)
+- Alarm actions: event buttons, sliders (clamped), START/OFF, marks and call
+  program (only with "Allow external programs", off by default). PID,
+  ramp/soak and SV actions only show their message (no PID controller wired).
+  The canvas colour is not changed (DESIGN.md: no plot fill).
+- Palette Artisan commands run (`button(...)`, `alarm(n,bool)`, `alarms(bool)`,
+  `;` sequences). Serial, Modbus, IO and other hardware actions show
+  "not supported yet".
+- **Slider events (fixed during integration).** Like main.py's
+  `recordsliderevent`, the stored value is the slider *position* in
+  Artisan's internal event encoding, and the description is the sent value
+  plus units. The first version stored the scaled value.
+- Special events are drawn as monochrome markers on BT with hover text.
+  Slider step lines can be toggled under the RoR band.
+- Serial meters now open with their real line settings. Fuji/DTA are
+  selectable with a station number, and ports can be scanned.
+
+### Roast properties screen (artisan-ui-properties)
+One quiet form driven only through `RoastEdits::apply`/`commit`, so
+recalculation matches the Python dialog. Not included: ambient fields, cupping
+label editing, batch-counter settings. The roast date is read-only.
+
+### Energy and CO2 (artisan-roast-properties::energy)
+`calcEnergyuse`, `measureFromprofile`, `calcCO2g` and `convertHeat` match the
+real canvas.py on 60 generated cases, bit-exactly. Meter acquisition
+(`getMeterReads`) is not ported. The energy values stored in profile1.alog
+(written by Artisan 3.1.5) differ from today's source. The port follows the
+current source.
+
+### Cropster (artisan-importers::cropster)
+`.xls` and `.xlsx` via calamine, compared with the unmodified cropster.py
+(xlrd) on 986 synthetic variants across all supported languages. It has not
+been tried on real Cropster exports (none in the repo).
+
+### Ikawa and Santoker Cube (artisan-ble)
+Byte-exact against the real ikawa.py and santoker.py. The Ikawa heartbeat
+interval of 1 s is an assumption. Cube name matching is case-sensitive.
+Python casefolds it.

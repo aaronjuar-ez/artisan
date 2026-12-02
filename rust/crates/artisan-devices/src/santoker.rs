@@ -90,8 +90,11 @@ pub fn parse_stream(buf: &[u8], verify_crc: bool) -> Parse<Frame> {
     let crc_bytes = &buf[6 + data_len..8 + data_len];
     let tail = &buf[8 + data_len..total];
     if verify_crc {
-        let expected_low = (crc16_modbus(&buf[3..6 + data_len]) & 0xFF) as u8;
-        if crc_bytes[1] != expected_low {
+        // Python sends pymodbus' byte-swapped CRC (`compute_CRC(..).to_bytes(2, 'big')`),
+        // i.e. the standard CRC-16/MODBUS low byte first, and checks only the second
+        // byte on receive (the CRC's high byte).
+        let expected_high = (crc16_modbus(&buf[3..6 + data_len]) >> 8) as u8;
+        if crc_bytes[1] != expected_high {
             return Parse::Skip(1);
         }
     }
@@ -115,7 +118,8 @@ pub fn encode(header: [u8; 2], target: u8, value: u32) -> Option<Vec<u8>> {
     }
     let v = value.to_be_bytes();
     let body = [CODE_HEADER[0], CODE_HEADER[1], 3, v[1], v[2], v[3]];
-    let crc = crc16_modbus(&body).to_be_bytes();
+    // Low byte first, as Python's pymodbus `compute_CRC(..).to_bytes(2, 'big')` sends it.
+    let crc = crc16_modbus(&body).to_le_bytes();
     let mut out = Vec::with_capacity(2 + 1 + body.len() + 2 + TAIL.len());
     out.extend_from_slice(&header);
     out.push(target);
@@ -367,7 +371,7 @@ mod tests {
         let body = [CODE_HEADER[0], CODE_HEADER[1], data.len() as u8];
         let mut crc_input = body.to_vec();
         crc_input.extend_from_slice(data);
-        let crc = crc16_modbus(&crc_input).to_be_bytes();
+        let crc = crc16_modbus(&crc_input).to_le_bytes();
         let mut out = header.to_vec();
         out.push(target);
         out.extend_from_slice(&body);
@@ -426,8 +430,17 @@ mod tests {
     fn encode_checksum_is_valid_modbus_crc() {
         let frame = encode(HEADER_WIFI, target::DRUM, 0x12_3456).unwrap();
         let crc_pos = frame.len() - 6;
-        let expected = crc16_modbus(&frame[3..6 + 3]).to_be_bytes();
+        let expected = crc16_modbus(&frame[3..6 + 3]).to_le_bytes();
         assert_eq!(&frame[crc_pos..crc_pos + 2], &expected);
+    }
+
+    /// Frame produced by the real Python `create_msg` (pymodbus CRC), captured while
+    /// porting the BLE Santoker Cube: header EE B5, target FA, value 1000.
+    #[test]
+    fn encode_matches_python_wire_bytes() {
+        let frame = encode([0xEE, 0xB5], 0xFA, 1000).unwrap();
+        let hex: String = frame.iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(hex, "eeb5fa0204030003e8f0c3fffcffff");
     }
 
     #[test]

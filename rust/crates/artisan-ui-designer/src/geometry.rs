@@ -193,20 +193,59 @@ pub fn finite_range(values: impl IntoIterator<Item = f64>) -> Option<(f64, f64)>
         })
 }
 
-/// Horizontal range for the plot: the times with a 2% margin on each side.
+/// Horizontal range for the plot: the times with a margin on each side. The margin holds the
+/// RoR band's tick labels clear of the CHARGE and DROP lines.
 pub fn time_range(times: &[f64]) -> (f64, f64) {
     match finite_range(times.iter().copied()) {
         Some((lo, hi)) if hi > lo => {
-            let pad = (hi - lo) * 0.02;
+            let pad = (hi - lo) * 0.06;
             (lo - pad, hi + pad)
         }
         _ => (-1.0, 1.0),
     }
 }
 
+/// Step between labelled rate ticks in the RoR band: the smallest of a few round steps that
+/// leaves at most four labels across `span` degrees per minute.
+pub fn band_label_step(span: f64) -> f64 {
+    let mut magnitude = 1.0;
+    loop {
+        for m in [1.0, 2.0, 5.0] {
+            let step = m * magnitude;
+            if span / step <= 4.0 {
+                return step;
+            }
+        }
+        magnitude *= 10.0;
+    }
+}
+
+/// Rate values that get a label in the RoR band, the multiples of [`band_label_step`] in `lo..=hi`.
+pub fn band_label_ticks(lo: f64, hi: f64) -> Vec<f64> {
+    if hi.partial_cmp(&lo) != Some(std::cmp::Ordering::Greater) {
+        return Vec::new();
+    }
+    let step = band_label_step(hi - lo);
+    let first = (lo / step).ceil() as i64;
+    let last = (hi / step).floor() as i64;
+    (first..=last).map(|k| k as f64 * step).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn band_labels_are_sparse_round_values() {
+        assert_eq!(band_label_step(15.0), 5.0);
+        assert_eq!(band_label_step(0.5), 1.0);
+        assert_eq!(band_label_step(210.0), 100.0, "50 would give 4.2 labels, over the cap");
+        assert_eq!(band_label_ticks(-150.0, 60.0), vec![-100.0, 0.0]);
+        assert!(band_label_ticks(3.0, 3.0).is_empty());
+        let t = band_label_ticks(0.0, 2000.0);
+        assert!(t.len() <= 5, "{t:?}");
+        assert!(band_label_ticks(0.0, 1e6).len() <= 5);
+    }
 
     fn map() -> ViewMap {
         // x: -200..1000 over 1200 px; y: 0..250 over 250 px, screen y down

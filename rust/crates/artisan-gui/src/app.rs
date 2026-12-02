@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use crate::chart::{self, ChartLayout};
 use crate::control::{self, Control, Effect, State, EVENT_BUTTONS};
-use crate::device::{self, SPEEDS};
+use crate::device::{self, needs_station, SPEEDS};
 use crate::format::{self, reading};
 use crate::live::{self, LiveSession};
 use crate::marks;
@@ -52,6 +52,8 @@ pub struct ArtisanApp {
     show_device: bool,
     /// Draw the slider step lines in a band under the RoR band.
     show_steps: bool,
+    /// Port names from the last scan, offered as quiet buttons in the device panel.
+    ports: Vec<String>,
     path_input: String,
     /// The last error or message, shown in the path bar.
     error: Option<String>,
@@ -96,6 +98,7 @@ impl ArtisanApp {
             show_path: false,
             show_device: false,
             show_steps: false,
+            ports: Vec::new(),
             path_input: String::new(),
             error: None,
             hover: None,
@@ -206,6 +209,14 @@ impl ArtisanApp {
                 self.error = None;
             }
             Err(e) => self.error = Some(e),
+        }
+    }
+
+    /// Lists the serial ports the system reports, for the device panel.
+    fn scan_ports(&mut self) {
+        match artisan_devices::serial::available_ports() {
+            Ok(ports) => self.ports = ports.into_iter().map(|p| p.name).collect(),
+            Err(e) => self.error = Some(format!("Could not list ports: {e}")),
         }
     }
 
@@ -338,6 +349,7 @@ impl ArtisanApp {
         let secondary = theme::palette(self.prefs.dark).secondary;
         let mut load_palette = false;
         let mut load_alarms = false;
+        let mut scan_ports = false;
 
         row(ui, "Source", secondary, |ui| {
             for (kind, label) in [(SourceKind::Simulator, "Simulator"), (SourceKind::Serial, "Serial meter")] {
@@ -373,13 +385,30 @@ impl ArtisanApp {
                         .unwrap_or("Unknown id");
                     ui.label(RichText::new(name).color(secondary));
                 });
+                if needs_station(u16::try_from(self.prefs.serial_id).unwrap_or(u16::MAX)) {
+                    row(ui, "Station", secondary, |ui| {
+                        ui.add(egui::DragValue::new(&mut self.prefs.serial_station).range(0..=255));
+                        ui.label(RichText::new("unit number of the PID").color(secondary));
+                    });
+                }
                 row(ui, "Port", secondary, |ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.prefs.serial_port)
                             .hint_text("/dev/ttyUSB0")
                             .desired_width(f32::INFINITY),
                     );
+                    scan_ports |= ui.button("Scan").clicked();
                 });
+                if !self.ports.is_empty() {
+                    let ports = self.ports.clone();
+                    row(ui, "Found", secondary, |ui| {
+                        for name in ports {
+                            if ui.add(egui::Button::new(name.as_str()).frame(false)).clicked() {
+                                self.prefs.serial_port = name;
+                            }
+                        }
+                    });
+                }
             }
         }
         row(ui, "Units", secondary, |ui| {
@@ -413,6 +442,9 @@ impl ArtisanApp {
             }
             ui.label(RichText::new("buttons and alarms may start them").color(secondary));
         });
+        if scan_ports {
+            self.scan_ports();
+        }
         if load_palette {
             self.load_palette();
         }

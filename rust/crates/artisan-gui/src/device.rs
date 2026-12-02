@@ -243,3 +243,46 @@ mod tests {
     }
 
 }
+
+#[cfg(test)]
+mod serial_tests {
+    use super::*;
+    use artisan_devices::clock::ManualClock;
+    use artisan_devices::serial::{DataBits, Parity};
+
+    #[test]
+    fn each_meter_opens_with_its_own_line_settings() {
+        // Fuji (0) is 8O1 at 9600 baud, and a 7-bit meter (2) is 7E1. Neither is 8N1.
+        let fuji = line_settings(0).unwrap().serial_settings("/dev/ttyUSB0").unwrap();
+        assert_eq!((fuji.baud_rate, fuji.parity), (9600, Parity::Odd));
+        assert_eq!(fuji.data_bits, DataBits::from_count(8).unwrap());
+        let seven = line_settings(2).unwrap().serial_settings("/dev/ttyUSB0").unwrap();
+        assert_eq!(seven.parity, Parity::Even);
+        assert_eq!(seven.data_bits, DataBits::from_count(7).unwrap());
+        assert_eq!(seven.port, "/dev/ttyUSB0");
+    }
+
+    #[test]
+    fn fuji_and_delta_take_their_station() {
+        let fuji = serial_options(fuji::DEVICE_ID, 5);
+        assert_eq!(fuji.control, PidSource::Fuji(PidUnit { model: PidModel::Pxg4, station: 5 }));
+        assert_eq!(fuji.bt, DeviceOptions::default().bt);
+        assert_eq!(serial_options(delta::DEVICE_ID, 5), DeviceOptions::dta(5));
+        assert_eq!(serial_options(19, 5), DeviceOptions::default());
+    }
+
+    #[test]
+    fn only_fuji_and_delta_need_a_station() {
+        assert!(needs_station(0));
+        assert!(needs_station(26));
+        assert!(!needs_station(19));
+    }
+
+    #[test]
+    fn fuji_and_delta_sources_build_without_a_port_open() {
+        for id in [0, 26] {
+            let source = Source::Serial { id, port: "/nonexistent/tty".into(), station: 1 };
+            assert!(build(&source, Box::new(ManualClock::new())).is_ok(), "device {id}");
+        }
+    }
+}

@@ -26,6 +26,8 @@ const PHASES_CHROME: f32 = 48.0;
 const MIN_CHART_HEIGHT: f32 = 200.0;
 /// Minimum vertical share of the chart for the event label stacking step.
 const EVENT_LABEL_STEP: f64 = 0.035;
+/// Room kept for the RoR tick labels on the right edge of the chart.
+const RIGHT_AXIS_WIDTH: f32 = 36.0;
 /// Width of the colour swatch in front of a profile.
 const SWATCH_WIDTH: f32 = 24.0;
 
@@ -291,6 +293,7 @@ impl ComparatorView {
                     }),
                 AxisHints::new_y()
                     .placement(HPlacement::Right)
+                    .min_thickness(RIGHT_AXIS_WIDTH)
                     .tick_label_color(p.secondary)
                     .formatter(move |m, _| {
                         if layout.in_ror_zone(m.value) {
@@ -322,6 +325,14 @@ impl ComparatorView {
                             .width(1.0),
                     );
                 }
+                plot_ui.text(
+                    Text::new(
+                        "rate",
+                        PlotPoint::new(xmin, layout.ror_base() + layout.band),
+                        RichText::new("RoR \u{00b0}/min").size(EVENT_LABEL_SIZE).color(p.secondary),
+                    )
+                    .anchor(Align2::LEFT_BOTTOM),
+                );
                 for ev in &model.events {
                     plot_ui.vline(VLine::new(ev.label, ev.x).color(p.secondary).width(1.0));
                     let y = layout.temp_hi - ev.row as f64 * label_step;
