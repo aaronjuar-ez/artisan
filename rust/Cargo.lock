@@ -267,6 +267,7 @@ dependencies = [
  "artisan-devices",
  "artisan-events",
  "artisan-profile",
+ "artisan-pyliteral",
  "artisan-recorder",
  "artisan-serial-devices",
  "artisan-settings",

@@ -10,7 +10,7 @@ use artisan_roast_properties::EditEvent;
 use artisan_ui::format::EMPTY;
 use artisan_ui::theme::palette;
 use artisan_units::{VOLUME_UNITS, WEIGHT_UNITS_LOWER};
-use egui::{Align, Button, Color32, ComboBox, DragValue, Frame, Layout, Margin, RichText, ScrollArea, Sense, TextEdit, TextStyle, Ui, Vec2};
+use egui::{Align, Button, ComboBox, DragValue, Frame, Layout, Margin, RichText, ScrollArea, Sense, TextEdit, TextStyle, Ui, Vec2};
 
 /// Width of the form column; the chart and fields never stretch past it.
 const FORM_WIDTH: f32 = 560.0;
@@ -431,9 +431,4 @@ fn readout(ui: &mut Ui, text: &str) {
 /// A numeric text field in monospace, sized for the given width.
 fn number(text: &mut String, width: f32) -> TextEdit<'_> {
     TextEdit::singleline(text).font(TextStyle::Monospace).desired_width(width)
-}
-
-#[allow(dead_code)]
-fn data_colour(c: Color32) -> Color32 {
-    c
 }

@@ -1,14 +1,19 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+//! Profile Designer widget: control points for ET and BT on a chart, the fitted splines and
+//! the designed BT rate of rise, with editing rules that keep the model's invariants.
+//!
+//! Ports the designer mode of Artisan (`canvas.py`, `designer.py`). The pure rules live in
+//! [`geometry`] and [`editor`]; [`DesignerView`] is the egui widget on top of them.
+//!
+//! ```
+//! use artisan_designer::{Designer, DesignerOptions};
+//! let d = Designer::new_default('C', false, false, DesignerOptions::default()).unwrap();
+//! assert!(d.curves().is_ok());
+//! ```
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+pub mod editor;
+pub mod geometry;
+pub mod view;
 
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
-}
+pub use editor::{EditError, Editor, Hit};
+pub use geometry::{clamp_time, parse_mmss, ViewMap, MIN_POINT_GAP};
+pub use view::DesignerView;

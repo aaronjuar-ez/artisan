@@ -409,12 +409,13 @@ mod tests {
     #[test]
     fn cupping_total_is_mean_scaled_plus_correction() {
         let mut f = form();
-        // the default artisan set has nine flavours at 5.0: 50 plus no correction
+        // the default artisan set has nine flavours at 5.0: 50 with no correction
         assert_eq!(f.cupping_total(), 50.0);
         f.cupping.flavors_total_correction = 2.0;
         assert_eq!(f.cupping_total(), 52.0);
         f.set_flavor(0, 8.0);
-        assert!((f.cupping_total() - (8.0 + 5.0 * 8.0) / 9.0 * 10.0 - 0.0).abs() > 0.0);
+        // flavours 8 + 8 * 5 = 48 over 9 flavours, scaled to 100, plus the correction of 2
+        assert!((f.cupping_total() - (480.0 / 9.0 + 2.0)).abs() < 1e-9);
     }
 
     #[test]
@@ -476,7 +477,7 @@ mod tests {
         assert_eq!(back.props.roastersize, 15.0);
         assert_eq!(back.props.weight.0, 200.0);
         assert_eq!(back.props.weight.1, 170.0);
-        assert_eq!(back.props.weight.2, "Kg".to_string().replace("Kg", "g"));
+        assert_eq!(back.props.weight.2, "g");
         assert_eq!(back.props.moisture_greens, 11.0);
         assert_eq!(back.props.moisture_roasted, 1.0);
         assert_eq!(back.edits.labels.weight_percent, "-15.0%");
@@ -490,7 +491,7 @@ mod tests {
         type_into(&mut f, |e| &mut e.volume_out, "xyz");
         let mut profile = empty_profile();
         profile.data.insert("title".into(), Value::Str("old".into()));
-        // a bad volume text does not fail the commit (it reads as 0), so force an error with a bad weight unit index
+        // an invalid weight unit index makes the commit fail before anything is written
         f.edits.weight_unit = 99;
         assert!(f.commit_into(&mut profile).is_err());
         assert_eq!(profile.data.get("title"), Some(&Value::Str("old".into())));
