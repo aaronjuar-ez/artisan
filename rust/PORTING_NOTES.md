@@ -375,7 +375,8 @@ golden test pins the frame real Python produces
 ### GUI actions and special events (artisan-gui)
 - Alarm actions: event buttons, sliders (clamped), START/OFF, marks and call
   program (only with "Allow external programs", off by default). PID,
-  ramp/soak and SV actions only show their message (no PID controller wired).
+  ramp/soak and SV alarm actions now drive the PID controller (see "PID in live
+  recording").
   The canvas colour is not changed (DESIGN.md: no plot fill).
 - Palette Artisan commands run (`button(...)`, `alarm(n,bool)`, `alarms(bool)`,
   `;` sequences). Serial, Modbus, IO and other hardware actions show
