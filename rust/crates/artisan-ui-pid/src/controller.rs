@@ -114,6 +114,12 @@ pub struct PidSettings {
     pub label: String,
     /// Ramp/soak table, at most [`MAX_SEGMENTS`] rows.
     pub rows: Vec<RampSoakRow>,
+    /// Derivative limit (`pidDlimit`): the largest derivative error counted, `>= 0`.
+    pub derivative_limit: f64,
+    /// Integral limit factor (`pidIlimitFactor`), in `[0, 1]`.
+    pub integral_limit_factor: f64,
+    /// Advanced integral windup prevention (`pidIWP`).
+    pub integral_windup_prevention: bool,
 }
 
 impl PidSettings {
@@ -145,6 +151,9 @@ impl PidSettings {
             sv_smoothing: 0,
             label: String::new(),
             rows: Vec::new(),
+            derivative_limit: DERIVATIVE_LIMIT,
+            integral_limit_factor: 1.0,
+            integral_windup_prevention: true,
         }
     }
 
@@ -188,6 +197,8 @@ impl PidSettings {
         self.sv_min = finite_or(self.sv_min, 0.0).clamp(0.0, 999.0);
         self.sv_max = finite_or(self.sv_max, 999.0).clamp(self.sv_min, 999.0);
         self.manual_sv = finite_or(self.manual_sv, self.sv_min).clamp(self.sv_min, self.sv_max);
+        self.derivative_limit = finite_or(self.derivative_limit, DERIVATIVE_LIMIT).max(0.0);
+        self.integral_limit_factor = finite_or(self.integral_limit_factor, 1.0).clamp(0.0, 1.0);
         self.rows.truncate(MAX_SEGMENTS);
         for row in &mut self.rows {
             row.sv = finite_or(row.sv, 0.0);
@@ -456,7 +467,9 @@ fn apply_pid(pid: &mut PID, s: &PidSettings) {
     pid.set_duty_min(s.duty_min);
     pid.set_duty_max(s.duty_max);
     pid.set_duty_steps(s.duty_steps);
-    pid.set_derivative_limit(DERIVATIVE_LIMIT);
+    pid.set_derivative_limit(s.derivative_limit);
+    pid.set_integral_windup_prevention(s.integral_windup_prevention);
+    pid.set_integral_limit_factor(s.integral_limit_factor);
     pid.set_gain_scheduling(s.schedule.enabled);
     pid.set_gain_schedule_on_setpoint(s.schedule.on_setpoint);
     pid.set_gain_schedule_quadratic(s.schedule.quadratic);

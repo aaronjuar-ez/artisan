@@ -42,6 +42,12 @@ pub struct ReplayConfig {
     pub auto_charge: bool,
     /// Sampling interval in seconds (`delay / 1000`).
     pub sample_interval: f64,
+    /// `replayDropType`: 0 time, 1 BT, 2 ET. Stored by `playbackdropmode(n)`. The DROP replay
+    /// itself (`canvas.py` `playbackdrop`) is not ported yet, so nothing reads it.
+    pub replay_drop_type: u8,
+    /// `backgroundPlaybackDROP`: replay the background's DROP. Stored by `playbackdropmode(n)`;
+    /// not read yet (see `replay_drop_type`).
+    pub background_playback_drop: bool,
 }
 
 /// The foreground state that playback reads. Missing readings are `NaN`.

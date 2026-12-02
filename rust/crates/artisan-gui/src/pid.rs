@@ -81,6 +81,9 @@ pub fn settings_to_json(s: &PidSettings) -> String {
         "sv_smoothing": s.sv_smoothing,
         "label": s.label,
         "rows": rows,
+        "derivative_limit": s.derivative_limit,
+        "integral_limit_factor": s.integral_limit_factor,
+        "integral_windup_prevention": s.integral_windup_prevention,
     })
     .to_string()
 }
@@ -129,6 +132,9 @@ pub fn settings_from_json(text: &str, base: &PidSettings) -> PidSettings {
     if let Some(rows) = v.get("rows").and_then(Value::as_array) {
         s.rows = rows.iter().map(row).collect();
     }
+    s.derivative_limit = num(&v, "derivative_limit", s.derivative_limit);
+    s.integral_limit_factor = num(&v, "integral_limit_factor", s.integral_limit_factor);
+    s.integral_windup_prevention = flag(&v, "integral_windup_prevention", s.integral_windup_prevention);
     s
 }
 

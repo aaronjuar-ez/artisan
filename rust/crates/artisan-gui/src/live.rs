@@ -118,6 +118,8 @@ pub struct LiveSession {
     alarms: Option<AlarmEngine>,
     /// Messages for the readout strip: alarm reports and notes on actions that did not run.
     messages: Vec<String>,
+    /// Alarm popups raised since the app last took them, for the WebLCD clients (`showAlarmPopup`).
+    popups: Vec<String>,
     /// `alarms(false)`: alarms still fire and report, but their actions do not run.
     silent_alarms: bool,
     /// Whether actions may start external programs (the Device panel setting, off by default).
@@ -182,6 +184,7 @@ impl LiveSession {
             specials: EventList::new(),
             alarms: None,
             messages: Vec::new(),
+            popups: Vec::new(),
             silent_alarms: false,
             allow_programs: false,
             metadata: BTreeMap::new(),
@@ -273,6 +276,11 @@ impl LiveSession {
     /// Number of samples in the run (`len(timex)`).
     pub fn sample_count(&self) -> usize {
         self.log.len()
+    }
+
+    /// Takes the alarm popups raised since the last call, each the full alarm text.
+    pub fn take_popups(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.popups)
     }
 
     /// Takes the playback switch requested by a Playback ON/OFF alarm since the last call.
@@ -499,7 +507,7 @@ impl LiveSession {
         if code == 0 {
             self.note(format!("Ramp/soak {}: {text}", index + 1));
         }
-        self.run_alarm_action(0, artisan_alarms::parse_action(code, &text));
+        self.run_alarm_action(0, artisan_alarms::parse_action(code, &text), &text);
     }
 
     /// Writes the PID's events as messages and sends its output to the device.
@@ -579,11 +587,11 @@ impl LiveSession {
         };
         let outcome = engine.evaluate(&tick);
         for fired in outcome.fired {
-            let text = fired.comment.unwrap_or(fired.text);
+            let text = fired.comment.as_deref().unwrap_or(&fired.text).to_owned();
             self.note(format!("Alarm {}: {text}", fired.number));
             // Silent alarms still fire and report; only their actions are skipped.
             if !self.silent_alarms {
-                self.run_alarm_action(fired.number, fired.action);
+                self.run_alarm_action(fired.number, fired.action, &fired.text);
             }
         }
         if let Some(e) = outcome.error {
@@ -600,9 +608,11 @@ impl LiveSession {
 
     /// Carries out one alarm action (`processAlarm`). Actions the GUI cannot run say so in a
     /// message, and out-of-range buttons are skipped without a message, as Python does.
-    fn run_alarm_action(&mut self, number: usize, action: AlarmAction) {
+    fn run_alarm_action(&mut self, number: usize, action: AlarmAction, text: &str) {
         match action {
-            AlarmAction::None | AlarmAction::PopUp | AlarmAction::Unknown(_) | AlarmAction::ResetCanvasColor => {}
+            // processAlarm emits the whole alarm string (with any `#` parts) to showAlarmPopup.
+            AlarmAction::PopUp => self.popups.push(text.to_owned()),
+            AlarmAction::None | AlarmAction::Unknown(_) | AlarmAction::ResetCanvasColor => {}
             AlarmAction::CallProgram { command } => self.call_program(&command),
             AlarmAction::EventButtons(specs) => {
                 for spec in specs {
@@ -981,6 +991,41 @@ impl LiveSession {
                 }
                 Ok(())
             }
+            Op::PlaybackDropMode(n) => {
+                // (replay DROP type, playback DROP on) as playbackdropmode in main.py sets them.
+                let (drop_type, on, text) = match n {
+                    0 => (0, false, "playback DROP off"),
+                    1 => (0, true, "playback DROP by time"),
+                    2 => (1, true, "playback DROP by BT"),
+                    3 => (2, true, "playback DROP by ET"),
+                    // Python does nothing for other numbers.
+                    _ => return Ok(()),
+                };
+                self.replay_cfg.replay_drop_type = drop_type;
+                self.replay_cfg.background_playback_drop = on;
+                self.note(text);
+                Ok(())
+            }
+            Op::PidDerivativeLimit(limit) => {
+                self.change_pid_settings(|s| s.derivative_limit = limit.max(0.0));
+                Ok(())
+            }
+            Op::PidIntegralLimit(factor) => {
+                self.change_pid_settings(|s| s.integral_limit_factor = factor.clamp(0.0, 1.0));
+                Ok(())
+            }
+            Op::PidIwp(on) => {
+                self.change_pid_settings(|s| s.integral_windup_prevention = on);
+                Ok(())
+            }
+            Op::Tare(channel) => {
+                // Python's setTare only acts on a valid channel while monitoring. The echo line
+                // is not shown (PORTING_NOTES.md).
+                if let Some(channel) = channel {
+                    self.recorder.set_tare(channel);
+                }
+                Ok(())
+            }
             Op::Unsupported(text) => Err(format!("{text} is not supported yet")),
             Op::Malformed(text) => Err(format!("Could not read {text}")),
         }
@@ -1273,6 +1318,8 @@ fn replay_config(settings: &RecorderSettings) -> ReplayConfig {
         fuji_device: false,
         auto_charge: settings.auto_charge,
         sample_interval: settings.interval,
+        replay_drop_type: 0,
+        background_playback_drop: false,
     }
 }
 
@@ -1836,6 +1883,32 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn popup_alarm_queues_its_whole_text_for_the_web_clients() {
+        let (mut s, clock) = session();
+        s.set_alarms(alarm_set(&[(0, "Charge now#note")]));
+        start_with_charge(&mut s, &clock);
+        for _ in 0..80 {
+            step(&mut s, &clock);
+        }
+        // processAlarm sends the whole alarm string, `#` parts included, to showAlarmPopup.
+        assert_eq!(s.take_popups(), vec!["Charge now#note".to_owned()]);
+        assert!(s.take_popups().is_empty(), "taken once");
+    }
+
+    #[test]
+    fn silent_alarms_raise_no_popup() {
+        let (mut s, clock) = session();
+        s.set_alarms(alarm_set(&[(0, "Charge now")]));
+        start_with_charge(&mut s, &clock);
+        s.run_artisan_command("alarms(false)");
+        for _ in 0..80 {
+            step(&mut s, &clock);
+        }
+        assert!(s.messages().iter().any(|m| m.starts_with("Alarm 1:")));
+        assert!(s.take_popups().is_empty());
+    }
+
+    #[test]
     fn alarm_command_disarms_an_alarm() {
         let (mut s, clock) = session();
         s.set_alarms(alarm_set(&[(8, "")]));
@@ -1860,6 +1933,119 @@ pub(crate) mod tests {
         assert!(all.contains("pidRS(2) is not supported yet"), "{all}");
         step(&mut s, &clock);
         assert!(is_marked(s.recorder().timeindex(), RoastEvent::Charge));
+    }
+
+    #[test]
+    fn pid_limits_and_windup_prevention_are_kept_by_the_controller() {
+        let (mut s, _clock) = session();
+        s.run_artisan_command("pidDerivativeLimit(120); pidILF(0.25); pidIWP(false)");
+        let p = s.pid().settings();
+        assert_eq!(p.derivative_limit, 120.0);
+        assert_eq!(p.integral_limit_factor, 0.25);
+        assert!(!p.integral_windup_prevention);
+        assert!(s.messages().is_empty(), "{:?}", s.messages());
+        // A later settings change keeps them.
+        s.run_artisan_command("pidSource(0)");
+        let p = s.pid().settings();
+        assert_eq!((p.derivative_limit, p.integral_limit_factor), (120.0, 0.25));
+        assert!(!p.integral_windup_prevention);
+    }
+
+    #[test]
+    fn pid_limits_are_clamped_as_python_does_and_iwp_reads_any_word() {
+        let (mut s, _clock) = session();
+        s.run_artisan_command("pidDerivativeLimit(-4); pidILF(3)");
+        assert_eq!(s.pid().settings().derivative_limit, 0.0);
+        assert_eq!(s.pid().settings().integral_limit_factor, 1.0);
+        s.run_artisan_command("pidILF(-1)");
+        assert_eq!(s.pid().settings().integral_limit_factor, 0.0);
+        s.run_artisan_command("pidILF(1e400)");
+        assert_eq!(s.pid().settings().integral_limit_factor, 1.0);
+        s.run_artisan_command("pidIWP(no); pidIWP(yes)");
+        assert!(s.pid().settings().integral_windup_prevention);
+        s.run_artisan_command("pidIWP(maybe)");
+        assert!(!s.pid().settings().integral_windup_prevention);
+        assert!(s.messages().is_empty(), "{:?}", s.messages());
+    }
+
+    #[test]
+    fn bad_pid_limit_and_tare_arguments_are_reported_and_change_nothing() {
+        let (mut s, _clock) = session();
+        s.run_artisan_command("pidDerivativeLimit(5.5); pidILF(x); pidILF(inf); tare(x)");
+        let p = s.pid().settings();
+        assert_eq!(p.derivative_limit, 500.0);
+        assert_eq!(p.integral_limit_factor, 1.0);
+        assert_eq!(
+            s.messages(),
+            [
+                "Could not read pidDerivativeLimit(5.5)",
+                "Could not read pidILF(x)",
+                "Could not read pidILF(inf)",
+                "Could not read tare(x)",
+            ]
+        );
+    }
+
+    #[test]
+    fn playback_drop_mode_sets_the_replay_drop_settings_and_messages() {
+        let (mut s, _clock) = session();
+        s.run_artisan_command("playbackdropmode(2)");
+        assert_eq!(s.replay_cfg.replay_drop_type, 1);
+        assert!(s.replay_cfg.background_playback_drop);
+        assert_eq!(s.messages().last().map(String::as_str), Some("playback DROP by BT"));
+        s.run_artisan_command("playbackdropmode(1)");
+        assert_eq!(s.replay_cfg.replay_drop_type, 0);
+        assert!(s.replay_cfg.background_playback_drop);
+        s.run_artisan_command("playbackdropmode(0)");
+        assert!(!s.replay_cfg.background_playback_drop);
+        assert_eq!(s.messages().last().map(String::as_str), Some("playback DROP off"));
+        s.run_artisan_command("playbackdropmode(3)");
+        assert_eq!(s.replay_cfg.replay_drop_type, 2);
+        // Out of range does nothing and gives no message; a bad number is reported.
+        let count = s.messages().len();
+        s.run_artisan_command("playbackdropmode(7)");
+        assert_eq!(s.messages().len(), count);
+        assert_eq!(s.replay_cfg.replay_drop_type, 2);
+        s.run_artisan_command("playbackdropmode(x)");
+        assert!(s.messages().last().is_some_and(|m| m == "Could not read playbackdropmode(x)"));
+    }
+
+    #[test]
+    fn tare_sets_the_channel_from_the_last_readings_while_recording() {
+        let (mut s, clock) = session();
+        start_with_charge(&mut s, &clock);
+        for _ in 0..5 {
+            step(&mut s, &clock);
+        }
+        let et = s.recorder().et_readings().to_vec();
+        let bt = s.recorder().bt_readings().to_vec();
+        assert!(et.len() >= 3, "{}", et.len());
+        s.run_artisan_command("tare(1); tare(2)");
+        assert_eq!(s.recorder().channel_tare()[0], median3(&et));
+        assert_eq!(s.recorder().channel_tare()[1], median3(&bt));
+        assert!(s.messages().is_empty(), "{:?}", s.messages());
+        // No extra device 1: tare(3) changes nothing, and tare(0) is not ported, so it does nothing.
+        s.run_artisan_command("tare(3); tare(0)");
+        assert_eq!(s.recorder().channel_tare()[2], 0.0);
+        assert_eq!(s.recorder().channel_tare()[0], median3(&et));
+    }
+
+    #[test]
+    fn tare_resets_its_channel_when_monitoring_is_off() {
+        let (mut s, clock) = session();
+        start_with_charge(&mut s, &clock);
+        s.run_artisan_command("tare(1)");
+        assert_ne!(s.recorder().channel_tare()[0], 0.0);
+        s.run_artisan_command("button(OFF)");
+        s.run_artisan_command("tare(1)");
+        assert_eq!(s.recorder().channel_tare()[0], 0.0);
+    }
+
+    /// The median of the last three values, as `setTare` takes it.
+    fn median3(values: &[f64]) -> f64 {
+        let mut v = values[values.len() - 3..].to_vec();
+        v.sort_by(f64::total_cmp);
+        v[1]
     }
 
     /// A session in Fahrenheit, for the `pidSVC` conversion.
@@ -1995,8 +2181,8 @@ pub(crate) mod tests {
     fn malformed_and_silent_commands_do_not_change_the_session() {
         let (mut s, _clock) = session();
         let before = s.pid().manual_sv();
-        s.run_artisan_command("pidSV(x); button(2,true); tare(1)");
-        assert_eq!(s.messages(), ["Could not read pidSV(x)", "tare(1) is not supported yet"]);
+        s.run_artisan_command("pidSV(x); button(2,true); pidRS(2)");
+        assert_eq!(s.messages(), ["Could not read pidSV(x)", "pidRS(2) is not supported yet"]);
         assert_eq!(s.pid().manual_sv(), before);
     }
 

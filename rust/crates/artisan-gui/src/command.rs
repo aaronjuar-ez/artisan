@@ -62,10 +62,23 @@ pub enum Op {
     PidLookahead(u32),
     /// `pidWeights(beta,gamma)`: the setpoint weights. `None` keeps the current weight.
     PidWeights { beta: Option<f64>, gamma: Option<f64> },
+    /// `pidDerivativeLimit(n)`: the derivative limit (`pidDlimit`). Python reads a whole number
+    /// and clamps it to 0 or above.
+    PidDerivativeLimit(f64),
+    /// `pidILF(x)`: the integral limit factor (`pidIlimitFactor`), clamped to 0 to 1.
+    PidIntegralLimit(f64),
+    /// `pidIWP(bool)`: advanced integral windup prevention. Any word other than the true words
+    /// is false, and the command never fails.
+    PidIwp(bool),
+    /// `tare(n)`: sets the tare of channel `n - 1` (0 ET, 1 BT, 2 and up the extra channels).
+    /// `None` when `n` is below 1, which Python does not port (see PORTING_NOTES.md).
+    Tare(Option<usize>),
     /// `replayLookahead(n)`: the playback lookahead in seconds.
     ReplayLookahead(i64),
     /// `playbackmode(n)`: 0 off, 1 time, 2 BT, 3 ET, 4 time/BT, 5 time/ET.
     PlaybackMode(i64),
+    /// `playbackdropmode(n)`: 0 off, 1 time, 2 BT, 3 ET. Other numbers do nothing.
+    PlaybackDropMode(i64),
     /// `playback(n,bool)`: playback of event type `n` (1 to 4).
     Playback { number: i64, enabled: bool },
     /// `ramp(n,bool)`: ramp playback of event type `n` (1 to 4).
@@ -202,6 +215,25 @@ pub fn parse_one(cs: &str) -> Op {
     if let Some(arg) = call(cs, "playbackmode") {
         return int(arg).map_or_else(bad, Op::PlaybackMode);
     }
+    if let Some(arg) = call(cs, "playbackdropmode") {
+        return int(arg).map_or_else(bad, Op::PlaybackDropMode);
+    }
+    if let Some(arg) = call(cs, "pidDerivativeLimit") {
+        return big_int(arg).map_or_else(bad, Op::PidDerivativeLimit);
+    }
+    if let Some(arg) = call(cs, "pidILF") {
+        return float_literal(arg).map_or_else(bad, Op::PidIntegralLimit);
+    }
+    if let Some(arg) = call(cs, "pidIWP") {
+        return Op::PidIwp(to_bool(arg));
+    }
+    if let Some(arg) = call(cs, "tare") {
+        // Python passes `int(n) - 1` to setTare, so `tare(1.9)` is channel 0 (ET).
+        return match number(arg) {
+            Some(n) => Op::Tare((n.trunc() as i64).checked_sub(1).and_then(|c| usize::try_from(c).ok())),
+            None => bad(),
+        };
+    }
     if let Some(arg) = call(cs, "playback") {
         return match arg.split(',').collect::<Vec<&str>>().as_slice() {
             [number_arg, enabled] => match int(number_arg) {
@@ -237,6 +269,28 @@ fn int(text: &str) -> Option<i64> {
 /// `1+1` are not evaluated, so they do not read.
 fn number(text: &str) -> Option<f64> {
     text.trim().parse::<f64>().ok().filter(|v| v.is_finite())
+}
+
+/// A whole number as Python's `int()` reads one, kept as a float so that values past `i64`
+/// still read.
+fn big_int(text: &str) -> Option<f64> {
+    let t = text.trim();
+    let digits = t.strip_prefix(['+', '-']).unwrap_or(t);
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    t.parse().ok()
+}
+
+/// A decimal literal as Python's `float(eval(...))` reads one: digits, a point, an exponent and
+/// signs. Words such as `inf` and `nan` do not read, as Python's `eval` fails on them. A literal
+/// too large for a float reads as infinity, as in Python.
+fn float_literal(text: &str) -> Option<f64> {
+    let t = text.trim();
+    if t.is_empty() || !t.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | 'e' | 'E' | '+' | '-')) {
+        return None;
+    }
+    t.parse().ok()
 }
 
 /// A quoted string (single or double quotes) without its quotes. Other text is used as typed.
@@ -492,18 +546,70 @@ mod tests {
     }
 
     #[test]
+    fn pid_integral_limit_and_windup_prevention_read_their_arguments() {
+        assert_eq!(parse("pidILF(0.5)"), vec![Op::PidIntegralLimit(0.5)]);
+        assert_eq!(parse("pidILF( 1e-2 )"), vec![Op::PidIntegralLimit(0.01)]);
+        // Python clamps to 0..1 in the runner; the parser keeps the number.
+        assert_eq!(parse("pidILF(2)"), vec![Op::PidIntegralLimit(2.0)]);
+        assert_eq!(parse("pidILF(1e400)"), vec![Op::PidIntegralLimit(f64::INFINITY)]);
+        assert_eq!(parse("pidILF(x)"), malformed("pidILF(x)"));
+        assert_eq!(parse("pidILF(inf)"), malformed("pidILF(inf)"));
+        assert_eq!(parse("pidILF(nan)"), malformed("pidILF(nan)"));
+        assert_eq!(parse("pidILF(1/2)"), malformed("pidILF(1/2)"));
+        assert_eq!(parse("pidILF()"), malformed("pidILF()"));
+        assert_eq!(parse("pidIWP(True)"), vec![Op::PidIwp(true)]);
+        assert_eq!(parse("pidIWP( yes )"), vec![Op::PidIwp(true)]);
+        assert_eq!(parse("pidIWP(1)"), vec![Op::PidIwp(true)]);
+        assert_eq!(parse("pidIWP(no)"), vec![Op::PidIwp(false)]);
+        assert_eq!(parse("pidIWP(2)"), vec![Op::PidIwp(false)]);
+        assert_eq!(parse("pidIWP()"), vec![Op::PidIwp(false)]);
+    }
+
+    #[test]
+    fn pid_derivative_limit_reads_a_whole_number() {
+        assert_eq!(parse("pidDerivativeLimit(5)"), vec![Op::PidDerivativeLimit(5.0)]);
+        assert_eq!(parse("pidDerivativeLimit( +7 )"), vec![Op::PidDerivativeLimit(7.0)]);
+        assert_eq!(parse("pidDerivativeLimit(-3)"), vec![Op::PidDerivativeLimit(-3.0)]);
+        assert_eq!(
+            parse("pidDerivativeLimit(99999999999999999999)"),
+            vec![Op::PidDerivativeLimit(1e20)]
+        );
+        // Python's int() rejects a fraction, an exponent and an expression.
+        assert_eq!(parse("pidDerivativeLimit(5.5)"), malformed("pidDerivativeLimit(5.5)"));
+        assert_eq!(parse("pidDerivativeLimit(1e3)"), malformed("pidDerivativeLimit(1e3)"));
+        assert_eq!(parse("pidDerivativeLimit(2+3)"), malformed("pidDerivativeLimit(2+3)"));
+        assert_eq!(parse("pidDerivativeLimit(x)"), malformed("pidDerivativeLimit(x)"));
+    }
+
+    #[test]
+    fn tare_takes_the_channel_one_less_than_its_number() {
+        assert_eq!(parse("tare(1)"), vec![Op::Tare(Some(0))]);
+        assert_eq!(parse("tare(2)"), vec![Op::Tare(Some(1))]);
+        assert_eq!(parse("tare(3)"), vec![Op::Tare(Some(2))]);
+        assert_eq!(parse("tare(22)"), vec![Op::Tare(Some(21))]);
+        // int() truncates the number first, so 1.9 is channel 0.
+        assert_eq!(parse("tare(1.9)"), vec![Op::Tare(Some(0))]);
+        assert_eq!(parse("tare(0)"), vec![Op::Tare(None)]);
+        assert_eq!(parse("tare(-2)"), vec![Op::Tare(None)]);
+        assert_eq!(parse("tare(0.5)"), vec![Op::Tare(None)]);
+        assert_eq!(parse("tare(x)"), malformed("tare(x)"));
+        assert_eq!(parse("tare()"), malformed("tare()"));
+        assert_eq!(parse("tare(1e400)"), malformed("tare(1e400)"));
+    }
+
+    #[test]
+    fn playback_drop_mode_reads_an_integer() {
+        assert_eq!(parse("playbackdropmode(0)"), vec![Op::PlaybackDropMode(0)]);
+        assert_eq!(parse("playbackdropmode( 3 )"), vec![Op::PlaybackDropMode(3)]);
+        assert_eq!(parse("playbackdropmode(9)"), vec![Op::PlaybackDropMode(9)]);
+        assert_eq!(parse("playbackdropmode(1.0)"), malformed("playbackdropmode(1.0)"));
+        assert_eq!(parse("playbackdropmode(x)"), malformed("playbackdropmode(x)"));
+    }
+
+    #[test]
     fn other_commands_are_unsupported_with_their_text() {
-        for text in [
-            "pidRS(2)",
-            "pidILF(0.5)",
-            "pidIWP(true)",
-            "pidDerivativeLimit(5)",
-            "tare(1)",
-            "playbackdropmode(1)",
-            "slider(1,true)",
-            "resetCanvasColor",
-            "zoom(1)",
-        ] {
+        // pidRS needs the three stored ramp/soak sets, which PidSettings does not keep.
+        for text in ["pidRS(2)", "pidRS(Ramp)", "slider(1,true)", "resetCanvasColor", "zoom(1)"] {
             assert_eq!(parse(text), vec![Op::Unsupported(text.into())], "{text}");
         }
     }

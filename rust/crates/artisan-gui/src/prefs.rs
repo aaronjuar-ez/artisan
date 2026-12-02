@@ -48,6 +48,8 @@ pub struct Prefs {
     pub weblcds_on: bool,
     /// Port of the WebLCDs server.
     pub weblcds_port: u16,
+    /// Send alarm popups to the WebLCD clients (Artisan's `WebLCDsAlerts`).
+    pub weblcds_alerts: bool,
     /// Math formulas, under Artisan's own keys (`ETfunction`, `BTfunction`, `DeltaETfunction`,
     /// `DeltaBTfunction`). Empty means none.
     pub et_function: String,
@@ -77,6 +79,7 @@ impl Default for Prefs {
             background_path: String::new(),
             pid: PidSettings::for_mode('C'),
             weblcds_on: false,
+            weblcds_alerts: false,
             weblcds_port: crate::web_lcd::DEFAULT_PORT,
             et_function: String::new(),
             bt_function: String::new(),
@@ -114,6 +117,7 @@ impl Prefs {
             background_path: s.get_str("Gui/background", &d.background_path),
             pid: pid::settings_from_json(&s.get_str("Gui/pid", ""), &PidSettings::for_mode('C')),
             weblcds_on: s.get_bool("Gui/weblcds_on", d.weblcds_on),
+            weblcds_alerts: s.get_bool("Gui/weblcds_alerts", d.weblcds_alerts),
             weblcds_port: u16::try_from(s.get_i64("Gui/weblcds_port", i64::from(d.weblcds_port))).ok().filter(|p| *p > 0).unwrap_or(d.weblcds_port),
             et_function: app.et_function.clone(),
             bt_function: app.bt_function.clone(),
@@ -155,6 +159,7 @@ impl Prefs {
         out.set_str("Gui/pid", &pid::settings_to_json(&self.pid));
         out.set_bool("Gui/weblcds_on", self.weblcds_on);
         out.set_i64("Gui/weblcds_port", i64::from(self.weblcds_port));
+        out.set_bool("Gui/weblcds_alerts", self.weblcds_alerts);
         out
     }
 
@@ -234,6 +239,7 @@ mod tests {
             background_path: "/roasts/background.alog".into(),
             pid: pid_settings(),
             weblcds_on: true,
+            weblcds_alerts: true,
             weblcds_port: 9001,
             et_function: "Y1 + 2".into(),
             bt_function: String::new(),
@@ -323,10 +329,12 @@ mod tests {
     fn weblcds_settings_round_trip_and_default_off() {
         let d = Prefs::default();
         assert!(!d.weblcds_on);
+        assert!(!d.weblcds_alerts);
         assert_eq!(d.weblcds_port, 8080);
-        let set = Prefs { weblcds_on: true, weblcds_port: 9123, ..Prefs::default() };
+        let set = Prefs { weblcds_on: true, weblcds_alerts: true, weblcds_port: 9123, ..Prefs::default() };
         let back = Prefs::from_settings(&set.apply(&Settings::new()));
         assert!(back.weblcds_on);
+        assert!(back.weblcds_alerts);
         assert_eq!(back.weblcds_port, 9123);
     }
 }

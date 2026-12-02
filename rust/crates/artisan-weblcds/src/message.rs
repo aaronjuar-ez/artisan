@@ -31,7 +31,26 @@ pub struct LcdValues {
 pub struct Alert {
     pub text: String,
     pub title: Option<String>,
-    pub timeout: Option<u32>,
+    /// Seconds. Python sends whatever int it has, so negative values pass through; zero is omitted.
+    pub timeout: Option<i64>,
+}
+
+/// One WebLCD update, as `Canvas.updateWebLCDs` builds it.
+///
+/// `monitoring_only` is `flagon and not flagstart`. While only monitoring, a
+/// reading (BT or ET) is sent without the timer, because PID RS may set the
+/// timer then. A push with no reading (the timer alone, or an alert) keeps it.
+#[must_use]
+pub fn update_web_lcds(
+    bt: Option<String>,
+    et: Option<String>,
+    time: Option<String>,
+    monitoring_only: bool,
+    alert: Option<Alert>,
+) -> LcdValues {
+    let reading = bt.is_some() || et.is_some();
+    let time = if reading && monitoring_only { None } else { time };
+    LcdValues { bt, et, time, alert }
 }
 
 #[derive(Serialize)]
@@ -57,7 +76,7 @@ struct WireAlert<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     title: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    timeout: Option<u32>,
+    timeout: Option<i64>,
 }
 
 impl LcdValues {
@@ -159,6 +178,26 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(v.to_json(), r#"{"data":{},"alert":{"text":"Roast done"}}"#);
+    }
+
+    #[test]
+    fn update_drops_the_timer_only_for_readings_while_monitoring() {
+        let t = || Some("05:12".to_owned());
+        let reading = update_web_lcds(Some("1.0".into()), None, t(), true, None);
+        assert_eq!(reading.time, None);
+        let recording = update_web_lcds(Some("1.0".into()), None, t(), false, None);
+        assert_eq!(recording.time.as_deref(), Some("05:12"));
+        let timer_only = update_web_lcds(None, None, t(), true, None);
+        assert_eq!(timer_only.time.as_deref(), Some("05:12"));
+    }
+
+    #[test]
+    fn negative_timeout_is_sent_as_python_does() {
+        let v = LcdValues {
+            alert: Some(Alert { text: "x".into(), title: None, timeout: Some(-5) }),
+            ..Default::default()
+        };
+        assert_eq!(v.to_json(), r#"{"data":{},"alert":{"text":"x","timeout":-5}}"#);
     }
 
     #[test]

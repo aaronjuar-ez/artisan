@@ -229,6 +229,8 @@ fn replay_config(c: &Value) -> ReplayConfig {
         fuji_device: c["fuji"].as_bool().unwrap(),
         auto_charge: c["auto_charge"].as_bool().unwrap(),
         sample_interval: c["delay"].as_f64().unwrap() / 1000.0,
+        replay_drop_type: 0,
+        background_playback_drop: false,
     }
 }
 

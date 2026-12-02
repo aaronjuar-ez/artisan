@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 
 use artisan_recorder::Readout;
 use artisan_units::string_from_seconds;
-use artisan_weblcds::{LcdStyle, LcdValues, WebLcdServer};
+use artisan_weblcds::{Alert, LcdStyle, LcdValues, WebLcdServer, update_web_lcds};
 use tokio::runtime::{Builder, Runtime};
 
 /// Port the server listens on when none is set (Artisan's `WebLCDsPort`).
@@ -14,6 +14,10 @@ pub const DEFAULT_PORT: u16 = 8080;
 
 /// Decimal places of the LCD readings (Artisan's default `LCDdecimalplaces`).
 const LCD_DECIMALS: usize = 1;
+
+/// Seconds an alarm popup stays up on the clients (Artisan's default `alarm_popup_timout`). The
+/// GUI has no setting for it yet, so this is fixed.
+pub const ALARM_POPUP_TIMEOUT: i64 = 10;
 
 /// A running WebLCDs server.
 pub struct WebLcdHost {
@@ -53,13 +57,22 @@ impl WebLcdHost {
 }
 
 /// The values one sample pushes: BT and ET as the LCDs show them, and the timer once CHARGE is set.
+/// While only monitoring (not recording) the timer is left out, as `updateWebLCDs` does.
 pub fn sample_values(readout: &Readout) -> LcdValues {
-    LcdValues {
-        bt: Some(lcd_text(readout.bt)),
-        et: Some(lcd_text(readout.et)),
-        time: readout.elapsed_since_charge.map(timer_text),
-        alert: None,
-    }
+    update_web_lcds(
+        Some(lcd_text(readout.bt)),
+        Some(lcd_text(readout.et)),
+        readout.elapsed_since_charge.map(timer_text),
+        !readout.recording,
+        None,
+    )
+}
+
+/// An alarm popup for the clients, as `showAlarmPopup` sends it: the text with no title, and the
+/// alarm popup timeout. `text` is the whole alarm string, `#` parts included, as Python sends it.
+pub fn alarm_popup_values(text: &str) -> LcdValues {
+    let alert = Alert { text: text.to_owned(), title: None, timeout: Some(ALARM_POPUP_TIMEOUT) };
+    update_web_lcds(None, None, None, false, Some(alert))
 }
 
 /// A reading as the LCDs show it: fixed decimals, or dashes when it is missing, not finite, or
@@ -132,10 +145,27 @@ mod tests {
         assert_eq!(before.bt.as_deref(), Some("185.2"));
         assert_eq!(before.et.as_deref(), Some("210.0"));
         assert_eq!(before.time, None);
-        let after = sample_values(&readout(None, Some(211.0), Some(65.0)));
+        let mut recording = readout(None, Some(211.0), Some(65.0));
+        recording.recording = true;
+        let after = sample_values(&recording);
         assert_eq!(after.bt.as_deref(), Some("-.-"));
         assert_eq!(after.time.as_deref(), Some("01:05"));
         assert!(after.alert.is_none());
+    }
+
+    #[test]
+    fn monitoring_only_sample_leaves_out_the_timer() {
+        // Before START the timer may come from PID RS, so a reading does not carry it.
+        let monitoring = sample_values(&readout(Some(150.0), Some(160.0), Some(30.0)));
+        assert_eq!(monitoring.time, None);
+        assert_eq!(monitoring.bt.as_deref(), Some("150.0"));
+        assert_eq!(monitoring.to_json(), r#"{"data":{"bt":"150.0","et":"160.0"}}"#);
+    }
+
+    #[test]
+    fn alarm_popup_is_text_with_the_alarm_timeout() {
+        let v = alarm_popup_values("Charge now#comment");
+        assert_eq!(v.to_json(), r#"{"data":{},"alert":{"text":"Charge now#comment","timeout":10}}"#);
     }
 
     #[test]

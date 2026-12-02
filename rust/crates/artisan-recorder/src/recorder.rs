@@ -179,6 +179,10 @@ enum Queued {
 
 const NOT_SET: [i64; 8] = [-1, 0, 0, 0, 0, 0, 0, 0];
 
+/// Length of `aw.channel_tare_values`: ET, BT and 2 channels for each of the 10 extra devices
+/// (`nLCDS`). Channels past it are ignored, as Python's list index fails there.
+pub const TARE_CHANNELS: usize = 2 + 2 * 10;
+
 fn opt(v: f64) -> Option<f64> {
     if v == DROPOUT {
         None
@@ -244,6 +248,15 @@ fn ingest(
     v
 }
 
+/// The median of a short slice, as `numpy.median`: the middle value, or the mean of the two middle
+/// values.
+fn median(values: &[f64]) -> f64 {
+    let mut v = values.to_vec();
+    v.sort_by(f64::total_cmp);
+    let n = v.len();
+    if n % 2 == 1 { v[n / 2] } else { (v[n / 2 - 1] + v[n / 2]) / 2.0 }
+}
+
 /// The arrays and realtime values one formula sees: Python's `eval_math_expression` with an
 /// `RTsname`. `s` holds the arrays as they are when the formula runs in `sample_processing`.
 fn math_context(
@@ -253,6 +266,7 @@ fn math_context(
     phases: [i64; 4],
     settings: &RecorderSettings,
     rt: &RealTime,
+    channel_tare: &[f64],
 ) -> Context {
     let readings = |v: &[f64]| -> Vec<Option<f64>> { v.iter().map(|&x| Some(x)).collect() };
     Context {
@@ -274,6 +288,7 @@ fn math_context(
         auto_dry: settings.auto_dry,
         mode_celsius: settings.mode == TempMode::C,
         extradevices: s.extra.len(),
+        channel_tare: channel_tare.to_vec(),
         ..Context::default()
     }
 }
@@ -375,6 +390,8 @@ pub struct Recorder {
     /// `rateofchange1` and `rateofchange2`: the ET and BT RoR the next sample's formulas see as
     /// R1 and R2 (the plotted value before the display limits).
     ror: [f64; 2],
+    /// `aw.channel_tare_values`: index 0 ET, 1 BT, then the extra channels (`T1..` in formulas).
+    channel_tare: Vec<f64>,
 }
 
 impl Recorder {
@@ -403,6 +420,7 @@ impl Recorder {
             after_tp: false,
             phases,
             ror: [0.0; 2],
+            channel_tare: vec![0.0; TARE_CHANNELS],
         }
     }
 
@@ -414,6 +432,49 @@ impl Recorder {
     /// Replaces the settings. Takes effect from the next sample.
     pub fn set_settings(&mut self, settings: RecorderSettings) {
         self.settings = settings;
+    }
+
+    /// Tare values by channel (`aw.channel_tare_values`): 0 ET, 1 BT, then the two channels of
+    /// each extra device. `T1..` in formulas read them.
+    pub fn channel_tare(&self) -> &[f64] {
+        &self.channel_tare
+    }
+
+    /// `setTare` in main.py, for channel `channel` (0 ET, 1 BT, 2 and up the extra channels; the
+    /// Artisan command `tare(n)` passes `n - 1`). While monitoring, the tare is the median of the
+    /// last three readings of the channel. Its formula is blank, so the value replaces the tare.
+    /// With a formula the reading is added to the tare, as Python does. Without monitoring the
+    /// tare is reset to 0. A channel without an extra device, or past [`TARE_CHANNELS`], changes
+    /// nothing while monitoring.
+    pub fn set_tare(&mut self, channel: usize) {
+        if channel >= TARE_CHANNELS {
+            return;
+        }
+        if !self.flagon {
+            self.channel_tare[channel] = 0.0;
+            return;
+        }
+        let s = if self.flagstart { &self.rec } else { &self.mon };
+        let (readings, blank) = match channel {
+            0 => (&s.et.raw, self.settings.et_function.is_blank()),
+            1 => (&s.bt.raw, self.settings.bt_function.is_blank()),
+            _ => {
+                let Some(extra) = s.extra.get((channel - 2) / 2) else { return };
+                let first = channel % 2 == 0;
+                let blank = match self.settings.extra_math.get((channel - 2) / 2) {
+                    None => true,
+                    Some(m) if first => m.expression1.is_blank(),
+                    Some(m) => m.expression2.is_blank(),
+                };
+                (if first { &extra.ch1.raw } else { &extra.ch2.raw }, blank)
+            }
+        };
+        let last = &readings[readings.len().saturating_sub(3)..];
+        if last.is_empty() {
+            return;
+        }
+        let stable = median(last);
+        self.channel_tare[channel] = if blank { stable } else { self.channel_tare[channel] + stable };
     }
 
     /// True between [`start_monitoring`](Self::start_monitoring) and
@@ -583,14 +644,14 @@ impl Recorder {
                 if !m.expression1.is_blank() {
                     rt.name = format!("Y{}", 2 * j + 3);
                     rt.value = Some(raw1[j]);
-                    let ctx = math_context(s, t, timeindex, phases, settings, &rt);
+                    let ctx = math_context(s, t, timeindex, phases, settings, &rt, &self.channel_tare);
                     e1 = m.expression1.eval(&ctx);
                     rt.extra_temp1[j] = e1;
                 }
                 if !m.expression2.is_blank() {
                     rt.name = format!("Y{}", 2 * j + 4);
                     rt.value = Some(raw2[j]);
-                    let ctx = math_context(s, t, timeindex, phases, settings, &rt);
+                    let ctx = math_context(s, t, timeindex, phases, settings, &rt, &self.channel_tare);
                     e2 = m.expression2.eval(&ctx);
                     rt.extra_temp2[j] = e2;
                 }
@@ -613,7 +674,7 @@ impl Recorder {
         if !settings.et_function.is_blank() {
             rt.name = "Y1".into();
             rt.value = Some(et_r);
-            let ctx = math_context(s, t, timeindex, phases, settings, &rt);
+            let ctx = math_context(s, t, timeindex, phases, settings, &rt, &self.channel_tare);
             et_rt = settings.et_function.eval(&ctx);
             rt.temp1 = et_rt;
         }
@@ -621,7 +682,7 @@ impl Recorder {
         if !settings.bt_function.is_blank() {
             rt.name = "Y2".into();
             rt.value = Some(bt_r);
-            let ctx = math_context(s, t, timeindex, phases, settings, &rt);
+            let ctx = math_context(s, t, timeindex, phases, settings, &rt, &self.channel_tare);
             bt_rt = settings.bt_function.eval(&ctx);
             rt.temp2 = bt_rt;
         }
@@ -645,14 +706,14 @@ impl Recorder {
             if !settings.delta_et_function.is_blank() {
                 rt.name = "R1".into();
                 rt.value = Some(raw_et);
-                let ctx = math_context(s, t, timeindex, phases, settings, &rt);
+                let ctx = math_context(s, t, timeindex, phases, settings, &rt, &self.channel_tare);
                 et_rate = settings.delta_et_function.eval(&ctx);
             }
             rt.ror1 = et_rate;
             if !settings.delta_bt_function.is_blank() {
                 rt.name = "R2".into();
                 rt.value = Some(raw_bt);
-                let ctx = math_context(s, t, timeindex, phases, settings, &rt);
+                let ctx = math_context(s, t, timeindex, phases, settings, &rt, &self.channel_tare);
                 bt_rate = settings.delta_bt_function.eval(&ctx);
             }
         }
@@ -1412,5 +1473,90 @@ mod tests {
         assert_eq!(p.timeindex()[0], 2);
         let round_trip = Profile::from_alog_str(&p.to_alog_string()).unwrap();
         assert_eq!(round_trip.timex(), p.timex());
+    }
+
+    /// Settings with the input filters off, so the stored readings are the ones pushed.
+    fn unfiltered() -> RecorderSettings {
+        let mut st = settings();
+        st.skip_input_filter = true;
+        st
+    }
+
+    #[test]
+    fn tare_is_the_median_of_the_last_three_readings_while_recording() {
+        let (mut r, _) = rec_with_clock();
+        r.set_settings(unfiltered());
+        r.start_recording().unwrap();
+        for (i, et) in [100.0, 130.0, 110.0, 120.0].into_iter().enumerate() {
+            r.push_sample(i as f64, Some(et), Some(150.0), &[]);
+        }
+        r.set_tare(0);
+        // The last three ET readings are 130, 110, 120: their median is 120.
+        assert_eq!(r.channel_tare()[0], 120.0);
+        r.set_tare(1);
+        assert_eq!(r.channel_tare()[1], 150.0);
+        assert_eq!(r.channel_tare()[2..], [0.0; TARE_CHANNELS - 2]);
+    }
+
+    #[test]
+    fn tare_median_of_two_readings_is_their_mean() {
+        let (mut r, _) = rec_with_clock();
+        r.set_settings(unfiltered());
+        r.start_recording().unwrap();
+        r.push_sample(0.0, Some(100.0), Some(150.0), &[]);
+        r.push_sample(1.0, Some(101.0), Some(150.0), &[]);
+        r.set_tare(0);
+        assert_eq!(r.channel_tare()[0], 100.5);
+    }
+
+    #[test]
+    fn tare_with_a_formula_adds_the_reading_to_the_tare() {
+        let (mut r, _) = rec_with_clock();
+        let mut st = unfiltered();
+        // A formula that keeps the reading: a non-blank formula makes the tare accumulate.
+        st.et_function = MathFormula::new("Y1");
+        r.set_settings(st);
+        r.start_recording().unwrap();
+        r.push_sample(0.0, Some(100.0), Some(150.0), &[]);
+        r.set_tare(0);
+        assert_eq!(r.channel_tare()[0], 100.0);
+        r.set_tare(0);
+        assert_eq!(r.channel_tare()[0], 200.0);
+    }
+
+    #[test]
+    fn tare_of_extra_channels_and_out_of_range_channels() {
+        let (mut r, _) = rec_with_clock();
+        r.set_settings(unfiltered());
+        r.start_recording().unwrap();
+        for i in 0..3 {
+            let pair = artisan_devices::ChannelPair { first: Some(50.0), second: Some(60.0) };
+            r.push_sample(i as f64, Some(100.0), Some(150.0), &[pair]);
+        }
+        r.set_tare(2);
+        r.set_tare(3);
+        assert_eq!(r.channel_tare()[2], 50.0);
+        assert_eq!(r.channel_tare()[3], 60.0);
+        // Device 1 does not exist: nothing changes, and nothing panics.
+        r.set_tare(4);
+        r.set_tare(TARE_CHANNELS);
+        assert_eq!(r.channel_tare()[4], 0.0);
+    }
+
+    #[test]
+    fn tare_resets_to_zero_when_not_monitoring() {
+        let (mut r, _) = rec_with_clock();
+        r.set_settings(unfiltered());
+        r.start_recording().unwrap();
+        r.push_sample(0.0, Some(100.0), Some(150.0), &[]);
+        r.set_tare(0);
+        assert_eq!(r.channel_tare()[0], 100.0);
+        let _ = r.stop_recording();
+        let _ = r.stop_monitoring();
+        r.set_tare(1);
+        assert_eq!(r.channel_tare()[0], 100.0, "only the given channel is reset");
+        assert_eq!(r.channel_tare()[1], 0.0);
+        r.set_tare(0);
+        assert_eq!(r.channel_tare()[0], 0.0);
     }
 }

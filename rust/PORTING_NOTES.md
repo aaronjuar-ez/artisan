@@ -533,6 +533,22 @@ Supported (ported from Python's argument parsing):
 - `replayLookahead(n)`, `playbackmode(n)` (sets the replay type and the app
   playback toggle through `playback_request`), `playback(n,bool)` and
   `ramp(n,bool)` for event types 1 to 4.
+- `pidDerivativeLimit(n)`, `pidILF(x)`, `pidIWP(bool)`: stored in `PidSettings`
+  as `derivative_limit`, `integral_limit_factor` and `integral_windup_prevention`
+  (defaults 500, 1 and true, as pid_control.py), applied to the PID and saved in
+  the PID preferences as Python saves them. `pidDerivativeLimit` reads a whole
+  number (any size) and clamps it to 0 or above. `pidILF` clamps to 0..1. Python's
+  `1e400` is infinity, so it reads as 1; the port does the same. `pidIWP` is
+  false for any word but yes/true/t/1 (case-insensitive) and never reports an error.
+- `tare(n)`: `Recorder::set_tare` keeps `channel_tare` (Python
+  `channel_tare_values`) and feeds it to the `T1..` formula names. `tare(1)` is ET,
+  `tare(2)` BT, then two channels per extra device. The value is the median of the
+  last three readings of the channel. Python's `int(n) - 1` applies, so `tare(1.9)`
+  is ET. A channel with no extra device, or past the 22 Python keeps, changes
+  nothing while monitoring. Without monitoring it is still reset to 0.
+- `playbackdropmode(n)`: sets `replay_drop_type` and `background_playback_drop`
+  in `ReplayConfig` (0 off, 1 time, 2 BT, 3 ET), with Python's messages. Other
+  numbers do nothing.
 - `_` in a piece reads as `lastArtisanResult`: 1 or 0 after `PIDon`, `PIDoff`,
   `PIDtoggle`; `0` before any. It is replaced piece by piece as in Python.
 
@@ -545,12 +561,14 @@ Not supported (say "is not supported yet" on the message line):
   GUI has no such windows or canvas colours (DESIGN.md).
 - `slider(n,bool)`: Python sets the visibility of an event slider (or the PID
   SV slider with 5). It does not move a slider, and the GUI does not hide sliders.
-- `pidRS(n)`: Python selects one of several ramp/soak sets by number or label.
-  `PidSettings` holds one table.
-- `pidDerivativeFilter`, `pidDerivativeLimit`, `pidILF`, `pidIWP`, `pidIRoC`:
-  `PidSettings` has none of these fields.
-- `tare(n)`: the device layer has no tare.
-- `playbackdropmode(n)`: `ReplayConfig` has no DROP playback.
+- `pidRS(n)`: Python selects one of three stored ramp/soak sets by number or label
+  (`RSLen` = 3, `RS_svLabels` and the other `RS_*` lists, main.py:18718). The port
+  keeps one table (`PidSettings.label` and `rows`) and no stored sets, so it
+  cannot select one.
+- `pidDerivativeFilter`, `pidIRoC`: `PidSettings` has no fields for these yet.
+- `playbackdropmode(n)` stores the DROP setting, but the replay of the background's
+  DROP (canvas.py `playbackdrop`, which moves `autoDropIdx`) is not ported, so
+  the setting has no effect yet.
 - `$` (the state of the pressed button) is not substituted.
 - Python has no `playback(bool)`. Its global playback switch is `playbackmode(n)`.
 
@@ -560,7 +578,11 @@ Deviations from Python:
 - Unreadable arguments show "Could not read ..." on the message line. Python logs
   them and does nothing. Out-of-range values (for example `pidmode(7)`) do nothing
   in both.
-- Python's "Artisan Command: ..." echo lines are not shown.
+- Python's "Artisan Command: ..." echo lines are not shown (`pidRS`, `tare`).
+- `tare(n)` with n below 1 does nothing. Python passes `-1` or lower to
+  `setTare`, which indexes the lists from the end (main.py:4879-4903). Not ported.
+- `tare` keeps the values in memory only. Python saves `ChannelTares`
+  (main.py:20901).
 - `pidSource(n)` with n of 2 or more asks for extra device curves, which the
   software PID does not read here, so its process value is absent.
 - `pidLookahead` with a negative value is reported, not stored. `p-i-d` gains
@@ -569,6 +591,16 @@ Deviations from Python:
   `pidWeights`.
 
 Python bugs and quirks found (mirrored, none crash):
+- `tare(n)` without monitoring resets that channel's tare to 0 (main.py:4903).
+  The `else` belongs to `if self.qmc.flagon`, so the tare is cleared, not kept.
+  With a formula on the channel, each further tare adds the new median to the old
+  tare (main.py:4901), so repeating it grows the value.
+- `pidRS(n)` has dead code: for devices 0 and 26 the nested
+  `if self.ser.controlETpid[0] in {0,1,4}: pass` does nothing (main.py:10444-10447).
+  `pidRS(0)` and below do nothing on other devices, since the `rs > 0` test fails.
+- `pidDerivativeLimit(5.5)` fails: `int()` rejects a fraction, so nothing is set
+  (main.py:10019). `pidILF` uses `float(eval(...))`, so `1/2` works in Python. The
+  port reads plain literals only, as for the other commands.
 - `popup(hello, world)` shows nothing: the timeout does not read, so Python's
   fallback raises and the log gets the error. The port reports "Could not read".
   The same happens for a quoted message with a non-numeric timeout.
@@ -582,9 +614,12 @@ Python bugs and quirks found (mirrored, none crash):
 - `PIDon` sets `lastArtisanResult` only while monitoring. The PID still switches
   on when not monitoring.
 
-Tests: `command.rs` has 16 new parser tests and one updated (`other_commands_*`).
-`live.rs` has 11 new session tests, covering the sleep hold-back, `_`, the SV
-and PID settings, playback and the malformed cases.
+Tests: `command.rs` has four new parser tests (`pid_integral_limit_*`,
+`pid_derivative_limit_*`, `tare_*`, `playback_drop_mode_*`) and `other_commands_*`
+keeps only the commands still unsupported. `live.rs` has five new session tests
+(`pid_limits_*`, `bad_pid_limit_*`, `playback_drop_mode_*`, `tare_*`), and the
+unsupported-command test now uses `pidRS`. `recorder.rs` has five tare tests
+(median, mean of two, formula accumulation, extra channels, reset).
 
 ### Roast properties screen (artisan-ui-properties)
 One quiet form driven only through `RoastEdits::apply`/`commit`, so
@@ -654,10 +689,49 @@ GUI integration (artisan-gui `web_lcd.rs`):
   not Python's `WebLCDs/active` keys.
 - The server runs on its own one-thread Tokio runtime, so the frame loop only
   pushes values. Every sample that `poll_live` takes pushes BT and ET (one
-  decimal, dashes when missing or outside -100..1000) and the timer once CHARGE
-  is set. The timer is `mm:ss` as Python's `stringfromseconds`.
-- Not ported to the GUI yet: alarm popups (`WebLCDsAlerts`), and the
-  monitoring-only timer rule in `updateWebLCDs`.
+  decimal, dashes when missing or outside -100..1000). The timer (`mm:ss` as
+  Python's `stringfromseconds`) is sent once CHARGE is set, but only while
+  recording (see the monitoring rule below).
+- Payloads are built by `artisan_weblcds::update_web_lcds`, which mirrors
+  `Canvas.updateWebLCDs` (canvas.py:4132). `tests/web_lcd_reference.rs` checks
+  17 cases against the Python output in `tests/fixtures/update_web_lcds.json`,
+  which `tests/gen_python_reference.py` makes by running the extracted function
+  (`python3 -I tests/gen_python_reference.py <repo root> <out.json>`).
+- Monitoring-only timer rule (ported): a push with BT or ET while
+  `flagon and not flagstart` (monitoring, not recording; `Readout.recording`
+  is false) sends no `time`. A timer-only push keeps it. Python's reason is that
+  PID RS may set the timer while only monitoring (canvas.py:4136-4138).
+- Alarm popups (ported, `WebLCDsAlerts`): the Alarm Popups setting is in the
+  WebLCDs row of the Device panel, disabled while WebLCDs is off. It is
+  `Gui/weblcds_alerts` (default off, as main.py:1583). When it is on, each
+  popup action (alarm action 0, and ramp/soak rows with action 0) is sent as
+  `{"data":{},"alert":{"text":...,"timeout":10}}`. The text is the whole alarm
+  string, `#` parts included. The timeout is the alarm popup timeout, fixed at
+  10 (canvas.py:2021; the GUI has no setting for it yet). No title is sent.
+  Silent alarms (`alarms(false)`) raise no popup, as `processAlarm` does. The
+  popups are queued by `LiveSession::take_popups` and sent by `poll_live` before
+  the sample.
+- Python quirks mirrored:
+  - The alert is the last message the server stores, so a page that connects
+    later gets the alert replayed until the next push (weblcds.py:105, 126-128).
+    The Rust server does the same (`WebLcdServer::push`).
+  - Python sends the whole alarm string to the popup (canvas.py:5941 splits
+    `alarm_description` for the call-program action only, and canvas.py:5943
+    emits `string`). So a `#comment` shows on the desktop and web popups. The
+    Rust port keeps this.
+  - A popup with a zero or missing timeout omits `timeout`. A negative one is sent
+    as a negative number. `Alert.timeout` is `i64` for this.
+  - An empty alert text is still sent (`alertText is not None`).
+- Python bugs and gaps found in the same code (not copied):
+  - The `popup(<m>[,<t>])` command (main.py:10068 and :10076) also goes through
+    `showAlarmPopup`, so it also reaches the WebLCD clients when the setting is
+    on. The Rust `popup()` command (`command.rs`) only writes to the message line,
+    so it does not reach the web clients yet.
+- Not ported yet (same function, outside this change):
+  - The reset to dashes when monitoring stops (`updateWebLCDs(bt=resLCD,
+    et=resLCD)`, canvas.py:13213) and the `00:00` reset (canvas.py:7713).
+  - The desktop alarm popup is a modal `ArtisanMessageBox` (canvas.py:4177-4180).
+    The GUI shows popup alarms only on the message line, as before.
 
 ## Screens in the desktop app
 

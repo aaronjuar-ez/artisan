@@ -9,6 +9,6 @@ mod message;
 mod page;
 mod server;
 
-pub use message::{Alert, LcdValues};
+pub use message::{Alert, LcdValues, update_web_lcds};
 pub use page::render_page;
 pub use server::{LcdStyle, WebLcdError, WebLcdServer};

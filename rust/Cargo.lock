@@ -460,6 +460,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "artisan-ui-alarms"
+version = "0.1.0"
+dependencies = [
+ "artisan-alarms",
+ "artisan-ui",
+ "egui",
+ "serde_json",
+]
+
+[[package]]
 name = "artisan-ui-comparator"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,174 @@
+{
+  "source": "src/artisanlib/canvas.py tgraphcanvas.updateWebLCDs",
+  "cases": [
+    {
+      "name": "empty call sends an empty data object",
+      "flagon": false,
+      "flagstart": false,
+      "args": {},
+      "expected": "{\"data\":{}}"
+    },
+    {
+      "name": "recording reading sends bt, et and time",
+      "flagon": true,
+      "flagstart": true,
+      "args": {
+        "bt": "123.4",
+        "et": "150.2",
+        "time": "05:12"
+      },
+      "expected": "{\"data\":{\"bt\":\"123.4\",\"et\":\"150.2\",\"time\":\"05:12\"}}"
+    },
+    {
+      "name": "monitoring only drops the timer from a reading",
+      "flagon": true,
+      "flagstart": false,
+      "args": {
+        "bt": "123.4",
+        "et": "150.2",
+        "time": "05:12"
+      },
+      "expected": "{\"data\":{\"bt\":\"123.4\",\"et\":\"150.2\"}}"
+    },
+    {
+      "name": "monitoring only keeps a timer-only push",
+      "flagon": true,
+      "flagstart": false,
+      "args": {
+        "time": "00:00"
+      },
+      "expected": "{\"data\":{\"time\":\"00:00\"}}"
+    },
+    {
+      "name": "monitoring only with only et drops the timer",
+      "flagon": true,
+      "flagstart": false,
+      "args": {
+        "et": "-.-",
+        "time": "01:00"
+      },
+      "expected": "{\"data\":{\"et\":\"-.-\"}}"
+    },
+    {
+      "name": "idle reading keeps the timer (flagon false)",
+      "flagon": false,
+      "flagstart": false,
+      "args": {
+        "bt": "99.0",
+        "et": "98.0",
+        "time": "00:10"
+      },
+      "expected": "{\"data\":{\"bt\":\"99.0\",\"et\":\"98.0\",\"time\":\"00:10\"}}"
+    },
+    {
+      "name": "partial reading with only bt",
+      "flagon": true,
+      "flagstart": true,
+      "args": {
+        "bt": "  9.0"
+      },
+      "expected": "{\"data\":{\"bt\":\"  9.0\"}}"
+    },
+    {
+      "name": "dashes are sent verbatim",
+      "flagon": true,
+      "flagstart": true,
+      "args": {
+        "bt": "-.-",
+        "et": "-.-"
+      },
+      "expected": "{\"data\":{\"bt\":\"-.-\",\"et\":\"-.-\"}}"
+    },
+    {
+      "name": "alert text only",
+      "flagon": false,
+      "flagstart": false,
+      "args": {
+        "alertText": "Roast done"
+      },
+      "expected": "{\"data\":{},\"alert\":{\"text\":\"Roast done\"}}"
+    },
+    {
+      "name": "alert with title and timeout",
+      "flagon": true,
+      "flagstart": false,
+      "args": {
+        "alertText": "Charge now",
+        "alertTitle": "Alarm",
+        "alertTimeout": 10
+      },
+      "expected": "{\"data\":{},\"alert\":{\"text\":\"Charge now\",\"title\":\"Alarm\",\"timeout\":10}}"
+    },
+    {
+      "name": "empty title is omitted",
+      "flagon": true,
+      "flagstart": true,
+      "args": {
+        "alertText": "Charge now",
+        "alertTitle": "",
+        "alertTimeout": 10
+      },
+      "expected": "{\"data\":{},\"alert\":{\"text\":\"Charge now\",\"timeout\":10}}"
+    },
+    {
+      "name": "zero timeout is omitted",
+      "flagon": true,
+      "flagstart": true,
+      "args": {
+        "alertText": "Roast done",
+        "alertTimeout": 0
+      },
+      "expected": "{\"data\":{},\"alert\":{\"text\":\"Roast done\"}}"
+    },
+    {
+      "name": "negative timeout is sent",
+      "flagon": true,
+      "flagstart": true,
+      "args": {
+        "alertText": "Roast done",
+        "alertTimeout": -5
+      },
+      "expected": "{\"data\":{},\"alert\":{\"text\":\"Roast done\",\"timeout\":-5}}"
+    },
+    {
+      "name": "empty alert text is still sent",
+      "flagon": true,
+      "flagstart": true,
+      "args": {
+        "alertText": ""
+      },
+      "expected": "{\"data\":{},\"alert\":{\"text\":\"\"}}"
+    },
+    {
+      "name": "non-ASCII alert text is escaped",
+      "flagon": true,
+      "flagstart": true,
+      "args": {
+        "alertText": "Ambient 23\u00b0C \u2013 \u201cready\u201d",
+        "alertTimeout": 10
+      },
+      "expected": "{\"data\":{},\"alert\":{\"text\":\"Ambient 23\\u00b0C \\u2013 \\u201cready\\u201d\",\"timeout\":10}}"
+    },
+    {
+      "name": "astral character uses a surrogate pair",
+      "flagon": true,
+      "flagstart": true,
+      "args": {
+        "alertText": "\ud83d\udd25"
+      },
+      "expected": "{\"data\":{},\"alert\":{\"text\":\"\\ud83d\\udd25\"}}"
+    },
+    {
+      "name": "alert with a monitoring reading drops the timer",
+      "flagon": true,
+      "flagstart": false,
+      "args": {
+        "bt": "150.0",
+        "time": "02:00",
+        "alertText": "Check",
+        "alertTimeout": 10
+      },
+      "expected": "{\"data\":{\"bt\":\"150.0\"},\"alert\":{\"text\":\"Check\",\"timeout\":10}}"
+    }
+  ]
+}

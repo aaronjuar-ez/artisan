@@ -522,7 +522,15 @@ impl ArtisanApp {
             return;
         };
         live.set_allow_programs(self.prefs.allow_programs);
-        match live.poll_with(background) {
+        let polled = live.poll_with(background);
+        // Alarm popups go to the clients before the sample, as processAlarm runs before the LCD update.
+        let popups = live.take_popups();
+        if let Some(host) = self.weblcds.as_ref().filter(|_| self.prefs.weblcds_alerts) {
+            for text in &popups {
+                host.push(&web_lcd::alarm_popup_values(text));
+            }
+        }
+        match polled {
             Ok(true) => {
                 if let Some(host) = self.weblcds.as_ref() {
                     host.push(&web_lcd::sample_values(&live.recorder().readout()));
@@ -1086,6 +1094,7 @@ impl ArtisanApp {
                 None => "page at /artisan".to_owned(),
             };
             ui.label(RichText::new(status).color(secondary));
+            ui.add_enabled(on, egui::Checkbox::new(&mut self.prefs.weblcds_alerts, "Alarm popups"));
         });
         if toggle_weblcds {
             if self.weblcds.is_some() {
