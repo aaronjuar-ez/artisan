@@ -478,3 +478,31 @@ outputs. It includes a numpy.polyfit-compatible least-squares fit.
   rank-deficient time fit leaves the samples unchanged.
 - Not ported: copying targets from the background profile via table-header
   clicks (UI gestures).
+
+## Background profile in the app
+
+Load a .alog/.json/.csv as background, draw it in pale tints behind the
+roast, align on CHARGE/DRY/FCs/DROP, nudge by ±1/±10 s and ±1/±5°, project
+the live ET/BT ahead, replay its events, and show background values under the
+readouts ("BG"). Screenshot: `docs/background.png`, with a shifted copy of
+the sample as background.
+- Projections use the recorder's plotted (smoothed, limited) RoR, because
+  the unfiltered series is not exposed. Only the linear mode is offered.
+- Playback is by time only, with ramps off. The 10 s detection window and the
+  all-custom-types defaults have not been checked against Python's defaults.
+
+## Math expressions (artisan-mathexpr)
+
+A safe parser and evaluator (no eval) for Artisan's symbolic formulas,
+including Artisan's series-name rewriting (Y/R/t/b/B/E/P/F/T, `[±k]`
+shifts, `{expr}` braces and event keys). It matches the real
+`eval_math_expression` on 1,470 evaluations (random and hand-written,
+across background, AUC, realtime and offset contexts) to 1e-9, with identical
+-1 results.
+- Only names in Artisan's namespace exist: min, max, abs, trigonometry, exp,
+  log, sqrt, radians, degrees, pow, bit, pi and e. `round`, `int` and the F/C
+  helpers return -1, as in Artisan.
+- Not supported: extra background curves B3+, complex literals, bitwise
+  operators and keyword arguments.
+- Pure evaluator: plotter-stack side effects and error logging are not
+  emulated. Not wired into the recorder or alarms yet.
