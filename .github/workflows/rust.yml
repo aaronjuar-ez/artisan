@@ -19,7 +19,7 @@ jobs:
         working-directory: rust
     env:
       # Add `--exclude <crate>` entries here while a crate is pushed unfinished.
-      WIP_EXCLUDES: ""
+      WIP_EXCLUDES: "--exclude artisan-gui --exclude artisan-mathexpr --exclude artisan-transposer --exclude artisan-weblcds"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master

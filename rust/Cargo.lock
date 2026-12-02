@@ -301,6 +301,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "artisan-mathexpr"
+version = "0.1.0"
+
+[[package]]
 name = "artisan-modbus"
 version = "0.1.0"
 dependencies = [
@@ -409,6 +413,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "artisan-transposer"
+version = "0.1.0"
+
+[[package]]
 name = "artisan-ui"
 version = "0.1.0"
 dependencies = [
@@ -459,6 +467,10 @@ dependencies = [
 
 [[package]]
 name = "artisan-units"
+version = "0.1.0"
+
+[[package]]
+name = "artisan-weblcds"
 version = "0.1.0"
 
 [[package]]
