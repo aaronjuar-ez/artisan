@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Artisan">
+<title>Artisan WebLCDs</title>
+<style>
+:root {
+  --canvas: #FAFAFA;
+  --panel: #FFFFFF;
+  --text: #222222;
+  --muted: #999999;
+  --hairline: #E6E6E6;
+  --sans: Arial, Helvetica, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --canvas: #111111;
+    --panel: #181818;
+    --text: #E8E8E8;
+    --muted: #999999;
+    --hairline: #2A2A2A;
+  }
+}
+:root[data-theme="dark"] {
+  --canvas: #111111;
+  --panel: #181818;
+  --text: #E8E8E8;
+  --muted: #999999;
+  --hairline: #2A2A2A;
+}
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; padding: 0; }
+body {
+  background: var(--canvas);
+  color: var(--text);
+  font: 13px/1.4 var(--sans);
+  -webkit-text-size-adjust: none;
+  overflow: hidden;
+}
+.page {
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  box-sizing: border-box;
+}
+.bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: 40px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--hairline);
+  color: var(--muted);
+  font-size: 13px;
+}
+.bar .status[data-state="offline"] { color: var(--text); }
+.readouts {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+.cell {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  background: var(--panel);
+}
+.cell + .cell { border-left: 1px solid var(--hairline); }
+.label {
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.digits {
+  display: inline-block;
+  white-space: pre;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  font-size: 96px;
+}
+@media (orientation: portrait) {
+  .readouts {
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+    grid-auto-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cell + .cell { border-left: 0; border-top: 1px solid var(--hairline); }
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="bar">
+    <span>Artisan WebLCDs</span>
+    <span class="status" id="status" data-state="connecting">Connecting</span>
+  </header>
+  <main class="readouts" id="readouts">
+    <section class="cell" id="cell-time">
+      <span class="label">Time</span>
+      <span class="digits" id="time" style="color: {{time_color}}; background: {{time_background}};">00:00</span>
+    </section>
+    <section class="cell" id="cell-et" {{et_hidden}}>
+      <span class="label">ET</span>
+      <span class="digits" id="et" style="color: {{et_color}}; background: {{et_background}};">{{none_symbol}}</span>
+    </section>
+    <section class="cell" id="cell-bt" {{bt_hidden}}>
+      <span class="label">BT</span>
+      <span class="digits" id="bt" style="color: {{bt_color}}; background: {{bt_background}};">{{none_symbol}}</span>
+    </section>
+  </main>
+</div>
+<script>
+(function () {
+  "use strict";
+
+  var WEBSOCKET_PATH = "/{{websocket_path}}";
+  var RETRY_MIN_MS = 1000;
+  var RETRY_MAX_MS = 10000;
+
+  var statusEl = document.getElementById("status");
+  var timeEl = document.getElementById("time");
+  var etEl = document.getElementById("et");
+  var btEl = document.getElementById("bt");
+  var retryMs = RETRY_MIN_MS;
+  var lastFitKey = "";
+  var fitQueued = false;
+
+  function setStatus(state, text) {
+    statusEl.setAttribute("data-state", state);
+    statusEl.textContent = text;
+  }
+
+  // Same padding as the original page: values with a decimal point occupy
+  // five characters, integers three, so the readouts do not jump around.
+  function formatReading(value) {
+    var s = String(value);
+    var width = s.indexOf(".") > -1 ? 5 : 3;
+    return ("     " + s).slice(-width);
+  }
+
+  function handle(message) {
+    if (message.data) {
+      if (message.data.time) {
+        timeEl.textContent = String(message.data.time);
+      }
+      if (message.data.et) {
+        etEl.textContent = formatReading(message.data.et);
+      }
+      if (message.data.bt) {
+        btEl.textContent = formatReading(message.data.bt);
+      }
+      queueFit();
+    }
+    if (message.alert && message.alert.text) {
+      alert(message.alert.text);
+    }
+  }
+
+  function connect() {
+    var scheme = location.protocol === "https:" ? "wss://" : "ws://";
+    var socket = new WebSocket(scheme + location.host + WEBSOCKET_PATH);
+    setStatus("connecting", "Connecting");
+    socket.onopen = function () {
+      retryMs = RETRY_MIN_MS;
+      setStatus("online", "Live");
+      // The server answers an empty message with the most recent update.
+      socket.send("");
+    };
+    socket.onmessage = function (event) {
+      var message;
+      try {
+        message = JSON.parse(event.data);
+      } catch (e) {
+        return;
+      }
+      handle(message);
+    };
+    socket.onclose = function () {
+      setStatus("offline", "Offline, retrying");
+      setTimeout(connect, retryMs);
+      retryMs = Math.min(retryMs * 2, RETRY_MAX_MS);
+    };
+  }
+
+  // Sizes the readouts so the widest value fits its cell, all at one size.
+  function fitSize(el, maxWidth, maxHeight) {
+    var lo = 6;
+    var hi = 600;
+    for (var i = 0; i < 14; i++) {
+      var mid = (lo + hi) / 2;
+      el.style.fontSize = mid + "px";
+      if (el.offsetWidth <= maxWidth && el.offsetHeight <= maxHeight) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo;
+  }
+
+  function fit() {
+    var cells = Array.prototype.slice.call(document.querySelectorAll(".cell:not([hidden])"));
+    var digits = Array.prototype.slice.call(document.querySelectorAll(".digits"));
+    var key = [window.innerWidth, window.innerHeight, cells.length]
+      .concat(digits.map(function (d) { return d.textContent.length; }))
+      .join(",");
+    if (key === lastFitKey || cells.length === 0) {
+      return;
+    }
+    lastFitKey = key;
+    var size = Infinity;
+    cells.forEach(function (cell) {
+      var el = cell.querySelector(".digits");
+      var label = cell.querySelector(".label");
+      var maxWidth = cell.clientWidth * 0.9;
+      var maxHeight = (cell.clientHeight - label.offsetHeight - 32) * 0.9;
+      size = Math.min(size, fitSize(el, maxWidth, maxHeight));
+    });
+    digits.forEach(function (d) { d.style.fontSize = size + "px"; });
+  }
+
+  function queueFit() {
+    if (fitQueued) {
+      return;
+    }
+    fitQueued = true;
+    requestAnimationFrame(function () {
+      fitQueued = false;
+      fit();
+    });
+  }
+
+  window.addEventListener("resize", function () {
+    lastFitKey = "";
+    queueFit();
+  });
+  queueFit();
+  connect();
+})();
+</script>
+</body>
+</html>

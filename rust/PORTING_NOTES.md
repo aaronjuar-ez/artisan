@@ -431,3 +431,20 @@ Drag, add and remove control points, landmark editor, spline degrees, C/F, and
   refuses to remove index 0.
 - The deep BT dip from the sample's control points is real: the spline
   matches scipy to 1e-9, so Python's designer draws the same curve.
+
+## WebLCDs (artisan-weblcds)
+
+axum server with the same JSON message format as weblcds.py, so the original
+page also works. The page is restyled per DESIGN.md. It was checked in
+Chromium via Playwright with live pushes and no console errors
+(`docs/weblcds.png`, `docs/weblcds-dark.png`). `examples/serve.rs` runs a demo.
+
+- **Dark-mode time digits (fixed in review).** They defaulted to a fixed
+  `#222222` and were invisible on the dark background. They now follow the
+  theme (`var(--text)`).
+- Every push is broadcast. Python drops sends within 30 ms of the previous
+  one, which can lose the final value.
+- Only the page is served: no jquery, bigtext.js or the alarm-clock font. The
+  page reconnects with backoff.
+- ΔET/ΔBT and extra LCDs are not sent, because weblcds.py's message format
+  doesn't include them.

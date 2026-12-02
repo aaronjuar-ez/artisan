@@ -1,14 +1,14 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+//! WebLCDs: serves a live roast-LCD web page and pushes updates to the
+//! connected browsers over WebSocket.
+//!
+//! Port of `src/artisanlib/weblcds.py`. The page is served at the configured
+//! index path, and clients receive JSON messages in the same format the Python
+//! server sends, so the page and the Artisan clients stay compatible.
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+mod message;
+mod page;
+mod server;
 
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
-}
+pub use message::{Alert, LcdValues};
+pub use page::render_page;
+pub use server::{LcdStyle, WebLcdError, WebLcdServer};
