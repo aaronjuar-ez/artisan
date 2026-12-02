@@ -15,10 +15,8 @@ struct Demo {
 }
 
 impl eframe::App for Demo {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        egui::CentralPanel::default()
-            .frame(egui::Frame::NONE)
-            .show(ctx, |ui| self.view.ui(ui));
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.view.ui(ui);
         if let Some(profile) = self.view.take_profile() {
             eprintln!("created profile \"{}\" with {} points", profile.title(), profile.timex().len());
         }

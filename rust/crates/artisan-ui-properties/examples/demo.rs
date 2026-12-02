@@ -42,8 +42,10 @@ fn main() -> eframe::Result {
             std::process::exit(1);
         }
     };
+    // DEMO_HEIGHT makes the window taller, for checking the lower sections without scrolling
+    let height = std::env::var("DEMO_HEIGHT").ok().and_then(|v| v.parse().ok()).unwrap_or(900.0);
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_title("Roast properties").with_inner_size([900.0, 900.0]),
+        viewport: egui::ViewportBuilder::default().with_title("Roast properties").with_inner_size([900.0, height]),
         renderer: eframe::Renderer::Glow,
         ..Default::default()
     };

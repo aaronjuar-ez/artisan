@@ -464,3 +464,250 @@ pub fn crc16_modbus(data: &[u8]) -> u16 {
     }
     crc
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hex(s: &str) -> Vec<u8> {
+        (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+    }
+
+    fn feed_all(dev: &mut SantokerCube, data: &[u8], chunk: usize) -> Vec<Reading> {
+        let mut out = Vec::new();
+        for c in data.chunks(chunk) {
+            out.extend(dev.feed(NOTIFY, c));
+        }
+        out
+    }
+
+    /// Final state after each stream, from the Python `Santoker.read_msg` (BLE mode).
+    /// Order: BT, ET, legacy BT, legacy ET, IR, board, BT RoR, ET RoR, power, air, drum.
+    #[test]
+    fn streams_match_python_state() {
+        #[allow(clippy::type_complexity)]
+        let cases: &[(&str, &str, [u8; 2], [Option<f64>; 11])] = &[
+        ("bt_et_smoothing", "eeb5f30204030007d533d2fffcffffeeb5f3020403000834f66afffcffffeeb5f4020403000708f38bfffcffffeeb5f402040300073a725efffcffff", [0xee, 0xb5], [
+            Some(206.83333333333334), Some(183.33333333333334), None, None, None,
+            None, None, None, None, None, None,
+        ]),
+        ("legacy_board_ir", "eeb5f10204030003e8f0c3fffcffffeeb5f2020403000384f0eefffcffffeeb5f0020403000163b1c4fffcffffeeb5f80204030007d0f3d1fffcffffeeb5f80204030008fcf7fcfffcffff", [0xee, 0xb5], [
+            None, None, Some(100.0), Some(90.0), Some(220.0),
+            Some(35.5), None, None, None, None, None,
+        ]),
+        ("ror_signed", "eeb5f5020402b1f488e7fffcffffeeb5f6020402a1f48527fffcffffeeb5f5020401b181b9fffcffff", [0xee, 0xb5], [
+            None, None, None, None, None,
+            None, Some(50.0), Some(-50.0), None, None, None,
+        ]),
+        ("events_edges", "eeb58002040101800dfffcffffeeb58002040101800dfffcffffeeb5800204010041cdfffcffffeeb58002040101800dfffcffffeeb58102040101800dfffcffffeeb58202040101800dfffcffffeeb58302040101800dfffcffffeeb5830204010041cdfffcffffeeb58302040101800dfffcffffeeb58402040101800dfffcffff", [0xee, 0xb5], [
+            None, None, None, None, None,
+            None, None, None, None, None, None,
+        ]),
+        ("power_air_drum", "eeb5fa0204030003e8f0c3fffcffffeeb5ca020403000041304dfffcffffeeb5c0020403000000f07dfffcffff", [0xee, 0xb5], [
+            None, None, None, None, None,
+            None, None, None, Some(1000.0), Some(65.0), Some(0.0),
+        ]),
+        ("empty_payload_is_zero", "eeb5f3020400d2c0fffcffffeeb5f30204030003e8f0c3fffcffff", [0xee, 0xb5], [
+            Some(66.66666666666667), None, None, None, None,
+            None, None, None, None, None, None,
+        ]),
+        ("bad_second_header_skipped", "eea6eeb5fa020403000007b1bffffcffff", [0xee, 0xb5], [
+            None, None, None, None, None,
+            None, None, None, Some(7.0), None, None,
+        ]),
+        ("wifi_header_switches_mode", "eea5fa020403000009307bfffcffff", [0xee, 0xa5], [
+            None, None, None, None, None,
+            None, None, None, Some(9.0), None, None,
+        ]),
+        ("bad_code_header", "eeb5f30205030003e8cd03fffcffffeeb5f40204030003e8f0c3fffcffff", [0xee, 0xb5], [
+            None, Some(100.0), None, None, None,
+            None, None, None, None, None, None,
+        ]),
+        ("crc_low_byte_ignored", "eeb5f30204030003e800c3fffcffff", [0xee, 0xb5], [
+            Some(100.0), None, None, None, None,
+            None, None, None, None, None, None,
+        ]),
+        ("crc_high_byte_mismatch_rejected", "eeb5f30204030003e8f000fffcffff", [0xee, 0xb5], [
+            None, None, None, None, None,
+            None, None, None, None, None, None,
+        ]),
+        ("tail_mismatch_consumed", "eeb5f30204030003e8f0c300000000eeb5f40204030003e8f0c3fffcffff", [0xee, 0xb5], [
+            None, Some(100.0), None, None, None,
+            None, None, None, None, None, None,
+        ]),
+        ("garbage_before_frame", "0102ee03eeb5f30204030004d272e0fffcffff", [0xee, 0xb5], [
+            Some(123.4), None, None, None, None,
+            None, None, None, None, None, None,
+        ]),
+        ("no_header_at_all", "01020304", [0xee, 0xb5], [
+            None, None, None, None, None,
+            None, None, None, None, None, None,
+        ]),
+        ("truncated_at_eof", "eeb5f30204030003e8f0c3ff", [0xee, 0xb5], [
+            None, None, None, None, None,
+            None, None, None, None, None, None,
+        ]),
+        ("two_frames_back_to_back_then_partial", "eeb5f30204030003e8f0c3fffcffffeeb5f402040300", [0xee, 0xb5], [
+            Some(100.0), None, None, None, None,
+            None, None, None, None, None, None,
+        ]),
+        ("ee_inside_data_not_header", "eeb5f3020403ee01021019fffcffff", [0xee, 0xb5], [
+            Some(1559782.6), None, None, None, None,
+            None, None, None, None, None, None,
+        ]),
+        ];
+        for (name, input, header, _) in cases {
+            let _ = (name, input, header);
+        }
+        for (name, input, header, values) in cases {
+            let mut dev = SantokerCube::new();
+            feed_all(&mut dev, &hex(input), usize::MAX);
+            assert_eq!(dev.header(), *header, "{name}: header");
+            let got = [
+                dev.bean_temperature(),
+                dev.environment_temperature(),
+                dev.legacy_bean_temperature(),
+                dev.legacy_environment_temperature(),
+                dev.infrared(),
+                dev.board(),
+                dev.bean_ror(),
+                dev.environment_ror(),
+            ];
+            for (i, (g, e)) in got.iter().zip(values.iter()).enumerate() {
+                assert_eq!(*g, *e, "{name}: field {i}");
+            }
+            assert_eq!(dev.power(), values[8].map(|v| v as u64), "{name}: power");
+            assert_eq!(dev.air(), values[9].map(|v| v as u64), "{name}: air");
+            assert_eq!(dev.drum(), values[10].map(|v| v as u64), "{name}: drum");
+        }
+    }
+
+    /// The stream reader is chunk-invariant: byte-wise delivery gives the same readings.
+    #[test]
+    fn chunking_does_not_change_output() {
+        let inputs = [
+            "eeb5f30204030007d533d2fffcffffeeb5f3020403000834f66afffcffffeeb5f4020403000708f38bfffcffffeeb5f402040300073a725efffcffff",
+            "0102ee03eeb5f30204030004d272e0fffcffff",
+            "eeb5f5020402b1f488e7fffcffffeeb5f6020402a1f48527fffcffffeeb5f5020401b181b9fffcffff",
+            "eeb58002040101800dfffcffffeeb58002040101800dfffcffffeeb5800204010041cdfffcffffeeb58002040101800dfffcffffeeb58102040101800dfffcffffeeb58202040101800dfffcffffeeb58302040101800dfffcffffeeb5830204010041cdfffcffffeeb58302040101800dfffcffffeeb58402040101800dfffcffff",
+            "eea6eeb5fa020403000007b1bffffcffff",
+            "eeb5f30204030003e8f0c3fffcffffeeb5f402040300",
+        ];
+        for input in inputs {
+            let bytes = hex(input);
+            let mut whole = SantokerCube::new();
+            let expected = feed_all(&mut whole, &bytes, usize::MAX);
+            for chunk in [1usize, 2, 3, 7] {
+                let mut split = SantokerCube::new();
+                let got = feed_all(&mut split, &bytes, chunk);
+                assert_eq!(got, expected, "chunk {chunk} of {input}");
+                assert_eq!(split, whole, "chunk {chunk} state of {input}");
+            }
+        }
+    }
+
+    #[test]
+    fn roast_events_fire_on_rising_edges() {
+        let mut dev = SantokerCube::new();
+        let out = feed_all(&mut dev, &hex("eeb58002040101800dfffcffffeeb58002040101800dfffcffffeeb5800204010041cdfffcffffeeb58002040101800dfffcffffeeb58102040101800dfffcffffeeb58202040101800dfffcffffeeb58302040101800dfffcffffeeb5830204010041cdfffcffffeeb58302040101800dfffcffffeeb58402040101800dfffcffff"), usize::MAX);
+        let roast: Vec<RoastEvent> = out
+            .iter()
+            .filter_map(|r| match r {
+                Reading::SantokerCube(Event::Roast(e)) => Some(*e),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            roast,
+            vec![
+                RoastEvent::Charge,
+                RoastEvent::Charge,
+                RoastEvent::Dry,
+                RoastEvent::FcStart,
+                RoastEvent::ScStart,
+                RoastEvent::ScStart,
+                RoastEvent::Drop,
+            ]
+        );
+    }
+
+    #[test]
+    fn ror_is_signed_and_short_frames_are_ignored() {
+        let mut dev = SantokerCube::new();
+        let out = feed_all(&mut dev, &hex("eeb5f5020402b1f488e7fffcffffeeb5f6020402a1f48527fffcffffeeb5f5020401b181b9fffcffff"), usize::MAX);
+        assert_eq!(
+            out,
+            vec![
+                Reading::SantokerCube(Event::BeanTemperatureRoR(50.0)),
+                Reading::SantokerCube(Event::EnvironmentTemperatureRoR(-50.0)),
+            ]
+        );
+        assert_eq!(dev.bean_ror(), Some(50.0));
+    }
+
+    #[test]
+    fn bean_temperature_is_smoothed_and_reported() {
+        let mut dev = SantokerCube::new();
+        let out = feed_all(&mut dev, &hex("eeb5f30204030007d533d2fffcffffeeb5f3020403000834f66afffcffffeeb5f4020403000708f38bfffcffffeeb5f402040300073a725efffcffff"), usize::MAX);
+        assert_eq!(out[0], Reading::BeanTemperature(200.5));
+        assert_eq!(out[1], Reading::BeanTemperature((2.0 * 210.0 + 200.5) / 3.0));
+        assert_eq!(out[2], Reading::EnvironmentTemperature(180.0));
+    }
+
+    #[test]
+    fn wifi_header_is_used_for_later_commands() {
+        let mut dev = SantokerCube::new();
+        assert_eq!(dev.header(), HEADER_BT);
+        feed_all(&mut dev, &hex("eea5fa020403000009307bfffcffff"), usize::MAX);
+        assert_eq!(dev.header(), HEADER_WIFI);
+        assert_eq!(dev.command_frame(target::POWER, 1000), Some(hex("eea5fa0204030003e8f0c3fffcffff")));
+    }
+
+    #[test]
+    fn command_frames_match_python_create_msg() {
+        let dev = SantokerCube::new();
+        assert_eq!(dev.command_frame(target::POWER, 1000), Some(hex("eeb5fa0204030003e8f0c3fffcffff")));
+        assert_eq!(dev.command_frame(target::AIR, 0xFF_FFFF), Some(hex("eeb5ca020403ffffffc1fdfffcffff")));
+        assert_eq!(dev.command_frame(target::POWER, 0x100_0000), None);
+        let writes = dev.send_msg(target::POWER, 1000).unwrap();
+        assert_eq!(writes.len(), 1);
+        assert_eq!(writes[0].characteristic, WRITE);
+        assert!(!writes[0].with_response);
+        assert_eq!(writes[0].data, hex("eeb5fa0204030003e8f0c3fffcffff"));
+    }
+
+    #[test]
+    fn crc16_modbus_check_value() {
+        assert_eq!(crc16_modbus(b"123456789"), 0x4B37);
+    }
+
+    #[test]
+    fn reset_readings_keeps_legacy_values() {
+        let mut dev = SantokerCube::new();
+        feed_all(&mut dev, &hex("eeb5f10204030003e8f0c3fffcffffeeb5f2020403000384f0eefffcffffeeb5f0020403000163b1c4fffcffffeeb5f80204030007d0f3d1fffcffffeeb5f80204030008fcf7fcfffcffff"), usize::MAX);
+        assert!(dev.legacy_bean_temperature().is_some());
+        dev.reset_readings();
+        assert_eq!(dev.infrared(), None);
+        assert_eq!(dev.board(), None);
+        assert!(dev.legacy_bean_temperature().is_some());
+    }
+
+    #[test]
+    fn disconnect_drops_partial_frame() {
+        let mut dev = SantokerCube::new();
+        let bytes = hex("eeb5f30204030007d533d2fffcffffeeb5f3020403000834f66afffcffffeeb5f4020403000708f38bfffcffffeeb5f402040300073a725efffcffff");
+        // The first frame is 15 bytes; deliver its first 7 bytes, then reconnect.
+        assert!(dev.feed(NOTIFY, &bytes[..7]).is_empty());
+        dev.on_disconnected();
+        // The second frame (BT 210.0) is decoded from a clean stream, unaffected by the partial one.
+        let out = dev.feed(NOTIFY, &bytes[15..30]);
+        assert_eq!(out, vec![Reading::BeanTemperature(210.0)]);
+    }
+
+    #[test]
+    fn services_table() {
+        assert_eq!(SERVICES[0].service, Some(SERVICE));
+        assert_eq!(SERVICES[0].notify, &[NOTIFY]);
+        assert_eq!(SERVICES[0].write, &[WRITE]);
+    }
+}

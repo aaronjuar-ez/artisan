@@ -83,7 +83,8 @@ impl DesignerView {
     /// events are not reproduced.
     pub fn create_profile(&self) -> Result<Profile, DesignerError> {
         let designer = self.editor.designer();
-        let mut profile = designer.to_profile(&self.base, Reproduce::None)?;
+        let base = rebase_special_events(&self.base, designer);
+        let mut profile = designer.to_profile(&base, Reproduce::None)?;
         profile.set("mode", Value::Str(designer.mode.to_string()));
         Ok(profile)
     }
@@ -518,6 +519,44 @@ fn readout(ui: &mut Ui, pal: &Palette, label: &str, value: &str, color: Color32)
     ui.add_space(24.0);
 }
 
+/// Special events of `base` index its own `timex`, but the model reads them as indices into the
+/// control points. Each event is moved to the control point nearest its time. Events whose time
+/// is not in the profile are dropped, and the parallel lists are filtered with them.
+fn rebase_special_events(base: &Profile, designer: &Designer) -> Profile {
+    let mut out = base.clone();
+    let Some(indices) = base.get("specialevents").and_then(Value::as_i64_vec) else {
+        return out;
+    };
+    let base_times = base.timex();
+    let nearest = |t: f64| {
+        designer
+            .timex
+            .iter()
+            .enumerate()
+            .min_by(|a, b| (a.1 - t).abs().total_cmp(&(b.1 - t).abs()))
+            .map(|(i, _)| i as i64)
+    };
+    let mut keep = Vec::with_capacity(indices.len());
+    let mut moved = Vec::with_capacity(indices.len());
+    for &idx in &indices {
+        let time = usize::try_from(idx).ok().and_then(|i| base_times.get(i)).copied();
+        let new = time.and_then(nearest);
+        keep.push(new.is_some());
+        moved.push(new.unwrap_or(0));
+    }
+    let kept: Vec<i64> = moved.iter().zip(&keep).filter(|(_, k)| **k).map(|(i, _)| *i).collect();
+    out.set("specialevents", Value::List(kept.into_iter().map(Value::Int).collect()));
+    for key in ["specialeventstype", "specialeventsStrings", "specialeventsvalue"] {
+        if let Some(Value::List(items)) = base.get(key).cloned() {
+            if items.len() == keep.len() {
+                let filtered = items.into_iter().zip(&keep).filter(|(_, k)| **k).map(|(v, _)| v).collect();
+                out.set(key, Value::List(filtered));
+            }
+        }
+    }
+    out
+}
+
 fn theme_unit(mode: char) -> &'static str {
     artisan_ui::format::temp_unit(mode)
 }
@@ -564,7 +603,8 @@ mod tests {
                 screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1100.0, 700.0))),
                 ..Default::default()
             };
-            let _ = ctx.run_ui(input, |ui| view.ui(ui));
+            let mut out = ctx.run_ui(input, |ui| view.ui(ui));
+            out.textures_delta.clear();
         }
     }
 

@@ -1004,6 +1004,8 @@ impl Calc<'_> {
     }
 
     /// The whole `calcEnergyuse` body after its early return.
+    // `i` is the burner number: it indexes several lists and is passed to the helpers
+    #[allow(clippy::needless_range_loop)]
     fn run(&mut self, bean_weight_text: &str) -> Result<EnergyMetrics, EnergyError> {
         let p = self.p;
         let s = self.s;
@@ -1568,10 +1570,9 @@ mod tests {
 
     #[test]
     fn co2_factors() {
-        let mut s = EnergySettings::default();
-        s.electric_energy_mix = 100.0;
-        assert_eq!(s.calc_co2g(1000.0, SOURCE_ELEC).unwrap(), 0.0);
-        s.electric_energy_mix = 0.0;
+        let all_renewable = EnergySettings { electric_energy_mix: 100.0, ..EnergySettings::default() };
+        assert_eq!(all_renewable.calc_co2g(1000.0, SOURCE_ELEC).unwrap(), 0.0);
+        let s = EnergySettings::default();
         assert!((s.calc_co2g(1000.0, SOURCE_LPG).unwrap() - 62.88).abs() < 1e-9);
         assert!(s.calc_co2g(1000.0, 3).is_err());
     }

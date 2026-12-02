@@ -10,7 +10,7 @@ use artisan_roast_properties::EditEvent;
 use artisan_ui::format::EMPTY;
 use artisan_ui::theme::palette;
 use artisan_units::{VOLUME_UNITS, WEIGHT_UNITS_LOWER};
-use egui::{Align, Button, ComboBox, DragValue, Frame, Layout, Margin, RichText, ScrollArea, Sense, TextEdit, TextStyle, Ui, Vec2};
+use egui::{Align, Button, ComboBox, CornerRadius, DragValue, Frame, Layout, Margin, RichText, ScrollArea, Sense, TextEdit, TextStyle, Ui, Vec2};
 
 /// Width of the form column; the chart and fields never stretch past it.
 const FORM_WIDTH: f32 = 560.0;
@@ -58,6 +58,9 @@ impl RoastPropertiesView {
 
     /// Draws the dialog: a slim top bar with the title and actions, then the scrolling form.
     pub fn ui(&mut self, ui: &mut Ui) {
+        // paint the panel colour across the whole area, so the form does not sit on the host's clear colour
+        let p = palette(ui.visuals().dark_mode);
+        ui.painter().rect_filled(ui.max_rect(), CornerRadius::ZERO, p.panel);
         self.top_bar(ui);
         ui.separator();
         ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {

@@ -399,6 +399,10 @@ mod tests {
         (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
     }
 
+    /// One replay step: name, notifications (empty means clear_data), whether a status reading is
+    /// expected, and the expected status.
+    type Step = (&'static str, &'static [&'static str], bool, fn() -> Status);
+
     /// Expected status after each notification, from the Python `IKAWA_BLE.processData`.
     /// `updated` is true when Python would wake the data-received condition.
     fn expect_0() -> Status {
@@ -583,7 +587,7 @@ mod tests {
     #[test]
     fn replays_python_notification_sequence() {
         let mut dev = Ikawa::new();
-        let expected: Vec<(&str, &[&str], bool, fn() -> Status)> = vec![
+        let expected: Vec<Step> = vec![
             ("full", &["7e0807100d6a3508e80710b9101880012003281430013802400348d00f50e01258de0260bc0fb001b410b801b70fd001d209d80159e00102e801f50763107e"], true, expect_0),
             ("filtered_only_pressure_avg", &["7e0808100d6a1f08e8071880012003281430013802400348d00fb001e707b801d209e801f3078c3f7e"], true, expect_1),
             ("pressure_avg_third", &["7e0809100d6a1d08e80710d00f1880012003281430013802400348d00f60dc0be801e8073ce37e"], true, expect_2),

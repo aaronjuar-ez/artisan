@@ -64,8 +64,12 @@ pub fn nearest_within(pointer: [f32; 2], markers: &[[f32; 2]], radius: f32) -> O
     let mut best: Option<(usize, f32)> = None;
     for (i, m) in markers.iter().enumerate() {
         let d = ((m[0] - pointer[0]).powi(2) + (m[1] - pointer[1]).powi(2)).sqrt();
-        if d <= radius && best.is_none_or(|(_, bd)| d < bd) {
-            best = Some((i, d));
+        if d > radius {
+            continue;
+        }
+        match best {
+            Some((_, bd)) if d >= bd => {}
+            _ => best = Some((i, d)),
         }
     }
     best.map(|(i, _)| i)

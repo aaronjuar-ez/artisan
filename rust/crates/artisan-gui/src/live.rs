@@ -707,7 +707,7 @@ mod tests {
         let json = format!(
             r#"{{"alarmflags":[{}],"alarmguards":[{}],"alarmtimes":[{}],"alarmoffsets":[{}],
             "alarmconds":[{}],"alarmsources":[{}],"alarmtemperatures":[{}],"alarmactions":[{}],
-            "alarmstrings":[{}]}}"#,
+            "alarmstrings":[{}],"alarmnegguards":[{}]}}"#,
             vec!["1"; n].join(","),
             vec!["-1"; n].join(","),
             vec!["0"; n].join(","),
@@ -717,6 +717,7 @@ mod tests {
             vec!["60.0"; n].join(","),
             codes.join(","),
             texts.join(","),
+            vec!["-1"; n].join(","),
         );
         alarms_from_text(&json).unwrap()
     }
@@ -1077,7 +1078,6 @@ mod tests {
             step(&mut s, &clock);
         }
         let all = s.messages().join("\n");
-        eprintln!("DEBUG MESSAGES: {all}");
         assert!(all.contains("Alarm 1: RampSoak is not supported yet"), "{all}");
         assert!(all.contains("Alarm 2: PID control is not supported yet"), "{all}");
         assert!(all.contains("Alarm 3: SV value is not a number"), "{all}");

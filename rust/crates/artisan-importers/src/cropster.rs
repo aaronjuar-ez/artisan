@@ -190,6 +190,8 @@ fn index_error(what: impl std::fmt::Debug) -> Raise {
 
 /// Reads a `.xls` or `.xlsx` workbook into xlrd-style sheets.
 pub fn read_workbook(path: &Path) -> Result<Workbook, ImportError> {
+    // open the file first, so that a missing file is an I/O error and not a format error
+    std::fs::File::open(path).map_err(|source| ImportError::Io { path: path.to_path_buf(), source })?;
     let mut book = open_workbook_auto(path).map_err(|e| match e {
         calamine::Error::Io(source) => ImportError::Io { path: path.to_path_buf(), source },
         other => ImportError::Value(format!("cannot read {}: {other}", path.display())),
