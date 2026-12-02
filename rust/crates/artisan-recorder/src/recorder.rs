@@ -801,6 +801,15 @@ impl Recorder {
         &self.rec.bt.raw
     }
 
+    /// Recorded readings of extra device `device`, the first and the second channel after the
+    /// input filters (`-1` for dropouts). `None` when there is no such device.
+    pub fn extra_readings(&self, device: usize) -> Option<(&[f64], &[f64])> {
+        self.rec
+            .extra
+            .get(device)
+            .map(|e| (e.ch1.raw.as_slice(), e.ch2.raw.as_slice()))
+    }
+
     /// Phase LCD values for the recording (or placeholders when nothing is recorded).
     pub fn phases_lcd(&self) -> PhasesLcd {
         let n = self.rec.timex.len();

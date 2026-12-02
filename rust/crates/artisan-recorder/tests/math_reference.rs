@@ -117,8 +117,7 @@ fn check_scenario(sc: &Value) {
         let extras: Vec<ChannelPair> = kinds.iter().map(|kind| extra_reading(kind, k)).collect();
         let out = rec.push_sample(timex[k], Some(temp1[k]), Some(temp2[k]), &extras);
 
-        close(&format!("{name}: et"), k, out.et.unwrap_or(-1.0), expect["et"][k].as_f64().unwrap());
-        close(&format!("{name}: bt"), k, out.bt.unwrap_or(-1.0), expect["bt"][k].as_f64().unwrap());
+        // A delta is appended once, so it is compared as the sample is pushed.
         for (label, raw, got, want) in [
             ("delta_et", "et", out.delta_et, &expect["delta_et"][k]),
             ("delta_bt", "bt", out.delta_bt, &expect["delta_bt"][k]),
@@ -132,20 +131,22 @@ fn check_scenario(sc: &Value) {
                 (g, w) => panic!("{name}: {label}[{k}]: rust {g:?} vs python {w:?}"),
             }
         }
-        for (j, (a, b)) in out.extra.iter().enumerate() {
-            close(
-                &format!("{name}: extra1[{j}]"),
-                k,
-                a.unwrap_or(-1.0),
-                expect["extra1"][j][k].as_f64().unwrap(),
-            );
-            close(
-                &format!("{name}: extra2[{j}]"),
-                k,
-                b.unwrap_or(-1.0),
-                expect["extra2"][j][k].as_f64().unwrap(),
-            );
+    }
+
+    // Readings are repaired in place by the input filters, so they are compared as final arrays.
+    let finals = |label: &str, got: &[f64], want: &Value| {
+        let want = want.as_array().unwrap();
+        assert_eq!(got.len(), want.len(), "{name}: {label} length");
+        for (k, (g, w)) in got.iter().zip(want).enumerate() {
+            close(&format!("{name}: {label}"), k, *g, w.as_f64().unwrap());
         }
+    };
+    finals("et", rec.et_readings(), &expect["et"]);
+    finals("bt", rec.bt_readings(), &expect["bt"]);
+    for j in 0..kinds.len() {
+        let (c1, c2) = rec.extra_readings(j).expect("extra device");
+        finals(&format!("extra1[{j}]"), c1, &expect["extra1"][j]);
+        finals(&format!("extra2[{j}]"), c2, &expect["extra2"][j]);
     }
 }
 
