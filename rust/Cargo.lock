@@ -199,6 +199,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "artisan-autosave"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "artisan-background"
 version = "0.1.0"
 dependencies = [
@@ -495,6 +502,18 @@ dependencies = [
  "eframe",
  "egui",
  "indexmap",
+]
+
+[[package]]
+name = "artisan-ui-transposer"
+version = "0.1.0"
+dependencies = [
+ "artisan-profile",
+ "artisan-pyliteral",
+ "artisan-transposer",
+ "artisan-ui",
+ "egui",
+ "egui_plot",
 ]
 
 [[package]]

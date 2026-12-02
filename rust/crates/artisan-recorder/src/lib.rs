@@ -12,17 +12,22 @@
 //! FC START detection, which is ported from `sample_processing`. Manual marks follow the
 //! `markX` functions. Symbolic formulas (ET/BT adjustments, ΔET/ΔBT functions and the extra
 //! device formulas) are evaluated with `artisan-mathexpr`. [`Recorder::to_profile`] builds a
-//! [`artisan_profile::Profile`].
+//! [`artisan_profile::Profile`]. [`recompute_virtual_devices`] re-evaluates the virtual-device
+//! formulas over a loaded profile, as `calcVirtualdevices` does.
 
 mod breaks;
 mod filters;
 mod phases;
 mod recorder;
 mod settings;
+mod virtual_devices;
 
 pub use phases::{PhaseLcd, PhasesLcd};
 pub use recorder::{Phase, Readout, Recorder, RecorderEvent, TickOutput};
 pub use settings::{ExtraDeviceMath, MathFormula, PhasesLcdMode, RecorderSettings, Sensitivity, TempMode};
+pub use virtual_devices::{
+    recompute_virtual_devices, VirtualDeviceCurves, VirtualDeviceRecompute, VirtualDeviceSettings,
+};
 
 pub use artisan_mathexpr::ParseError;
 
