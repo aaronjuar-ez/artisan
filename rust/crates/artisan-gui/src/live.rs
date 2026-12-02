@@ -466,6 +466,15 @@ mod tests {
         assert_eq!(s.poll(), Ok(true));
     }
 
+    /// Starts recording and marks CHARGE. The recorder needs two readings before it marks an event.
+    fn start_with_charge(s: &mut LiveSession, clock: &ManualClock) {
+        s.apply(Effect::StartRecording).unwrap();
+        step(s, clock);
+        step(s, clock);
+        s.apply(Effect::Mark(RoastEvent::Charge)).unwrap();
+        assert!(is_marked(s.recorder().timeindex(), RoastEvent::Charge));
+    }
+
     #[test]
     fn nothing_is_read_before_monitoring() {
         let (mut s, clock) = session();
@@ -556,9 +565,9 @@ mod tests {
         s.press_button(0).unwrap();
         assert_eq!(s.specials().len(), 1);
         let ev = s.specials().get(0).unwrap();
-        // The record holds the button's external value, as the crate computes it.
-        let external = s.palette().buttons[0].external_value() as f64;
-        assert_eq!((ev.etype, ev.value, ev.description.as_str()), (0, external, "Air"));
+        // Absolute buttons move slider 1 to the button's value, clamped to its 0..100 range,
+        // and the event records that slider position.
+        assert_eq!((ev.etype, ev.value, ev.description.as_str()), (0, 100.0, "Air"));
         assert_eq!(ev.index_into_timex, 0);
         assert!(s.press_button(3).is_err(), "no such button");
     }
@@ -601,9 +610,7 @@ mod tests {
             "alarmconds":[1],"alarmsources":[1],"alarmtemperatures":[100.0],"alarmactions":[8],
             "alarmstrings":[""]}"#;
         s.set_alarms(alarms_from_text(alrm).unwrap());
-        s.apply(Effect::StartRecording).unwrap();
-        step(&mut s, &clock);
-        s.apply(Effect::Mark(RoastEvent::Charge)).unwrap();
+        start_with_charge(&mut s, &clock);
         // BT reaches 100 at profile time 250 s, so step past it.
         for _ in 0..300 {
             step(&mut s, &clock);
@@ -624,9 +631,7 @@ mod tests {
             "alarmconds":[1],"alarmsources":[1],"alarmtemperatures":[60.0],"alarmactions":[0],
             "alarmstrings":["hot#note"]}"#;
         s.set_alarms(alarms_from_text(alrm).unwrap());
-        s.apply(Effect::StartRecording).unwrap();
-        step(&mut s, &clock);
-        s.apply(Effect::Mark(RoastEvent::Charge)).unwrap();
+        start_with_charge(&mut s, &clock);
         for _ in 0..60 {
             step(&mut s, &clock);
         }

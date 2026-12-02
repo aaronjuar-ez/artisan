@@ -227,3 +227,22 @@ fn stop_disconnects_and_restart_reconnects() {
     assert!(wait_until(|| ws.is_connected(), Duration::from_secs(10)));
     ws.stop();
 }
+
+#[test]
+fn defaults_match_wsport_init() {
+    // Port of TestWSPortInitialization in test_wsport.py.
+    let s = WsSettings::default();
+    assert_eq!(s.host, "127.0.0.1");
+    assert_eq!(s.port, 80);
+    assert_eq!(s.path, "WebSocket");
+    assert_eq!(s.machine_id, 0);
+    assert!(s.compression);
+    assert_eq!(s.connect_timeout, Duration::from_secs(4));
+    assert_eq!(s.request_timeout, Duration::from_millis(500));
+    assert_eq!(s.reconnect_interval, Duration::from_millis(200));
+    assert_eq!(s.ping_interval, Some(Duration::from_secs(20)));
+    assert_eq!(s.ping_timeout, Some(Duration::from_secs(20)));
+    let ws = WsPort::new(s);
+    assert!(!ws.is_connected());
+    assert!(ws.drain_push_messages().is_empty());
+}
