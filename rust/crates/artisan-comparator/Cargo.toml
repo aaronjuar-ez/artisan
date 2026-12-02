@@ -6,3 +6,8 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+artisan-profile = { path = "../artisan-profile" }
+artisan-pyliteral.workspace = true
+artisan-signal = { path = "../artisan-signal" }
+artisan-units.workspace = true
+thiserror.workspace = true
