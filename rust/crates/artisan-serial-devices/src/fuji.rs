@@ -24,7 +24,7 @@ use artisan_devices::framing::crc16_modbus;
 use artisan_devices::transport::{Transport, TransportError};
 use artisan_devices::{Device, DeviceError, Sample};
 
-use crate::io::{be16, ensure_open, read_up_to};
+use crate::io::{be16, ensure_open, read_up_to, reset_buffers};
 
 /// Python `qmc.device == 0`, the Fuji PID. The registry has no name for this id (0 is its section
 /// header), so this crate's constant is the only definition.
@@ -229,6 +229,7 @@ impl FujiDevice {
         expect: usize,
     ) -> Result<Option<Vec<u8>>, TransportError> {
         ensure_open(&mut *self.transport)?;
+        reset_buffers(&mut *self.transport)?;
         self.transport.write_all(request)?;
         let reply = read_up_to(&mut *self.transport, expect)?;
         let reply = verified(reply);

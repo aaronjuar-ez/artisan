@@ -22,7 +22,7 @@
 use artisan_devices::transport::{Transport, TransportError};
 use artisan_devices::{from_error_value, ChannelPair, Device, DeviceError, Sample};
 
-use crate::io::{ensure_open, py_float, read_up_to};
+use crate::io::{ensure_open, py_float, read_up_to, reset_buffers};
 
 /// The request byte, `A` (`'\x41'`), that asks the meter for a reading.
 pub const REQUEST: [u8; 1] = [0x41];
@@ -177,6 +177,7 @@ impl CenterDevice {
         let mut retry = self.retry;
         loop {
             ensure_open(&mut *self.transport)?;
+            reset_buffers(&mut *self.transport)?;
             self.transport.write_all(&REQUEST)?;
             let reply = read_up_to(&mut *self.transport, expected)?;
             if reply.len() == expected {

@@ -21,7 +21,8 @@
 //! | module       | contents                                                         |
 //! |--------------|------------------------------------------------------------------|
 //! | `transport`  | `Transport` trait and `TransportError`                           |
-//! | `serial`     | `SerialTransport` over the `serialport` crate (feature `serial`) |
+//! | `serial_config` | `SerialSettings` and the line types (no feature needed)        |
+//! | `serial`     | `SerialTransport` and `available_ports` over `serialport` (feature `serial`) |
 //! | `mock`       | in-memory `MockTransport` for tests                              |
 //! | `clock`      | `Clock` trait, `SystemClock`, `ManualClock`                      |
 //! | `framing`    | stream framing helpers (`Parse`, `FrameReader`), Modbus CRC-16    |
@@ -36,6 +37,7 @@ pub mod hottop;
 pub mod mock;
 pub mod registry;
 pub mod santoker;
+pub mod serial_config;
 #[cfg(feature = "serial")]
 pub mod serial;
 pub mod simulator;

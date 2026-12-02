@@ -238,6 +238,13 @@ dependencies = [
 [[package]]
 name = "artisan-designer"
 version = "0.1.0"
+dependencies = [
+ "artisan-profile",
+ "artisan-pyliteral",
+ "artisan-units",
+ "serde_json",
+ "thiserror 1.0.69",
+]
 
 [[package]]
 name = "artisan-devices"
@@ -286,6 +293,7 @@ dependencies = [
  "artisan-serial-devices",
  "artisan-settings",
  "artisan-signal",
+ "artisan-ui",
  "directories",
  "eframe",
  "egui_plot",
@@ -410,6 +418,43 @@ name = "artisan-signal"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+]
+
+[[package]]
+name = "artisan-ui"
+version = "0.1.0"
+dependencies = [
+ "egui",
+]
+
+[[package]]
+name = "artisan-ui-comparator"
+version = "0.1.0"
+dependencies = [
+ "artisan-comparator",
+ "artisan-profile",
+ "artisan-ui",
+ "eframe",
+ "egui",
+ "egui_plot",
+]
+
+[[package]]
+name = "artisan-ui-designer"
+version = "0.1.0"
+
+[[package]]
+name = "artisan-ui-properties"
+version = "0.1.0"
+dependencies = [
+ "artisan-profile",
+ "artisan-pyliteral",
+ "artisan-roast-properties",
+ "artisan-ui",
+ "artisan-units",
+ "eframe",
+ "egui",
+ "indexmap",
 ]
 
 [[package]]

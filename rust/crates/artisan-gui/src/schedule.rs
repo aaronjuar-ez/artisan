@@ -20,11 +20,6 @@ impl TickScheduler {
         }
     }
 
-    /// The period between readings.
-    pub fn period(&self) -> Duration {
-        self.period
-    }
-
     /// Forgets the schedule, so the next call is due at once.
     pub fn reset(&mut self) {
         self.next = None;
@@ -93,7 +88,10 @@ mod tests {
 
     #[test]
     fn zero_period_is_clamped() {
-        let sch = TickScheduler::new(Duration::ZERO);
-        assert_eq!(sch.period(), MIN_PERIOD);
+        let mut sch = TickScheduler::new(Duration::ZERO);
+        assert!(sch.due(s(0.0)));
+        assert!(!sch.due(s(0.005)));
+        assert!(sch.due(s(0.02)));
+        assert_eq!(MIN_PERIOD, Duration::from_millis(10));
     }
 }

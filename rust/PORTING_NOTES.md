@@ -23,7 +23,8 @@ copies Python behaviour that looks wrong. Each entry should be checked upstream.
 
 ## GUI (artisan-gui)
 
-- Bundles Liberation Sans and Mono (OFL-1.1, Arial-metric, derived from Arimo)
+- Bundles Liberation Sans and Mono (OFL-1.1, Arial-metric, derived from Arimo),
+  now in `artisan-ui/assets/fonts`
 - RoR now uses artisan-signal's `compute_deltas` with Artisan's default settings.
 - RoR is drawn in a band below the temperatures with its own labels. egui_plot
   has no independent second y-axis.
@@ -279,3 +280,78 @@ artisan-signal, phase rows, auto axis limits and tooltips.
   run. Alignment and phase math were checked by hand.
 - Not ported: extra-device curves, RoR math expressions, and Qt-locale
   date rendering (dates show as ISO).
+
+## MQTT and WebSocket (artisan-mqtt)
+
+MQTT input device (rumqttc) and Artisan's WebSocket device (tungstenite),
+tested against in-process rumqttd and WebSocket servers.
+
+- MQTT v3.1.1 only. v3.1, v5 and MQTT-over-WebSockets return `Unsupported`.
+  TLS uses rustls roots and is untested. `connect_timeout` is stored but not
+  applied.
+- The JMESPath subset covers fields, quoted fields, sub-expressions and
+  indexes. Other expressions act as "no selector", as when Python fails to
+  compile one.
+- Incoming NaN/Infinity JSON is ignored (serde_json rejects it). Python
+  accepts it.
+- `publish` needs `start()` first and returns `NotConnected`. Python
+  auto-starts and drops silently.
+- WebSocket push messages come back as `PushAction`s for the app to apply.
+  Malformed lines are skipped (Python tears the connection down).
+
+## GUI live recording (artisan-gui)
+
+Device picker (simulator or serial meter), ON/START and event buttons,
+live chart and readouts, .apal palette sliders and buttons that record
+special events, .alrm alarms (inline messages, Mark actions), .alog save,
+and preferences in the platform config dir. Serial reads run on a worker
+thread.
+
+- The top bar has two rows: 11 control buttons don't fit in one at 13px.
+- Only Mark alarm actions and palette recording are executed. Slider,
+  button, START/OFF and call-program actions show their message only.
+- Serial transport is fixed at 8N1. Fuji and Delta (which need a station
+  number) can't be chosen yet.
+- Special events are saved but not drawn on the chart yet.
+- Chart fixes, found by running the app under Xvfb: lines no longer bridge
+  gaps (RoR after CHARGE drew a wedge), close event labels are stacked, and
+  the time axis has whole-minute ticks. Screenshot: `docs/gui.png`.
+
+## Background profile (artisan-background)
+
+Load, smoothing and RoR, lookups, alignment, moves, ET/BT projections, event
+playback and background-follow setpoints. Checked against the real canvas.py
+and pid_control.py methods (extracted by AST, Qt stubbed) on hundreds of
+seeded cases (`tests/fixtures/background_parity.json`).
+
+- Python quirks kept: the quadratic ET projection uses the ET span in the
+  numerator but BT spans in its checks; the last interpolation segment
+  returns the right-hand sample; `max(-L, min(L, NaN))` gives L.
+- The etype check `str(a == str(b))` in Python is always truthy. It is ported
+  as always true.
+- Not ported: delta projections, between-batch protocol (bbp), background
+  unit conversion, and manual PID/ramp-soak SV (follow mode only).
+
+## Designer (artisan-designer)
+
+The Python designer uses `UnivariateSpline` with the default smoothing
+(s = len(x)), not an interpolant. FITPACK's `curfit` (iopt=0, s>0) is ported
+from the scipy 1.18.1 sources and matches scipy to 1e-9 (157 univariate, 58
+designer-shaped and 90 splrep cases, plus an end-to-end run on profile1).
+
+- **SV command template (Python bug, mirrored).** The string lacks its `f`
+  prefix, so its braces come out literally.
+- Sampling step is 2 s, as canvas.py's `time_step_size`.
+- Not ported: the designer UI, mouse hit-testing, special-event time carry-over.
+
+## Roast properties (artisan-roast-properties)
+
+Roast Properties calculations and edit handlers, batch counter, cupping
+scores and presets, flavour wheel `.wg` files. Replayed against the real
+Python handlers on 1,800 edit cases, 120 commit cases, about 900 batch steps
+and 300 cupping cases. All 8 bundled wheels round-trip byte-exactly.
+
+- **total_yield / total_loss unit mix (Python quirk, mirrored).** Raw
+  defects weight is subtracted from gram-converted weights.
+- Not ported: energy and setup tabs, the plus stock/blend selectors, scale
+  and tare.

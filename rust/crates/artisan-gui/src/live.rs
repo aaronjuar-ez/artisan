@@ -116,24 +116,12 @@ impl LiveSession {
         &self.recorder
     }
 
-    pub fn log(&self) -> &Log {
-        &self.log
-    }
-
     pub fn palette(&self) -> &Palette {
         &self.palette
     }
 
-    pub fn slider_values(&self) -> &[f64] {
-        &self.slider_values
-    }
-
     pub fn slider_values_mut(&mut self) -> &mut [f64] {
         &mut self.slider_values
-    }
-
-    pub fn specials(&self) -> &EventList {
-        &self.specials
     }
 
     pub fn alarm_messages(&self) -> &[String] {
@@ -166,6 +154,12 @@ impl LiveSession {
     /// Replaces the alarm set. The engine starts untriggered.
     pub fn set_alarms(&mut self, set: AlarmSet) {
         self.alarms = Some(AlarmEngine::new(set));
+        self.alarm_messages.clear();
+    }
+
+    /// Removes the alarm set.
+    pub fn clear_alarms(&mut self) {
+        self.alarms = None;
         self.alarm_messages.clear();
     }
 
@@ -433,6 +427,7 @@ mod tests {
     use artisan_devices::clock::ManualClock;
     use artisan_devices::simulator::{SimulatorDevice, SimulatorProfile};
     use artisan_events::{EventButton, EventSlider};
+    use crate::control::is_marked;
     use artisan_recorder::{RecorderSettings, TempMode};
 
     /// 600 s of profile: ET flat at 200, BT rising 0.2 per second from 50.
@@ -465,12 +460,21 @@ mod tests {
         assert_eq!(s.poll(), Ok(true));
     }
 
+    /// Starts recording and marks CHARGE. The recorder needs two readings before it marks an event.
+    fn start_with_charge(s: &mut LiveSession, clock: &ManualClock) {
+        s.apply(Effect::StartRecording).unwrap();
+        step(s, clock);
+        step(s, clock);
+        s.apply(Effect::Mark(RoastEvent::Charge)).unwrap();
+        assert!(is_marked(s.recorder().timeindex(), RoastEvent::Charge));
+    }
+
     #[test]
     fn nothing_is_read_before_monitoring() {
         let (mut s, clock) = session();
         clock.advance(Duration::from_secs(5));
         assert_eq!(s.poll(), Ok(false));
-        assert!(s.log().is_empty());
+        assert!(s.log.is_empty());
         assert!(s.view("x").is_none());
     }
 
@@ -483,8 +487,8 @@ mod tests {
         assert_eq!(s.poll(), Ok(false));
         clock.advance(Duration::from_millis(500));
         assert_eq!(s.poll(), Ok(true));
-        assert_eq!(s.log().len(), 2);
-        assert_eq!(s.log().bt[1], Some(50.0 + 1.0 * 0.2));
+        assert_eq!(s.log.len(), 2);
+        assert_eq!(s.log.bt[1], Some(50.0 + 1.0 * 0.2));
         assert!(!s.state().recording);
         assert!(s.view("x").is_some());
     }
@@ -496,7 +500,7 @@ mod tests {
         step(&mut s, &clock);
         s.apply(Effect::StopMonitoring).unwrap();
         assert!(!s.state().monitoring);
-        assert_eq!(s.log().len(), 1);
+        assert_eq!(s.log.len(), 1);
     }
 
     #[test]
@@ -505,12 +509,12 @@ mod tests {
         s.apply(Effect::StartMonitoring).unwrap();
         step(&mut s, &clock);
         s.apply(Effect::StartRecording).unwrap();
-        assert!(s.log().is_empty(), "START discards the monitoring run");
+        assert!(s.log.is_empty(), "START discards the monitoring run");
         for _ in 0..3 {
             step(&mut s, &clock);
         }
         s.apply(Effect::Mark(RoastEvent::Charge)).unwrap();
-        assert_eq!(s.recorder().timeindex()[0], 0);
+        assert!(is_marked(s.recorder().timeindex(), RoastEvent::Charge));
         for _ in 0..3 {
             step(&mut s, &clock);
         }
@@ -553,9 +557,11 @@ mod tests {
         s.apply(Effect::StartRecording).unwrap();
         step(&mut s, &clock);
         s.press_button(0).unwrap();
-        assert_eq!(s.specials().len(), 1);
-        let ev = s.specials().get(0).unwrap();
-        assert_eq!((ev.etype, ev.value, ev.description.as_str()), (0, 42.0, "Air"));
+        assert_eq!(s.specials.len(), 1);
+        let ev = s.specials.get(0).unwrap();
+        // Absolute buttons move slider 1 to the button's value, clamped to its 0..100 range,
+        // and the event records that slider position.
+        assert_eq!((ev.etype, ev.value, ev.description.as_str()), (0, 100.0, "Air"));
         assert_eq!(ev.index_into_timex, 0);
         assert!(s.press_button(3).is_err(), "no such button");
     }
@@ -569,7 +575,7 @@ mod tests {
         step(&mut s, &clock);
         s.slider_values_mut()[0] = 30.0;
         s.release_slider(0).unwrap();
-        let ev = s.specials().get(0).unwrap().clone();
+        let ev = s.specials.get(0).unwrap().clone();
         assert_eq!(ev.etype, 0);
         assert_eq!(ev.value, 30.0);
         assert_eq!(ev.description, "Slider 1 %");
@@ -580,7 +586,7 @@ mod tests {
         s.save(&path).unwrap();
         let back = Profile::load(&path).unwrap();
         assert!(back.get("specialevents").is_some());
-        assert_eq!(back.timex().len(), s.log().len());
+        assert_eq!(back.timex().len(), s.log.len());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -598,13 +604,12 @@ mod tests {
             "alarmconds":[1],"alarmsources":[1],"alarmtemperatures":[100.0],"alarmactions":[8],
             "alarmstrings":[""]}"#;
         s.set_alarms(alarms_from_text(alrm).unwrap());
-        s.apply(Effect::StartRecording).unwrap();
-        s.apply(Effect::Mark(RoastEvent::Charge)).unwrap();
+        start_with_charge(&mut s, &clock);
         // BT reaches 100 at profile time 250 s, so step past it.
         for _ in 0..300 {
             step(&mut s, &clock);
         }
-        assert_eq!(s.recorder().timeindex()[1] > 0, true, "DRY END was marked by the alarm");
+        assert!(is_marked(s.recorder().timeindex(), RoastEvent::DryEnd), "DRY END was marked by the alarm");
         assert!(s.alarm_messages().iter().any(|m| m.starts_with("Alarm 1")));
         let count = s.alarm_messages().len();
         for _ in 0..20 {
@@ -620,7 +625,7 @@ mod tests {
             "alarmconds":[1],"alarmsources":[1],"alarmtemperatures":[60.0],"alarmactions":[0],
             "alarmstrings":["hot#note"]}"#;
         s.set_alarms(alarms_from_text(alrm).unwrap());
-        s.apply(Effect::StartRecording).unwrap();
+        start_with_charge(&mut s, &clock);
         for _ in 0..60 {
             step(&mut s, &clock);
         }

@@ -45,6 +45,13 @@ pub fn read_until(transport: &mut dyn Transport, eol: &[u8]) -> Result<Vec<u8>, 
     Ok(out)
 }
 
+/// Python `reset_input_buffer()` then `reset_output_buffer()`, as the drivers call them before a
+/// request. Input is cleared first so a late reply to an earlier request is not read as this one's.
+pub fn reset_buffers(transport: &mut dyn Transport) -> Result<(), TransportError> {
+    transport.reset_input_buffer()?;
+    transport.reset_output_buffer()
+}
+
 /// Opens the transport if it is closed. The Python drivers call `openport()` at the same point,
 /// so a port closed after an error is reopened by the next read.
 pub fn ensure_open(transport: &mut dyn Transport) -> Result<(), TransportError> {

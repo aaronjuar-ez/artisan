@@ -10,7 +10,7 @@
 use artisan_devices::transport::{Transport, TransportError};
 use artisan_devices::{from_error_value, ChannelPair, Device, DeviceError, Sample};
 
-use crate::io::{be16, ensure_open, read_up_to};
+use crate::io::{be16, ensure_open, read_up_to, reset_buffers};
 
 /// Python device id `VOLTCRAFT PL-125-T2`.
 pub const PL125_T2_ID: u16 = 67;
@@ -80,6 +80,7 @@ impl Pl125Device {
         let mut retry = self.retry;
         loop {
             ensure_open(&mut *self.transport)?;
+            reset_buffers(&mut *self.transport)?;
             self.transport.write_all(&REQUEST)?;
             let reply = read_up_to(&mut *self.transport, REPLY_LEN)?;
             if let Some(reading) = decode(self.model, &reply) {

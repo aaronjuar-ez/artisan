@@ -3,7 +3,7 @@
 //! The worker hands samples to the recorder through [`ChannelDevice`], so the UI thread only
 //! ever waits on a channel.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -170,14 +170,6 @@ impl Device for ChannelDevice {
     }
 }
 
-/// Whether a profile path is one the simulator can open (`.alog`, `.json`).
-pub fn is_profile_path(path: &Path) -> bool {
-    matches!(
-        path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref(),
-        Some("alog" | "json")
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -228,10 +220,4 @@ mod tests {
         dev.disconnect().unwrap();
     }
 
-    #[test]
-    fn profile_paths_are_recognised() {
-        assert!(is_profile_path(Path::new("roast.alog")));
-        assert!(is_profile_path(Path::new("ROAST.JSON")));
-        assert!(!is_profile_path(Path::new("roast.csv")));
-    }
 }

@@ -24,7 +24,7 @@ pub const DEVICE_ID: u16 = 26;
 /// Process value register (`pv`).
 pub const PV_ADDRESS: &str = "4700";
 /// Set point register (`sv`).
-pub const SV_ADDRESS: &str = "4701";
+const SV_ADDRESS: &str = "4701";
 /// Length of every reply Python reads.
 pub const REPLY_LEN: usize = 15;
 /// Pause after the SV read (Python `sleep(.1)`).
@@ -113,6 +113,8 @@ impl DeltaDevice {
     /// Sends a request and reads the 15-byte reply. A short reply is `None`.
     fn exchange(&mut self, request: &str) -> Result<Option<Vec<u8>>, TransportError> {
         ensure_open(&mut *self.transport)?;
+        // Python clears the input twice before a DTA request. Once has the same effect.
+        self.transport.reset_input_buffer()?;
         self.transport.write_all(request.as_bytes())?;
         let reply = read_up_to(&mut *self.transport, REPLY_LEN)?;
         Ok((reply.len() == REPLY_LEN).then_some(reply))

@@ -1,8 +1,8 @@
 //! Visual theme from DESIGN.md: monochrome chrome, colour only in data,
 //! square corners, no shadows, 1px hairlines, inverted fill for active state.
 
-use eframe::egui::style::WidgetVisuals;
-use eframe::egui::{
+use egui::style::WidgetVisuals;
+use egui::{
     self, Color32, CornerRadius, FontFamily, FontId, Margin, Shadow, Stroke, Style, TextStyle,
     Visuals,
 };

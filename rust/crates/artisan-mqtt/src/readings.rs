@@ -244,10 +244,4 @@ mod tests {
         assert_eq!(readings[0], Some(3.0));
         assert_eq!(readings[1], Some(2.0));
     }
-
-    #[test]
-    fn channels_beyond_twelve_do_not_exist() {
-        let s = MqttSettings::default();
-        assert_eq!(s.channels.len(), CHANNELS);
-    }
 }

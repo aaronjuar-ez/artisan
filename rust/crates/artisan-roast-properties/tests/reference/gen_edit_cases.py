@@ -45,6 +45,9 @@ class FEdit:
     def setStyleSheet(self, s):
         self.style = s
 
+    def clear(self):
+        self._t = ''
+
     def repaint(self):
         pass
 

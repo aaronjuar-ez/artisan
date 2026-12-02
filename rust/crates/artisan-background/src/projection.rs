@@ -6,7 +6,7 @@
 //! after CHARGE and then a quadratic projection from the RoR trend ("newton"
 //! mode). The RoR-of-the-delta projections are not ported (see the crate docs).
 
-use crate::numeric::arange;
+use crate::numeric::{arange, py_clamp_symmetric};
 
 /// Seconds after CHARGE at which projection mode 1 switches from linear to quadratic.
 pub const QUADRATIC_AFTER_SECS: f64 = 60.0 * 5.0;
@@ -109,8 +109,8 @@ fn linear(inp: &ProjectionInput<'_>, delta: &[f64], temp: &[f64], visible: bool,
 
 /// Quadratic projection from the RoR trend.
 ///
-/// `et` selects the ET branch, which, as in Python, checks and differences the
-/// RoR at the BT sample span but divides by the ET span.
+/// `et` selects the ET branch. Python checks positivity at the BT sample span, but
+/// differences the RoR at the ET span and divides by the ET span.
 fn quadratic(
     inp: &ProjectionInput<'_>,
     delta: &[f64],
@@ -141,13 +141,17 @@ fn quadratic(
     } else {
         return None; // Python raises IndexError here
     };
-    let t_ref_bt = if et {
-        inp.timex[tn - 1] // ET uses timex[-1] - timex[-dET]
+    // BT: (d[-1] - d[-dBT]) / (now - timex[-dBT]); ET: (d[-1] - d[-dET]) / (timex[-1] - timex[-dET]).
+    let (numerator_b, t_end) = if et {
+        match n.checked_sub(interval_for_time).and_then(|k| delta.get(k)) {
+            Some(&v) => (v, inp.timex[tn - 1]),
+            None => return None, // Python raises IndexError here
+        }
     } else {
-        now
+        (b, now)
     };
-    let mut dd = ((a - b) / 60.0) / (t_ref_bt - t_ref);
-    dd = dd.max(-DELTA_DELTA_LIMIT).min(DELTA_DELTA_LIMIT);
+    let mut dd = ((a - numerator_b) / 60.0) / (t_end - t_ref);
+    dd = py_clamp_symmetric(dd, DELTA_DELTA_LIMIT);
     let delay = inp.sample_interval;
     let xpoints = arange(now, inp.xlim_right, delay);
     let mut ypoints = vec![t_last];

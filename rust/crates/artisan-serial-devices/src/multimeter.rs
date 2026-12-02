@@ -13,7 +13,7 @@
 use artisan_devices::transport::{Transport, TransportError};
 use artisan_devices::{from_error_value, Device, DeviceError, Sample};
 
-use crate::io::{be16, ensure_open, read_up_to};
+use crate::io::{be16, ensure_open, read_up_to, reset_buffers};
 
 /// Python device id `Mastech MS6514`.
 pub const MS6514_ID: u16 = 39;
@@ -94,6 +94,8 @@ impl Ms6514Device {
     /// bytes so the frame is complete.
     fn take_frame(&mut self) -> Result<Option<(f64, f64)>, TransportError> {
         ensure_open(&mut *self.transport)?;
+        // Python clears the input before reading the frame. It does not clear the output.
+        self.transport.reset_input_buffer()?;
         let transport = &mut *self.transport;
         let mut r = read_up_to(transport, MS6514_FRAME_LEN)?;
         let mut index: Option<usize> = None;
@@ -204,6 +206,8 @@ impl Dt301Device {
                 break;
             }
             retry -= 1;
+            // Python clears both buffers before it retries the DT301 request.
+            reset_buffers(&mut *self.transport)?;
         }
         if self.prev != -1.0 {
             let temp = self.prev;

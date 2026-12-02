@@ -16,6 +16,7 @@ struct State {
     expected: VecDeque<(Vec<u8>, Option<Vec<u8>>)>,
     incoming: VecDeque<u8>,
     written: Vec<Vec<u8>>,
+    input_resets: usize,
 }
 
 #[derive(Clone, Default)]
@@ -48,6 +49,11 @@ impl ScriptedPort {
     /// Expectations not yet used.
     pub fn remaining(&self) -> usize {
         self.lock().expected.len()
+    }
+
+    /// How many times the input buffer was reset while open.
+    pub fn input_resets(&self) -> usize {
+        self.lock().input_resets
     }
 
     /// Every write so far, in order.
@@ -91,6 +97,16 @@ impl Transport for ScriptedPort {
                 "no expectation for write {data:02X?}"
             )))),
         }
+    }
+
+    fn reset_input_buffer(&mut self) -> Result<(), TransportError> {
+        let mut s = self.lock();
+        if !s.open {
+            return Err(TransportError::NotOpen);
+        }
+        s.incoming.clear();
+        s.input_resets += 1;
+        Ok(())
     }
 
     fn read(&mut self, buf: &mut [u8]) -> Result<usize, TransportError> {

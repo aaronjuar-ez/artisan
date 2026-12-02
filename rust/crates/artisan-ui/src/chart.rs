@@ -131,14 +131,85 @@ fn ticks(lo: f64, hi: f64, step: f64) -> Vec<f64> {
     (first..=last).map(|k| k as f64 * step).collect()
 }
 
-/// Turns parallel `t` and `v` slices into plot points, skipping non-finite
-/// values and mapping each value through `map`.
-pub fn series_points(t: &[f64], v: &[f64], map: impl Fn(f64) -> f64) -> Vec<[f64; 2]> {
-    t.iter()
-        .zip(v)
-        .filter(|(x, y)| x.is_finite() && y.is_finite())
-        .map(|(&x, &y)| [x, map(y)])
-        .collect()
+/// Turns parallel `t` and `v` slices into plot points mapped through `map`,
+/// split into separate runs at non-finite values so a line is never drawn
+/// across a gap (e.g. RoR blanked out after CHARGE).
+pub fn series_segments(t: &[f64], v: &[f64], map: impl Fn(f64) -> f64) -> Vec<Vec<[f64; 2]>> {
+    let mut out: Vec<Vec<[f64; 2]>> = Vec::new();
+    let mut run: Vec<[f64; 2]> = Vec::new();
+    for (&x, &y) in t.iter().zip(v) {
+        if x.is_finite() && y.is_finite() {
+            run.push([x, map(y)]);
+        } else if !run.is_empty() {
+            out.push(std::mem::take(&mut run));
+        }
+    }
+    if !run.is_empty() {
+        out.push(run);
+    }
+    out
+}
+
+/// Time-axis grid marks in seconds: whole-minute steps chosen so there are at
+/// most about `max_marks` labels across `[xmin, xmax]`.
+pub fn time_marks(xmin: f64, xmax: f64, max_marks: usize) -> Vec<(f64, f64)> {
+    let span = (xmax - xmin).max(1.0);
+    let step = [30.0, 60.0, 120.0, 180.0, 300.0, 600.0, 900.0, 1800.0, 3600.0]
+        .into_iter()
+        .find(|s| span / s <= max_marks as f64)
+        .unwrap_or(3600.0);
+    let first = (xmin / step).ceil() as i64;
+    let last = (xmax / step).floor() as i64;
+    (first..=last).map(|k| (k as f64 * step, step)).collect()
+}
+
+/// Vertical slot (0, 1, 2, ...) for each event label, so labels closer than
+/// `min_gap` seconds are stacked instead of overlapping. `times` must be sorted.
+pub fn label_rows(times: &[f64], min_gap: f64) -> Vec<usize> {
+    let mut rows = Vec::with_capacity(times.len());
+    let mut last_in_row: Vec<f64> = Vec::new();
+    for &t in times {
+        let row = last_in_row
+            .iter()
+            .position(|&prev| t - prev >= min_gap)
+            .unwrap_or(last_in_row.len());
+        if row == last_in_row.len() {
+            last_in_row.push(t);
+        } else {
+            last_in_row[row] = t;
+        }
+        rows.push(row);
+    }
+    rows
+}
+
+#[cfg(test)]
+mod layout_helper_tests {
+    use super::*;
+
+    #[test]
+    fn segments_split_at_gaps() {
+        let t = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0];
+        let v = [1.0, 2.0, f64::NAN, f64::NAN, 5.0, 6.0];
+        let s = series_segments(&t, &v, |y| y);
+        assert_eq!(s, vec![vec![[0.0, 1.0], [1.0, 2.0]], vec![[4.0, 5.0], [5.0, 6.0]]]);
+        assert!(series_segments(&t, &[f64::NAN; 6], |y| y).is_empty());
+    }
+
+    #[test]
+    fn time_marks_are_whole_minutes() {
+        let m = time_marks(-840.0, 900.0, 12);
+        assert!(m.len() <= 12 && m.len() >= 5, "{m:?}");
+        assert!(m.iter().all(|(v, s)| (v / s).fract() == 0.0 && s % 60.0 == 0.0));
+        assert!(m.iter().any(|(v, _)| *v == 0.0), "00:00 is a mark");
+    }
+
+    #[test]
+    fn close_labels_are_stacked() {
+        // FC START at 518 s and DROP at 617 s are 99 s apart; with a 120 s gap they stack.
+        assert_eq!(label_rows(&[0.0, 258.0, 518.0, 617.0], 120.0), vec![0, 0, 0, 1]);
+        assert_eq!(label_rows(&[0.0, 300.0], 120.0), vec![0, 0]);
+    }
 }
 
 #[cfg(test)]
@@ -204,8 +275,8 @@ mod tests {
     }
 
     #[test]
-    fn series_skips_non_finite() {
-        let pts = series_points(&[0.0, 1.0, 2.0], &[10.0, f64::NAN, 30.0], |y| y * 2.0);
-        assert_eq!(pts, vec![[0.0, 20.0], [2.0, 60.0]]);
+    fn series_skips_non_finite_and_maps() {
+        let segs = series_segments(&[0.0, 1.0, 2.0], &[10.0, f64::NAN, 30.0], |y| y * 2.0);
+        assert_eq!(segs, vec![vec![[0.0, 20.0]], vec![[2.0, 60.0]]]);
     }
 }

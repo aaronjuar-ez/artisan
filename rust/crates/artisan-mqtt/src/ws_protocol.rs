@@ -115,26 +115,23 @@ pub fn push_actions(settings: &ProtocolSettings, msg: &PushMessage, rec: &Record
         if settings.off_on_drop && rec.flagstart {
             actions.push(PushAction::ToggleMonitor);
         }
-    } else if !settings.add_event_message.is_empty() && name == settings.add_event_message {
-        if rec.flagstart {
-            if let Some(event) = msg.data.as_ref().and_then(|d| d.get(&settings.event_node)).and_then(Value::as_str) {
-                let table = [
-                    (settings.dry_node.as_str(), 1usize, EventKind::Dry),
-                    (settings.fcs_node.as_str(), 2, EventKind::FcStart),
-                    (settings.fce_node.as_str(), 3, EventKind::FcEnd),
-                    (settings.scs_node.as_str(), 4, EventKind::ScStart),
-                    (settings.sce_node.as_str(), 5, EventKind::ScEnd),
-                ];
-                for (node, idx, kind) in table {
-                    if event == node && rec.timeindex[idx] == 0 {
-                        actions.push(PushAction::MarkEvent(kind));
-                        break;
-                    }
-                }
+    } else if !settings.add_event_message.is_empty() && name == settings.add_event_message && rec.flagstart {
+        let event = msg.data.as_ref().and_then(|d| d.get(&settings.event_node)).and_then(Value::as_str);
+        if let Some(event) = event {
+            let table = [
+                (settings.dry_node.as_str(), 1usize, EventKind::Dry),
+                (settings.fcs_node.as_str(), 2, EventKind::FcStart),
+                (settings.fce_node.as_str(), 3, EventKind::FcEnd),
+                (settings.scs_node.as_str(), 4, EventKind::ScStart),
+                (settings.sce_node.as_str(), 5, EventKind::ScEnd),
+            ];
+            // The first event whose name matches and whose time index is still unset wins.
+            if let Some((_, _, kind)) = table.iter().find(|(node, idx, _)| event == *node && rec.timeindex[*idx] == 0) {
+                actions.push(PushAction::MarkEvent(*kind));
             }
         }
     }
-    actions
+        actions
 }
 
 /// Pending request/response slots (`wsport.pending_events`).

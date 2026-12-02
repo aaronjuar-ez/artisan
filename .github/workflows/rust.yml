@@ -18,12 +18,8 @@ jobs:
       run:
         working-directory: rust
     env:
-      WIP_EXCLUDES: >-
-        --exclude artisan-gui
-        --exclude artisan-mqtt
-        --exclude artisan-designer
-        --exclude artisan-roast-properties
-        --exclude artisan-background
+      # Add `--exclude <crate>` entries here while a crate is pushed unfinished.
+      WIP_EXCLUDES: "--exclude artisan-gui --exclude artisan-ui-comparator --exclude artisan-ui-designer --exclude artisan-ui-properties --exclude artisan-importers --exclude artisan-ble --exclude artisan-roast-properties --exclude artisan-serial-devices --exclude artisan-devices"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master

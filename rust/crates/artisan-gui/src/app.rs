@@ -1,58 +1,102 @@
-//! The egui application: top bar, readout strip, chart, and events column.
-//! Layout and drawing live here; the numbers come from [`crate::model`].
+//! The egui application: top bar with the roast controls, device panel, readout strip, chart,
+//! palette strip and events column. Layout and drawing live here; the numbers come from
+//! [`crate::model`] and the live session in [`crate::live`].
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::chart::{self, ChartLayout};
+use crate::control::{self, Control, Effect, State, EVENT_BUTTONS};
+use crate::device::{self, SPEEDS};
 use crate::format::{self, reading};
+use crate::live::{self, LiveSession};
 use crate::model::{Readout, RoastView};
+use crate::prefs::{self, Prefs, SourceKind};
 use crate::theme::{self, EVENT_LABEL_SIZE, READOUT_SIZE};
+use artisan_alarms::AlarmSet;
+use artisan_devices::clock::SystemClock;
+use artisan_events::event::EVENT_SLIDERS;
+use artisan_events::Palette;
 use artisan_profile::Profile;
-use eframe::egui::{self, Align, Align2, Frame, FontFamily, FontId, Layout, Margin, RichText, Ui};
-use egui_plot::{AxisHints, HPlacement, Line, PlotPoint, PlotPoints, Text, VLine};
-use std::path::{Path, PathBuf};
+use artisan_recorder::{Recorder, RecorderSettings, TempMode};
+use eframe::egui::{self, Align, Align2, Color32, Frame, FontFamily, FontId, Layout, Margin, RichText, Ui};
+use egui_plot::{AxisHints, HPlacement, Line, PlotBounds, PlotPoint, PlotPoints, Text, VLine};
 
 /// Width of the events column.
 const EVENTS_WIDTH: f32 = 240.0;
 /// Top bar title when nothing is loaded.
 const APP_TITLE: &str = "Artisan";
+/// Top bar title while a live session is shown.
+const LIVE_TITLE: &str = "Live roast";
 /// Shown when no profile is loaded.
 const EMPTY_HINT: &str = "Open a roast profile (.alog or .json)";
+/// Second line of the empty state.
+const EMPTY_HINT_LIVE: &str = "or press ON to monitor the simulator or a serial meter";
+/// Shortest wait between frames while monitoring.
+const MIN_REPAINT: Duration = Duration::from_millis(16);
+/// Width of the label column in the device panel.
+const LABEL_WIDTH: f32 = 96.0;
 
 pub struct ArtisanApp {
+    /// A profile opened from a file. It takes precedence over the live run while shown.
     view: Option<RoastView>,
-    /// Bumped on each load so the plot resets its bounds.
+    /// Bumped whenever the shown view changes, so the plot resets its bounds.
     generation: u64,
-    dark: bool,
     show_events: bool,
     show_path: bool,
+    show_device: bool,
     path_input: String,
+    /// The last error or message, shown in the path bar.
     error: Option<String>,
     /// Seconds (relative to CHARGE) under the pointer on the previous frame.
     /// The readout strip is drawn before the chart, so it reads last frame's hover.
     hover: Option<f64>,
+    prefs: Prefs,
+    /// What was last written to the settings file.
+    saved_prefs: Prefs,
+    prefs_path: Option<PathBuf>,
+    palette: Option<Palette>,
+    alarms: Option<AlarmSet>,
+    live: Option<LiveSession>,
 }
 
 impl ArtisanApp {
     pub fn new(cc: &eframe::CreationContext<'_>, initial: Option<PathBuf>) -> Self {
         theme::install_fonts(&cc.egui_ctx);
-        theme::apply(&cc.egui_ctx, false);
-        let mut app = ArtisanApp::empty();
+        let prefs_path = prefs::default_path();
+        let prefs = prefs_path.as_deref().map(Prefs::load).unwrap_or_default();
+        theme::apply(&cc.egui_ctx, prefs.dark);
+        let mut app = ArtisanApp {
+            prefs: prefs.clone(),
+            saved_prefs: prefs,
+            prefs_path,
+            ..ArtisanApp::empty()
+        };
+        app.load_palette();
+        app.load_alarms();
         if let Some(path) = initial {
             app.load(&path);
         }
         app
     }
 
-    /// App state with nothing loaded.
+    /// App state with nothing loaded and default preferences.
     fn empty() -> Self {
         ArtisanApp {
             view: None,
             generation: 0,
-            dark: false,
             show_events: true,
             show_path: false,
+            show_device: false,
             path_input: String::new(),
             error: None,
             hover: None,
+            prefs: Prefs::default(),
+            saved_prefs: Prefs::default(),
+            prefs_path: None,
+            palette: None,
+            alarms: None,
+            live: None,
         }
     }
 
@@ -72,30 +116,191 @@ impl ArtisanApp {
         }
     }
 
-    fn top_bar(&mut self, ui: &mut Ui, view: Option<&RoastView>) {
-        ui.horizontal(|ui| {
-            ui.label(view.map_or(APP_TITLE, |v| v.title.as_str()));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui
-                    .add(egui::Button::new("Light/Dark").selected(self.dark))
-                    .clicked()
-                {
-                    self.dark = !self.dark;
-                    theme::apply(ui.ctx(), self.dark);
+    /// Builds a session from the current preferences, with the loaded palette and alarms.
+    fn new_session(&self) -> Result<LiveSession, String> {
+        let clock = SystemClock::new();
+        let built = device::build(&self.prefs.source(), Box::new(clock.clone()))?;
+        let mode = if self.prefs.fahrenheit { TempMode::F } else { TempMode::C };
+        let recorder = Recorder::new(
+            built.device,
+            Box::new(clock.clone()),
+            RecorderSettings::new(mode, built.interval),
+        );
+        let mut session = LiveSession::new(recorder, Box::new(clock), built.period);
+        session.set_palette(self.palette.clone().unwrap_or_default());
+        if let Some(set) = self.alarms.clone() {
+            session.set_alarms(set);
+        }
+        Ok(session)
+    }
+
+    /// Runs a control press. Starting a run builds a fresh session from the current device settings.
+    fn dispatch(&mut self, control: Control) {
+        let state = self.live.as_ref().map_or(State::default(), LiveSession::state);
+        let Some(effect) = control::plan(control, state) else {
+            return;
+        };
+        let starts = matches!(effect, Effect::StartMonitoring | Effect::StartRecording);
+        let result = if starts && !state.monitoring {
+            // A new run replaces the loaded profile on screen.
+            self.view = None;
+            self.generation += 1;
+            match self.new_session() {
+                Ok(session) => self.live.insert(session).apply(effect),
+                Err(e) => Err(e),
+            }
+        } else {
+            match self.live.as_mut() {
+                Some(live) => live.apply(effect),
+                None => Err("No device is running".into()),
+            }
+        };
+        self.report(result);
+    }
+
+    fn report(&mut self, result: Result<(), String>) {
+        match result {
+            Ok(()) => self.error = None,
+            Err(e) => self.error = Some(e),
+        }
+    }
+
+    /// Reads any due sample and keeps the frame loop awake while monitoring.
+    fn poll_live(&mut self, ctx: &egui::Context) {
+        let Some(live) = self.live.as_mut() else {
+            return;
+        };
+        if let Err(e) = live.poll() {
+            self.error = Some(e);
+        }
+        if live.state().monitoring {
+            ctx.request_repaint_after(live.wait().max(MIN_REPAINT));
+        }
+    }
+
+    fn load_palette(&mut self) {
+        let path = self.prefs.palette_path.trim().to_owned();
+        if path.is_empty() {
+            self.palette = None;
+            return;
+        }
+        let loaded = std::fs::read_to_string(&path)
+            .map_err(|e| format!("Could not read {path}: {e}"))
+            .and_then(|text| live::palette_from_apal(&text));
+        match loaded {
+            Ok(palette) => {
+                if let Some(live) = self.live.as_mut() {
+                    live.set_palette(palette.clone());
                 }
-                if ui
-                    .add(egui::Button::new("Events").selected(self.show_events))
-                    .clicked()
-                {
+                self.palette = Some(palette);
+                self.error = None;
+            }
+            Err(e) => self.error = Some(e),
+        }
+    }
+
+    fn load_alarms(&mut self) {
+        let path = self.prefs.alarms_path.trim().to_owned();
+        if path.is_empty() {
+            self.alarms = None;
+            if let Some(live) = self.live.as_mut() {
+                live.clear_alarms();
+            }
+            return;
+        }
+        let loaded = std::fs::read_to_string(&path)
+            .map_err(|e| format!("Could not read {path}: {e}"))
+            .and_then(|text| live::alarms_from_text(&text));
+        match loaded {
+            Ok(set) => {
+                if let Some(live) = self.live.as_mut() {
+                    live.set_alarms(set.clone());
+                }
+                self.alarms = Some(set);
+                self.error = None;
+            }
+            Err(e) => self.error = Some(e),
+        }
+    }
+
+    /// Writes the recorded run as `.alog` to the path in the path field.
+    fn save(&mut self) {
+        let path = self.path_input.trim().to_owned();
+        let result = if path.is_empty() {
+            Err("Type a path in the field above to save".to_owned())
+        } else {
+            match self.live.as_ref() {
+                Some(live) => live.save(Path::new(&path)).map(|()| {
+                    self.error = Some(format!("Saved {path}"));
+                }),
+                None => Err("Nothing recorded yet".to_owned()),
+            }
+        };
+        if let Err(e) = result {
+            self.error = Some(e);
+        }
+    }
+
+    /// Writes changed preferences to the settings file.
+    fn persist_prefs(&mut self) {
+        if self.prefs == self.saved_prefs {
+            return;
+        }
+        if let Some(path) = self.prefs_path.clone() {
+            if let Err(e) = self.prefs.save(&path) {
+                self.error = Some(e);
+            }
+        }
+        self.saved_prefs = self.prefs.clone();
+    }
+
+    fn top_bar(&mut self, ui: &mut Ui, title: &str, state: State, timeindex: [i64; 8]) {
+        ui.horizontal(|ui| {
+            ui.label(title);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.add(egui::Button::new("Light/Dark")).clicked() {
+                    self.prefs.dark = !self.prefs.dark;
+                    theme::apply(ui.ctx(), self.prefs.dark);
+                }
+                if ui.add(egui::Button::new("Save")).clicked() {
+                    self.save();
+                }
+                if ui.add(egui::Button::new("Device").selected(self.show_device)).clicked() {
+                    self.show_device = !self.show_device;
+                }
+                if ui.add(egui::Button::new("Events").selected(self.show_events)).clicked() {
                     self.show_events = !self.show_events;
                 }
-                if ui
-                    .add(egui::Button::new("Open").selected(self.show_path))
-                    .clicked()
-                {
+                if ui.add(egui::Button::new("Open").selected(self.show_path)).clicked() {
                     self.show_path = !self.show_path;
                 }
             });
+        });
+        ui.horizontal_wrapped(|ui| {
+            let monitor = Control::Monitor;
+            if ui
+                .add(egui::Button::new(control::monitor_label(state)).selected(control::selected(monitor, state)))
+                .clicked()
+            {
+                self.dispatch(monitor);
+            }
+            let record = Control::Record;
+            if ui
+                .add(egui::Button::new(control::record_label(state)).selected(control::selected(record, state)))
+                .clicked()
+            {
+                self.dispatch(record);
+            }
+            ui.add_space(8.0);
+            for event in EVENT_BUTTONS {
+                let control = Control::Event(event);
+                let enabled = control::enabled(control, state);
+                let active = control::is_marked(timeindex, event);
+                let button = egui::Button::new(event.label()).selected(active);
+                if ui.add_enabled(enabled, button).clicked() {
+                    self.dispatch(control);
+                }
+            }
         });
     }
 
@@ -113,18 +318,94 @@ impl ArtisanApp {
                 self.load(Path::new(&typed));
             }
             if let Some(err) = &self.error {
-                ui.label(RichText::new(err).color(theme::palette(self.dark).secondary));
+                ui.label(RichText::new(err).color(theme::palette(self.prefs.dark).secondary));
             }
         });
     }
 
-    fn readout_strip(&self, ui: &mut Ui, view: &RoastView) {
-        let p = theme::palette(self.dark);
-        let r: Readout = match self.hover {
-            Some(t) => view.readout_at(t),
-            None => view.final_readout(),
-        };
-        let unit = view.unit;
+    /// The device panel: a hairline-separated list of rows with text buttons.
+    fn device_bar(&mut self, ui: &mut Ui) {
+        let secondary = theme::palette(self.prefs.dark).secondary;
+        let mut load_palette = false;
+        let mut load_alarms = false;
+
+        row(ui, "Source", secondary, |ui| {
+            for (kind, label) in [(SourceKind::Simulator, "Simulator"), (SourceKind::Serial, "Serial meter")] {
+                if ui.add(egui::Button::new(label).selected(self.prefs.source == kind)).clicked() {
+                    self.prefs.source = kind;
+                }
+            }
+        });
+        match self.prefs.source {
+            SourceKind::Simulator => {
+                row(ui, "Profile", secondary, |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.prefs.sim_profile)
+                            .hint_text("/path/to/profile.alog")
+                            .desired_width(f32::INFINITY),
+                    );
+                });
+                row(ui, "Speed", secondary, |ui| {
+                    for speed in SPEEDS {
+                        let selected = self.prefs.sim_speed == speed;
+                        if ui.add(egui::Button::new(format!("{speed:.0}x")).selected(selected)).clicked() {
+                            self.prefs.sim_speed = speed;
+                        }
+                    }
+                });
+            }
+            SourceKind::Serial => {
+                row(ui, "Meter id", secondary, |ui| {
+                    ui.add(egui::DragValue::new(&mut self.prefs.serial_id).range(0..=999));
+                    let name = u16::try_from(self.prefs.serial_id)
+                        .ok()
+                        .and_then(artisan_devices::registry::device_name)
+                        .unwrap_or("Unknown id");
+                    ui.label(RichText::new(name).color(secondary));
+                });
+                row(ui, "Port", secondary, |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.prefs.serial_port)
+                            .hint_text("/dev/ttyUSB0")
+                            .desired_width(f32::INFINITY),
+                    );
+                });
+            }
+        }
+        row(ui, "Units", secondary, |ui| {
+            for (fahrenheit, label) in [(false, "\u{00b0}C"), (true, "\u{00b0}F")] {
+                if ui.add(egui::Button::new(label).selected(self.prefs.fahrenheit == fahrenheit)).clicked() {
+                    self.prefs.fahrenheit = fahrenheit;
+                }
+            }
+            ui.label(RichText::new("applies at the next ON").color(secondary));
+        });
+        row(ui, "Palette", secondary, |ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.prefs.palette_path)
+                    .hint_text("/path/to/palette.apal")
+                    .desired_width(f32::INFINITY),
+            );
+            load_palette |= ui.button("Load").clicked();
+        });
+        row(ui, "Alarms", secondary, |ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.prefs.alarms_path)
+                    .hint_text("/path/to/alarms.alrm")
+                    .desired_width(f32::INFINITY),
+            );
+            load_alarms |= ui.button("Load").clicked();
+        });
+        if load_palette {
+            self.load_palette();
+        }
+        if load_alarms {
+            self.load_alarms();
+        }
+    }
+
+    fn readout_strip(&self, ui: &mut Ui, r: Readout, unit: &str, alarm: Option<&str>) {
+        let p = theme::palette(self.prefs.dark);
         let cells = [
             (format!("ET {unit}"), reading(r.et, 1)),
             (format!("BT {unit}"), reading(r.bt, 1)),
@@ -134,23 +415,28 @@ impl ArtisanApp {
                 r.elapsed.map_or(format::EMPTY.to_owned(), format::format_mmss),
             ),
         ];
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 40.0;
-            for (label, value) in cells {
-                ui.vertical(|ui| {
-                    ui.label(RichText::new(label).color(p.secondary));
-                    ui.label(
-                        RichText::new(value)
-                            .font(FontId::new(READOUT_SIZE, FontFamily::Monospace))
-                            .color(p.text),
-                    );
-                });
+        ui.vertical(|ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 40.0;
+                for (label, value) in cells {
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(label).color(p.secondary));
+                        ui.label(
+                            RichText::new(value)
+                                .font(FontId::new(READOUT_SIZE, FontFamily::Monospace))
+                                .color(p.text),
+                        );
+                    });
+                }
+            });
+            if let Some(message) = alarm {
+                ui.label(RichText::new(message).color(p.secondary));
             }
         });
     }
 
     fn events_column(&self, ui: &mut Ui, view: &RoastView) {
-        let p = theme::palette(self.dark);
+        let p = theme::palette(self.prefs.dark);
         ui.label(RichText::new("Events").color(p.secondary));
         ui.add_space(8.0);
         egui::Grid::new("events_grid")
@@ -166,17 +452,24 @@ impl ArtisanApp {
             });
     }
 
-    fn chart(&mut self, ui: &mut Ui, view: &RoastView) {
-        let p = theme::palette(self.dark);
+    /// The chart. With `follow`, the bounds track the data each frame so a live curve stays in view.
+    fn chart(&mut self, ui: &mut Ui, view: &RoastView, follow: bool) {
+        let p = theme::palette(self.prefs.dark);
         let layout = ChartLayout::new(view.temp_range(), view.ror_range());
         let (ymin, ymax) = layout.y_bounds();
         let xmin = view.t.first().copied().unwrap_or(0.0);
         let xmax = view.t.last().copied().unwrap_or(1.0).max(xmin + 1.0);
 
-        let et = chart::series_points(&view.t, &view.et, |y| y);
-        let bt = chart::series_points(&view.t, &view.bt, |y| y);
-        let ror = chart::series_points(&view.t, &view.ror, |r| layout.ror_to_y(r));
+        let et = chart::series_segments(&view.t, &view.et, |y| y);
+        let bt = chart::series_segments(&view.t, &view.bt, |y| y);
+        let ror = chart::series_segments(&view.t, &view.ror, |r| layout.ror_to_y(r));
         let marks = layout.y_marks();
+        let x_marks = chart::time_marks(xmin, xmax, 12);
+        // Stack event labels that would overlap: one label is ~70 px wide, so
+        // keep labels at least ~8% of the visible time span apart per row.
+        let event_times: Vec<f64> = view.events.iter().map(|e| e.t).collect();
+        let label_rows = chart::label_rows(&event_times, (xmax - xmin) * 0.08);
+        let label_step = (ymax - ymin) * 0.035;
 
         let plot = egui_plot::Plot::new(("roast", self.generation))
             .show_background(false)
@@ -217,6 +510,12 @@ impl ArtisanApp {
                         }
                     }),
             ])
+            .x_grid_spacer(move |_| {
+                x_marks
+                    .iter()
+                    .map(|&(value, step_size)| egui_plot::GridMark { value, step_size })
+                    .collect()
+            })
             .y_grid_spacer(move |_| {
                 marks
                     .iter()
@@ -225,12 +524,15 @@ impl ArtisanApp {
             });
 
         let response = plot.show(ui, |plot_ui| {
-            for ev in &view.events {
+            if follow {
+                plot_ui.set_plot_bounds(PlotBounds::from_min_max([xmin, ymin], [xmax, ymax]));
+            }
+            for (ev, row) in view.events.iter().zip(&label_rows) {
                 plot_ui.vline(VLine::new(ev.label, ev.t).color(p.secondary).width(1.0));
                 plot_ui.text(
                     Text::new(
                         ev.label,
-                        PlotPoint::new(ev.t, layout.temp_hi),
+                        PlotPoint::new(ev.t, layout.temp_hi - *row as f64 * label_step),
                         RichText::new(ev.label)
                             .size(EVENT_LABEL_SIZE)
                             .color(p.secondary),
@@ -238,17 +540,19 @@ impl ArtisanApp {
                     .anchor(Align2::LEFT_TOP),
                 );
             }
-            for (name, pts, color) in [
+            for (name, segments, color) in [
                 ("ET", &et, p.et),
                 ("BT", &bt, p.bt),
                 ("\u{0394}BT", &ror, p.bt_ror),
             ] {
-                let Some(&[x, y]) = pts.last() else { continue };
-                plot_ui.line(
-                    Line::new(name, PlotPoints::new(pts.clone()))
-                        .color(color)
-                        .width(1.5),
-                );
+                let Some(&[x, y]) = segments.last().and_then(|s| s.last()) else { continue };
+                for seg in segments {
+                    plot_ui.line(
+                        Line::new(name, PlotPoints::new(seg.clone()))
+                            .color(color)
+                            .width(1.5),
+                    );
+                }
                 plot_ui.text(
                     Text::new(name, PlotPoint::new(x, y), RichText::new(name).color(color))
                         .anchor(Align2::RIGHT_BOTTOM),
@@ -260,47 +564,163 @@ impl ArtisanApp {
     }
 
     fn empty_state(&self, ui: &mut Ui) {
-        let p = theme::palette(self.dark);
+        let p = theme::palette(self.prefs.dark);
         ui.centered_and_justified(|ui| {
             ui.vertical_centered(|ui| {
                 ui.label(RichText::new(EMPTY_HINT).color(p.secondary));
+                ui.label(RichText::new(EMPTY_HINT_LIVE).color(p.secondary));
             });
         });
     }
 }
 
+/// Sliders and custom buttons of the palette, in a slim bottom strip. Buttons and sliders
+/// record special events only while recording.
+fn palette_strip(ui: &mut Ui, live: &mut LiveSession, recording: bool) -> Result<(), String> {
+    let labels: Vec<String> = live.palette().buttons.iter().map(|b| b.label.clone()).collect();
+    let ranges: Vec<(String, f64, f64)> = live
+        .palette()
+        .sliders
+        .iter()
+        .take(EVENT_SLIDERS)
+        .enumerate()
+        .map(|(i, s)| (format!("Slider {}", i + 1), s.range.min as f64, s.range.max as f64))
+        .collect();
+    let mut presses = Vec::new();
+    let mut releases = Vec::new();
+    let values = live.slider_values_mut();
+    ui.horizontal_wrapped(|ui| {
+        for (i, (label, min, max)) in ranges.iter().enumerate() {
+            let Some(value) = values.get_mut(i) else { break };
+            let slider = egui::Slider::new(value, *min..=*max).integer().text(label.as_str());
+            let response = ui.add_enabled(recording, slider);
+            if response.drag_stopped() || (response.changed() && !response.dragged()) {
+                releases.push(i);
+            }
+        }
+        for (i, label) in labels.iter().enumerate() {
+            if ui.add_enabled(recording, egui::Button::new(label.as_str())).clicked() {
+                presses.push(i);
+            }
+        }
+    });
+    let mut first_error = None;
+    for i in releases {
+        if let Err(e) = live.release_slider(i) {
+            first_error.get_or_insert(e);
+        }
+    }
+    for i in presses {
+        if let Err(e) = live.press_button(i) {
+            first_error.get_or_insert(e);
+        }
+    }
+    first_error.map_or(Ok(()), Err)
+}
+
+/// One labelled row of the device panel, followed by a hairline.
+fn row(ui: &mut Ui, name: &str, label_color: Color32, add: impl FnOnce(&mut Ui)) {
+    ui.horizontal(|ui| {
+        ui.add_sized([LABEL_WIDTH, 24.0], egui::Label::new(RichText::new(name).color(label_color)));
+        add(ui);
+    });
+    ui.separator();
+}
+
 impl eframe::App for ArtisanApp {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        let p = theme::palette(self.dark);
+        let ctx = ui.ctx().clone();
+        self.poll_live(&ctx);
+
+        let dark = self.prefs.dark;
+        let p = theme::palette(dark);
         let bar = Frame::NONE
             .fill(p.panel)
             .inner_margin(Margin::symmetric(16, 8));
 
-        // Take the view out for this frame so panels can borrow it while the
-        // chart needs `&mut self` for the hover state. Put it back at the end,
-        // unless the Open form loaded a new profile during this frame.
+        // Take the opened profile out for this frame so panels can borrow it while the chart
+        // needs `&mut self` for the hover state. Put it back at the end, unless a run started
+        // during this frame (`dispatch` bumps `generation` and clears the view).
         let generation = self.generation;
-        let view = self.view.take();
+        let loaded = self.view.take();
+        let live_view = self.live.as_ref().and_then(|l| l.view(LIVE_TITLE));
+        let follow = loaded.is_none() && live_view.is_some();
+        let shown: Option<&RoastView> = loaded.as_ref().or(live_view.as_ref());
+        let state = self.live.as_ref().map_or(State::default(), LiveSession::state);
+        let timeindex = self
+            .live
+            .as_ref()
+            .map_or([-1, 0, 0, 0, 0, 0, 0, 0], |l| l.recorder().timeindex());
+        let title = shown.map_or(APP_TITLE, |v| v.title.as_str());
 
         egui::Panel::top("top_bar")
             .frame(bar)
             .show_separator_line(true)
-            .show(ui, |ui| self.top_bar(ui, view.as_ref()));
+            .show(ui, |ui| self.top_bar(ui, title, state, timeindex));
 
-        if self.show_path || (view.is_none() && self.error.is_some()) {
+        if self.show_path || (shown.is_none() && self.error.is_some()) {
             egui::Panel::top("path_bar")
                 .frame(bar)
                 .show_separator_line(true)
                 .show(ui, |ui| self.path_bar(ui));
         }
 
-        if let Some(view) = view.as_ref() {
+        if self.show_device {
+            egui::Panel::top("device_bar")
+                .frame(bar)
+                .show_separator_line(true)
+                .show(ui, |ui| self.device_bar(ui));
+        }
+
+        // The readout: the hovered sample if the pointer is over the chart, else the latest values.
+        let live_readout = self.live.as_ref().map(LiveSession::readout);
+        let readout = match (shown, follow) {
+            (Some(v), false) => Some((
+                self.hover.map_or_else(|| v.final_readout(), |t| v.readout_at(t)),
+                v.unit,
+            )),
+            (Some(v), true) => Some(match (self.hover, live_readout) {
+                (Some(t), _) => (v.readout_at(t), v.unit),
+                (None, Some(live)) => live,
+                (None, None) => (v.final_readout(), v.unit),
+            }),
+            (None, _) => live_readout,
+        };
+        let alarm = self
+            .live
+            .as_ref()
+            .and_then(|l| l.alarm_messages().last().cloned());
+        if let Some((r, unit)) = readout {
             egui::Panel::top("readout")
                 .frame(bar)
                 .show_separator_line(true)
-                .show(ui, |ui| self.readout_strip(ui, view));
+                .show(ui, |ui| self.readout_strip(ui, r, unit, alarm.as_deref()));
+        }
 
-            if self.show_events {
+        if self.live.is_some() {
+            let recording = state.recording;
+            let has_palette = self
+                .live
+                .as_ref()
+                .is_some_and(|l| !l.palette().buttons.is_empty() || !l.palette().sliders.is_empty());
+            if has_palette {
+                let mut error = None;
+                egui::Panel::bottom("palette")
+                    .frame(bar)
+                    .show_separator_line(true)
+                    .show(ui, |ui| {
+                        if let Some(live) = self.live.as_mut() {
+                            error = palette_strip(ui, live, recording).err();
+                        }
+                    });
+                if error.is_some() {
+                    self.error = error;
+                }
+            }
+        }
+
+        if self.show_events {
+            if let Some(view) = shown {
                 egui::Panel::right("events")
                     .exact_size(EVENTS_WIDTH)
                     .resizable(false)
@@ -312,18 +732,18 @@ impl eframe::App for ArtisanApp {
 
         egui::CentralPanel::default()
             .frame(Frame::NONE.fill(p.canvas))
-            .show(ui, |ui| match view.as_ref() {
-                Some(view) => self.chart(ui, view),
+            .show(ui, |ui| match shown {
+                Some(view) => self.chart(ui, view, follow),
                 None => self.empty_state(ui),
             });
 
-        self.restore_view(view, generation);
+        self.restore_view(loaded, generation);
+        self.persist_prefs();
     }
 }
 
 impl ArtisanApp {
-    /// Puts back the view taken at the start of a frame, unless a profile was
-    /// loaded during the frame (`load` bumps `generation` and sets a new view).
+    /// Puts back the view taken at the start of a frame, unless the view changed during the frame.
     fn restore_view(&mut self, view: Option<RoastView>, generation_at_start: u64) {
         if self.generation == generation_at_start {
             self.view = view;
@@ -334,6 +754,7 @@ impl ArtisanApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use artisan_profile::RoastEvent;
 
     #[test]
     fn open_during_frame_keeps_the_loaded_profile() {
@@ -363,5 +784,39 @@ mod tests {
     fn strings_match_spec() {
         assert_eq!(APP_TITLE, "Artisan");
         assert_eq!(EMPTY_HINT, "Open a roast profile (.alog or .json)");
+    }
+
+    #[test]
+    fn starting_a_run_drops_the_loaded_profile() {
+        let mut app = ArtisanApp::empty();
+        app.prefs.source = SourceKind::Simulator;
+        app.prefs.sim_profile = "/nonexistent/profile.alog".into();
+        let path = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../src/test/data/profile1.alog"));
+        app.load(&path);
+        let generation = app.generation;
+        app.dispatch(Control::Monitor);
+        assert!(app.view.is_none());
+        assert!(app.generation > generation);
+        // The profile file does not exist, so the run cannot start and the error says why.
+        assert!(app.live.is_none());
+        assert!(app.error.as_deref().is_some_and(|e| e.contains("nonexistent")));
+    }
+
+    #[test]
+    fn controls_without_a_run_do_nothing_harmful() {
+        let mut app = ArtisanApp::empty();
+        app.dispatch(Control::Event(RoastEvent::Drop));
+        assert!(app.live.is_none());
+        assert!(app.error.is_none());
+    }
+
+    #[test]
+    fn save_needs_a_path_and_a_run() {
+        let mut app = ArtisanApp::empty();
+        app.save();
+        assert_eq!(app.error.as_deref(), Some("Type a path in the field above to save"));
+        app.path_input = "/nonexistent/out.alog".into();
+        app.save();
+        assert_eq!(app.error.as_deref(), Some("Nothing recorded yet"));
     }
 }

@@ -39,6 +39,17 @@ pub(crate) fn line_through(x0: f64, y0: f64, x1: f64, y1: f64, x: f64) -> f64 {
     slope * x + intercept
 }
 
+/// `max(-lim, min(lim, x))` evaluated the way Python's `min` and `max` treat NaN:
+/// a NaN input yields `lim`, not NaN as `f64::clamp` would.
+pub(crate) fn py_clamp_symmetric(x: f64, lim: f64) -> f64 {
+    let m = if x < lim { x } else { lim };
+    if m > -lim {
+        m
+    } else {
+        -lim
+    }
+}
+
 /// Python's `round()` for floats (round half to even), as used with `int(round(x))`.
 pub(crate) fn py_round(x: f64) -> f64 {
     x.round_ties_even()
@@ -74,6 +85,14 @@ mod tests {
         assert_eq!(py_round_int(2.5), 2);
         assert_eq!(py_round_int(3.5), 4);
         assert_eq!(py_round_int(-2.5), -2);
+    }
+
+    #[test]
+    fn py_clamp_matches_python_min_max() {
+        assert_eq!(py_clamp_symmetric(0.5, 0.002), 0.002);
+        assert_eq!(py_clamp_symmetric(-0.5, 0.002), -0.002);
+        assert_eq!(py_clamp_symmetric(0.001, 0.002), 0.001);
+        assert_eq!(py_clamp_symmetric(f64::NAN, 0.002), 0.002);
     }
 
     #[test]
