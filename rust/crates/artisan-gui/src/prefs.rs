@@ -48,6 +48,12 @@ pub struct Prefs {
     pub weblcds_on: bool,
     /// Port of the WebLCDs server.
     pub weblcds_port: u16,
+    /// Math formulas, under Artisan's own keys (`ETfunction`, `BTfunction`, `DeltaETfunction`,
+    /// `DeltaBTfunction`). Empty means none.
+    pub et_function: String,
+    pub bt_function: String,
+    pub delta_et_function: String,
+    pub delta_bt_function: String,
 }
 
 impl Default for Prefs {
@@ -70,6 +76,10 @@ impl Default for Prefs {
             pid: PidSettings::for_mode('C'),
             weblcds_on: false,
             weblcds_port: crate::web_lcd::DEFAULT_PORT,
+            et_function: String::new(),
+            bt_function: String::new(),
+            delta_et_function: String::new(),
+            delta_bt_function: String::new(),
         }
     }
 }
@@ -102,6 +112,10 @@ impl Prefs {
             pid: pid::settings_from_json(&s.get_str("Gui/pid", ""), &PidSettings::for_mode('C')),
             weblcds_on: s.get_bool("Gui/weblcds_on", d.weblcds_on),
             weblcds_port: u16::try_from(s.get_i64("Gui/weblcds_port", i64::from(d.weblcds_port))).ok().filter(|p| *p > 0).unwrap_or(d.weblcds_port),
+            et_function: app.et_function.clone(),
+            bt_function: app.bt_function.clone(),
+            delta_et_function: app.delta_et_function.clone(),
+            delta_bt_function: app.delta_bt_function.clone(),
         }
     }
 
@@ -111,6 +125,10 @@ impl Prefs {
         app.mode = if self.fahrenheit { Mode::Fahrenheit } else { Mode::Celsius };
         app.device = self.serial_id;
         app.comport = self.serial_port.clone();
+        app.et_function = self.et_function.clone();
+        app.bt_function = self.bt_function.clone();
+        app.delta_et_function = self.delta_et_function.clone();
+        app.delta_bt_function = self.delta_bt_function.clone();
         let mut out = app.apply_changes(base);
         out.set_bool("Gui/dark", self.dark);
         out.set_str(
@@ -212,6 +230,10 @@ mod tests {
             pid: pid_settings(),
             weblcds_on: true,
             weblcds_port: 9001,
+            et_function: "Y1 + 2".into(),
+            bt_function: String::new(),
+            delta_et_function: String::new(),
+            delta_bt_function: "x * 1.1".into(),
         };
         prefs.save(&path).unwrap();
         assert_eq!(Prefs::load(&path), prefs);

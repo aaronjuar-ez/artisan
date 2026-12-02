@@ -332,6 +332,14 @@ tested against in-process rumqttd and WebSocket servers.
 - WebSocket push messages come back as `PushAction`s for the app to apply.
   Malformed lines are skipped (Python tears the connection down).
 
+- Math formulas: the Device panel edits ETfunction, BTfunction,
+  DeltaETfunction and DeltaBTfunction, stored under Artisan's own settings
+  keys so an Artisan settings file carries them over. New roasts record with
+  them; the loaded profile's RoR is redrawn with DeltaBTfunction at once.
+  Only `x` holds the raw delta offline (see the Recorder notes).
+- Path fields leave room for their buttons. With an unbounded width they
+  pushed Load off the panel and widened every row below them.
+
 ## GUI live recording (artisan-gui)
 
 Device picker (simulator or serial meter), ON/START and event buttons,

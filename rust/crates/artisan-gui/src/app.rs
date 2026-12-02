@@ -29,7 +29,7 @@ use artisan_devices::clock::SystemClock;
 use artisan_events::event::EVENT_SLIDERS;
 use artisan_events::Palette;
 use artisan_profile::Profile;
-use artisan_recorder::{Recorder, RecorderSettings, TempMode};
+use artisan_recorder::{MathFormula, Recorder, RecorderSettings, TempMode};
 use artisan_ui_comparator::ComparatorView;
 use artisan_ui_designer::DesignerView;
 use artisan_ui_pid::{PidController, PidPanel, PidSettings};
@@ -208,9 +208,16 @@ impl ArtisanApp {
         }
     }
 
+    /// Rebuilds the view of the loaded profile, e.g. after the RoR formula changed.
+    fn refresh_view(&mut self) {
+        if let Some(profile) = self.profile.as_ref() {
+            self.view = Some(RoastView::from_profile(profile, &self.profile_name, &self.prefs.delta_bt_function));
+        }
+    }
+
     /// Makes `profile` the one on screen. `name` titles it when the profile has no title.
     fn show_profile(&mut self, profile: Profile, name: &str) {
-        self.view = Some(RoastView::from_profile(&profile, name));
+        self.view = Some(RoastView::from_profile(&profile, name, &self.prefs.delta_bt_function));
         self.profile = Some(profile);
         self.profile_name = name.to_owned();
         self.generation += 1;
@@ -393,11 +400,12 @@ impl ArtisanApp {
         let clock = SystemClock::new();
         let built = device::build(&self.prefs.source(), Box::new(clock.clone()))?;
         let mode = if self.prefs.fahrenheit { TempMode::F } else { TempMode::C };
-        let recorder = Recorder::new(
-            built.device,
-            Box::new(clock.clone()),
-            RecorderSettings::new(mode, built.interval),
-        );
+        let mut settings = RecorderSettings::new(mode, built.interval);
+        settings.et_function = MathFormula::new(self.prefs.et_function.clone());
+        settings.bt_function = MathFormula::new(self.prefs.bt_function.clone());
+        settings.delta_et_function = MathFormula::new(self.prefs.delta_et_function.clone());
+        settings.delta_bt_function = MathFormula::new(self.prefs.delta_bt_function.clone());
+        let recorder = Recorder::new(built.device, Box::new(clock.clone()), settings);
         let mut session = LiveSession::new(recorder, Box::new(clock), built.period);
         session.set_pid_settings(self.prefs.pid.clone());
         session.set_pid_output(built.output);
@@ -668,7 +676,7 @@ impl ArtisanApp {
             ui.add(
                 egui::TextEdit::singleline(&mut self.background_input)
                     .hint_text("/path/to/profile.alog, .json or .csv")
-                    .desired_width(f32::INFINITY),
+                    .desired_width(field_width(ui, BUTTONS_2)),
             );
             load |= ui.button("Load").clicked();
             clear |= ui.add_enabled(loaded.is_some(), egui::Button::new("Clear")).clicked();
@@ -819,7 +827,7 @@ impl ArtisanApp {
             let edit = ui.add(
                 egui::TextEdit::singleline(&mut self.path_input)
                     .hint_text("/path/to/profile.alog")
-                    .desired_width(f32::INFINITY),
+                    .desired_width(field_width(ui, BUTTON_1)),
             );
             let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             let load = ui.button("Load").clicked() || enter;
@@ -953,7 +961,7 @@ impl ArtisanApp {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.prefs.serial_port)
                             .hint_text("/dev/ttyUSB0")
-                            .desired_width(f32::INFINITY),
+                            .desired_width(field_width(ui, BUTTON_1)),
                     );
                     scan_ports |= ui.button("Scan").clicked();
                 });
@@ -981,7 +989,7 @@ impl ArtisanApp {
             ui.add(
                 egui::TextEdit::singleline(&mut self.prefs.palette_path)
                     .hint_text("/path/to/palette.apal")
-                    .desired_width(f32::INFINITY),
+                    .desired_width(field_width(ui, BUTTON_1)),
             );
             load_palette |= ui.button("Load").clicked();
         });
@@ -989,7 +997,7 @@ impl ArtisanApp {
             ui.add(
                 egui::TextEdit::singleline(&mut self.prefs.alarms_path)
                     .hint_text("/path/to/alarms.alrm")
-                    .desired_width(f32::INFINITY),
+                    .desired_width(field_width(ui, BUTTON_1)),
             );
             load_alarms |= ui.button("Load").clicked();
         });
@@ -1008,9 +1016,30 @@ impl ArtisanApp {
             ui.add(
                 egui::TextEdit::singleline(&mut self.prefs.autosave_path)
                     .hint_text("/folder for autosaved .alog files")
-                    .desired_width(f32::INFINITY),
+                    .desired_width(field_width(ui, 0.0)),
             );
         });
+        let delta_bt_before = self.prefs.delta_bt_function.clone();
+        let formulas = [
+            ("ET", "ETfunction", &mut self.prefs.et_function),
+            ("BT", "BTfunction", &mut self.prefs.bt_function),
+            ("ET RoR", "DeltaETfunction", &mut self.prefs.delta_et_function),
+            ("BT RoR", "DeltaBTfunction", &mut self.prefs.delta_bt_function),
+        ];
+        for (label, key, text) in formulas {
+            row(ui, label, secondary, |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(text)
+                        .hint_text(format!("{key}, e.g. x * 1.1"))
+                        .font(egui::TextStyle::Monospace)
+                        .desired_width(240.0),
+                );
+                ui.label(RichText::new(formula_note(text)).color(secondary));
+            });
+        }
+        if self.prefs.delta_bt_function != delta_bt_before {
+            self.refresh_view();
+        }
         let mut toggle_weblcds = false;
         let port_before = self.prefs.weblcds_port;
         row(ui, "WebLCDs", secondary, |ui| {
@@ -1456,6 +1485,25 @@ fn palette_strip(ui: &mut Ui, live: &mut LiveSession, recording: bool) -> Result
 }
 
 /// One labelled row of the device panel, followed by a hairline.
+/// The status shown beside a formula field.
+fn formula_note(text: &str) -> String {
+    match MathFormula::new(text.to_owned()).error() {
+        Some(e) => format!("not valid: {e}"),
+        None if text.trim().is_empty() => "none".to_owned(),
+        None => "applies to new roasts".to_owned(),
+    }
+}
+
+/// Room kept to the right of a path field for one or two short buttons ("Load", "Clear").
+const BUTTON_1: f32 = 64.0;
+const BUTTONS_2: f32 = 128.0;
+
+/// Width of a text field that leaves `reserve` for the widgets after it in the same row, so a
+/// trailing button stays inside the panel instead of widening it.
+fn field_width(ui: &Ui, reserve: f32) -> f32 {
+    (ui.available_width() - reserve).max(120.0)
+}
+
 fn row(ui: &mut Ui, name: &str, label_color: Color32, add: impl FnOnce(&mut Ui)) {
     ui.horizontal(|ui| {
         ui.add_sized([LABEL_WIDTH, 24.0], egui::Label::new(RichText::new(name).color(label_color)));
@@ -1631,6 +1679,13 @@ impl ArtisanApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn formula_notes_say_none_valid_or_why_not() {
+        assert_eq!(formula_note("  "), "none");
+        assert_eq!(formula_note("x * 1.1"), "applies to new roasts");
+        assert!(formula_note("x * 1.1 +").starts_with("not valid: "), "{}", formula_note("x * 1.1 +"));
+    }
     use artisan_profile::RoastEvent;
 
     #[test]

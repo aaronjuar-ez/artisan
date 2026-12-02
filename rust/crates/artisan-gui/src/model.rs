@@ -71,14 +71,10 @@ fn finite(v: f64) -> Option<f64> {
 impl RoastView {
     /// Builds the view. `fallback_title` is used when the profile has no title.
     /// Time is taken relative to CHARGE, or to the first sample if CHARGE is unset.
-    pub fn from_profile(profile: &Profile, fallback_title: &str) -> Self {
-        Self::from_profile_with(profile, fallback_title, "")
-    }
-
-    /// [`RoastView::from_profile`] with the app's `DeltaBTfunction`. A blank formula leaves the
-    /// RoR as computed. Python evaluates it with `eval_math_expression_RT(f, timex[i], 'R2', d)`,
+    /// `delta_bt_function` is the app's `DeltaBTfunction`; a blank formula leaves the RoR as
+    /// computed. Python evaluates it with `eval_math_expression_RT(f, timex[i], 'R2', d)`,
     /// where only `x` is the raw delta (see `artisan_recorder::ProfileMath`).
-    pub fn from_profile_with(profile: &Profile, fallback_title: &str, delta_bt_function: &str) -> Self {
+    pub fn from_profile(profile: &Profile, fallback_title: &str, delta_bt_function: &str) -> Self {
         let timex = profile.timex();
         let et_raw = profile.temp1();
         let bt_raw = profile.temp2();
@@ -322,8 +318,8 @@ mod tests {
     fn delta_bt_function_is_applied_like_python() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../src/test/data/profile1.alog");
         let Ok(p) = Profile::load(path) else { return };
-        let plain = RoastView::from_profile(&p, "x");
-        let halved = RoastView::from_profile_with(&p, "x", "x / 2");
+        let plain = RoastView::from_profile(&p, "x", "");
+        let halved = RoastView::from_profile(&p, "x", "x / 2");
         let mut compared = 0;
         for (a, b) in plain.ror.iter().zip(&halved.ror) {
             if a.is_finite() && b.is_finite() {
@@ -333,7 +329,7 @@ mod tests {
         }
         assert!(compared > 100, "{compared}");
         // Only `x` holds the raw delta; R2 is the last live RoR, 0 for a loaded profile.
-        let zeros = RoastView::from_profile_with(&p, "x", "R2 * 1.1");
+        let zeros = RoastView::from_profile(&p, "x", "R2 * 1.1");
         assert!(zeros.ror.iter().filter(|v| v.is_finite()).all(|v| v.abs() < 1e-9));
     }
 
@@ -346,7 +342,7 @@ mod tests {
 
     #[test]
     fn times_are_relative_to_charge() {
-        let v = RoastView::from_profile(&sample_profile(), "x");
+        let v = RoastView::from_profile(&sample_profile(), "x", "");
         assert_eq!(v.t, vec![-20.0, -10.0, 0.0, 10.0, 20.0, 30.0, 40.0]);
         assert_eq!(v.unit, "\u{00b0}F");
         assert_eq!(v.title, "Test roast");
@@ -354,7 +350,7 @@ mod tests {
 
     #[test]
     fn events_are_placed_and_labelled() {
-        let v = RoastView::from_profile(&sample_profile(), "x");
+        let v = RoastView::from_profile(&sample_profile(), "x", "");
         let labels: Vec<(&str, f64)> = v.events.iter().map(|e| (e.label, e.t)).collect();
         assert_eq!(labels, vec![("CHARGE", 0.0), ("DROP", 30.0)]);
         assert_eq!(v.events[1].bt, Some(150.0));
@@ -362,7 +358,7 @@ mod tests {
 
     #[test]
     fn readout_picks_nearest_sample() {
-        let v = RoastView::from_profile(&sample_profile(), "x");
+        let v = RoastView::from_profile(&sample_profile(), "x", "");
         let r = v.readout_at(12.0);
         assert_eq!(r.elapsed, Some(10.0));
         assert_eq!(r.et, Some(230.0));
@@ -372,7 +368,7 @@ mod tests {
 
     #[test]
     fn final_readout_is_last_sample() {
-        let v = RoastView::from_profile(&sample_profile(), "x");
+        let v = RoastView::from_profile(&sample_profile(), "x", "");
         let r = v.final_readout();
         assert_eq!(r.elapsed, Some(40.0));
         assert_eq!(r.bt, Some(160.0));
@@ -380,14 +376,14 @@ mod tests {
 
     #[test]
     fn ranges_cover_both_curves() {
-        let v = RoastView::from_profile(&sample_profile(), "x");
+        let v = RoastView::from_profile(&sample_profile(), "x", "");
         assert_eq!(v.temp_range(), Some((100.0, 260.0)));
     }
 
     #[test]
     fn empty_profile_gives_empty_view() {
         let p = Profile::from_json_str("{}").unwrap();
-        let v = RoastView::from_profile(&p, "fallback");
+        let v = RoastView::from_profile(&p, "fallback", "");
         assert_eq!(v.title, "fallback");
         assert!(v.t.is_empty() && v.events.is_empty());
         assert_eq!(v.final_readout(), Readout::default());
@@ -400,7 +396,7 @@ mod tests {
             r#"{"timex":[5,6,7],"temp1":[1,2,3],"temp2":[1,2,3],"timeindex":[-1]}"#,
         )
         .unwrap();
-        let v = RoastView::from_profile(&p, "x");
+        let v = RoastView::from_profile(&p, "x", "");
         assert_eq!(v.t, vec![0.0, 1.0, 2.0]);
         assert!(v.events.is_empty());
     }
@@ -412,7 +408,7 @@ mod tests {
             return;
         }
         let p = Profile::load(path).unwrap();
-        let v = RoastView::from_profile(&p, "x");
+        let v = RoastView::from_profile(&p, "x", "");
         assert_eq!(v.title, "Guji Shakiso");
         assert_eq!(v.events[0].label, "CHARGE");
         assert_eq!(v.events[0].t, 0.0);
@@ -525,7 +521,7 @@ mod special_tests {
             }"#,
         )
         .unwrap();
-        let v = RoastView::from_profile(&p, "x");
+        let v = RoastView::from_profile(&p, "x", "");
         let names: Vec<(&str, f64, Option<f64>)> = v
             .specials
             .iter()
@@ -539,6 +535,6 @@ mod special_tests {
     #[test]
     fn profile_without_special_events_has_none() {
         let p = Profile::from_json_str(r#"{"timex":[0,1],"temp1":[1,2],"temp2":[1,2]}"#).unwrap();
-        assert!(RoastView::from_profile(&p, "x").specials.is_empty());
+        assert!(RoastView::from_profile(&p, "x", "").specials.is_empty());
     }
 }
