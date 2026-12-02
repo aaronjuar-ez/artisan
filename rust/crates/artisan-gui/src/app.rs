@@ -35,6 +35,7 @@ use artisan_ui_comparator::ComparatorView;
 use artisan_ui_designer::DesignerView;
 use artisan_ui_pid::{PidController, PidPanel, PidSettings};
 use artisan_ui_transposer::{Outcome, TransposerView};
+use artisan_ui_alarms::{AlarmDialogState, AlarmTableOutcome, AlarmTableView, SourceNames};
 use artisan_ui_properties::{DialogContext, DialogResult, RoastPropertiesView};
 use eframe::egui::{self, Align, Align2, Color32, Frame, FontFamily, FontId, Layout, Margin, RichText, Ui};
 use egui_plot::{AxisHints, HPlacement, Line, LineStyle, PlotBounds, PlotPoint, PlotPoints, Points, Text, VLine};
@@ -82,6 +83,8 @@ pub struct ArtisanApp {
     compare: Option<ComparatorView>,
     designer: Option<DesignerView>,
     transposer: Option<TransposerView>,
+    /// The alarm table editor while its screen is open.
+    alarm_table: Option<AlarmTableView>,
     /// The WebLCDs server, while it runs.
     weblcds: Option<WebLcdHost>,
     /// The PID screen's panel. Its settings are in the active controller (the live session's, else
@@ -172,6 +175,7 @@ impl ArtisanApp {
             compare: None,
             designer: None,
             transposer: None,
+            alarm_table: None,
             weblcds: None,
             pid_panel: PidPanel::default(),
             idle_pid: PidController::new(PidSettings::for_mode('C')),
@@ -325,6 +329,15 @@ impl ArtisanApp {
                 self.pid_panel = PidPanel::new(if self.prefs.fahrenheit { 'F' } else { 'C' });
                 self.screen = Screen::Pid;
             }
+            Screen::Alarms => {
+                let state = AlarmDialogState {
+                    set: self.alarms.clone().unwrap_or_default(),
+                    alarms_file: self.prefs.alarms_path.trim().to_owned(),
+                    ..AlarmDialogState::default()
+                };
+                self.alarm_table = Some(AlarmTableView::new(state, SourceNames::default()));
+                self.screen = Screen::Alarms;
+            }
         }
     }
 
@@ -348,6 +361,7 @@ impl ArtisanApp {
         self.compare = None;
         self.designer = None;
         self.transposer = None;
+        self.alarm_table = None;
     }
 
     /// Ends Roast Properties. Cancel changes nothing; Apply replaces the loaded profile, or on a
@@ -386,6 +400,18 @@ impl ArtisanApp {
             }
             Outcome::Unchanged => self.close_tools(),
         }
+    }
+
+    /// Ends the alarm editor. Apply makes the edited table the alarms in use, for the run in
+    /// progress too, and remembers its file. Back leaves the alarms as they were.
+    fn finish_alarms(&mut self, state: AlarmDialogState) {
+        self.close_tools();
+        if let Some(live) = self.live.as_mut() {
+            live.set_alarms(state.set.clone());
+        }
+        self.alarms = Some(state.set);
+        self.prefs.alarms_path = state.alarms_file;
+        self.error = None;
     }
 
     /// Starts the WebLCDs server on the port in the preferences. A failure is reported and leaves
@@ -818,7 +844,7 @@ impl ArtisanApp {
                     self.show_path = !self.show_path;
                 }
                 // Right to left: added last sits leftmost, so the bar reads Properties, Compare, Designer.
-                for screen in [Screen::Designer, Screen::Transpose, Screen::Compare, Screen::Properties, Screen::Pid] {
+                for screen in [Screen::Designer, Screen::Transpose, Screen::Compare, Screen::Properties, Screen::Pid, Screen::Alarms] {
                     if ui.add(egui::Button::new(screen.label()).frame(false)).clicked() {
                         self.open_screen(screen);
                     }
@@ -906,6 +932,7 @@ impl ArtisanApp {
             Some(Finished::Properties(result)) => self.finish_properties(result),
             Some(Finished::Designed(profile)) => self.adopt_designed(profile),
             Some(Finished::Transposed(outcome)) => self.finish_transpose(outcome),
+            Some(Finished::Alarms(state)) => self.finish_alarms(state),
             None if back => self.open_screen(Screen::Roast),
             None => {}
         }
@@ -935,6 +962,19 @@ impl ArtisanApp {
                 let view = self.transposer.as_mut()?;
                 view.ui(ui);
                 view.take_outcome().map(Finished::Transposed)
+            }
+            Screen::Alarms => {
+                let dark = self.prefs.dark;
+                let view = self.alarm_table.as_mut()?;
+                let mut outcome = None;
+                Frame::NONE
+                    .inner_margin(Margin::symmetric(16, 8))
+                    .show(ui, |ui| outcome = view.ui(ui, dark));
+                match outcome? {
+                    AlarmTableOutcome::Apply(state) => Some(Finished::Alarms(state)),
+                    // Load and Save only change the editor's table and its file; Apply uses them.
+                    AlarmTableOutcome::Loaded(_) | AlarmTableOutcome::Saved(_) | AlarmTableOutcome::Failed(_) => None,
+                }
             }
             Screen::Pid => {
                 let ctl = match self.live.as_mut() {
@@ -1509,6 +1549,7 @@ enum Finished {
     Properties(DialogResult),
     Designed(Profile),
     Transposed(Outcome),
+    Alarms(AlarmDialogState),
 }
 
 /// Sliders and custom buttons of the palette, in a slim bottom strip. Buttons and sliders
@@ -1735,7 +1776,10 @@ impl eframe::App for ArtisanApp {
             egui::Panel::bottom("phase_strip")
                 .frame(bar)
                 .show_separator_line(true)
-                .show(ui, |ui| stats::phase_strip(ui, stats.bar.as_ref(), dark));
+                .show(ui, |ui| {
+                    stats::phase_strip(ui, stats.bar.as_ref(), dark);
+                    stats::line_label(ui, stats.line.as_deref(), dark);
+                });
         }
 
         if self.show_events {
@@ -2079,6 +2123,37 @@ mod tests {
         live.save(&path).unwrap();
         assert_eq!(Profile::load(&path).unwrap().title(), "Ethiopia Yirgacheffe");
         std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn alarm_editor_apply_makes_its_table_the_alarms_in_use() {
+        let mut app = ArtisanApp::empty();
+        app.open_screen(Screen::Alarms);
+        assert_eq!(app.screen, Screen::Alarms);
+        let view = app.alarm_table.as_mut().expect("editor open");
+        assert!(view.table().is_empty());
+        view.add();
+        view.add();
+        let mut state = view.state();
+        state.alarms_file = "/tmp/edited.alrm".into();
+        app.finish_alarms(state);
+        assert_eq!(app.screen, Screen::Roast);
+        assert!(app.alarm_table.is_none());
+        assert_eq!(app.alarms.as_ref().map(AlarmSet::len), Some(2));
+        assert_eq!(app.prefs.alarms_path, "/tmp/edited.alrm");
+    }
+
+    #[test]
+    fn alarm_editor_starts_from_the_alarms_in_use() {
+        let mut app = ArtisanApp::empty();
+        let mut set = AlarmSet::default();
+        set.alarms.push(Default::default());
+        app.alarms = Some(set);
+        app.open_screen(Screen::Alarms);
+        assert_eq!(app.alarm_table.as_ref().map(|v| v.table().len()), Some(1));
+        // Back leaves them alone
+        app.open_screen(Screen::Roast);
+        assert_eq!(app.alarms.as_ref().map(AlarmSet::len), Some(1));
     }
 
     #[test]

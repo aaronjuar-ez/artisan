@@ -598,7 +598,12 @@ impl AlarmTableView {
 /// A fixed-width cell, vertically centred.
 fn cell(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui)) {
     let height = ui.spacing().interact_size.y;
-    ui.allocate_ui_with_layout(vec2(width, height), Layout::left_to_right(Align::Center), add);
+    // The minimum width keeps every cell of a column as wide as its header, so columns line up
+    // whatever the content.
+    ui.allocate_ui_with_layout(vec2(width, height), Layout::left_to_right(Align::Center), |ui| {
+        ui.set_min_width(width);
+        add(ui);
+    });
 }
 
 /// A 1px hairline across the available width.

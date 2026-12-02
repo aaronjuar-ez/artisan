@@ -31,7 +31,6 @@ pub struct StatsView {
     pub bar: Option<PhaseBar>,
     /// The statistics line under the bar (Artisan's default `statisticsmode` 1). `None` where
     /// Artisan writes none.
-    #[allow(dead_code)] // drawn by `line_label`, which app.rs calls once the hook is added
     pub line: Option<String>,
     /// Summary lines, one per row of the column.
     pub summary: Vec<String>,
@@ -68,7 +67,6 @@ fn fill(p: theme::Palette, phase: Phase) -> Color32 {
 
 /// The statistics line under the phase strip: one line of secondary text, as Artisan writes it
 /// under the chart. Nothing is drawn when the line is `None`.
-#[allow(dead_code)] // called from app.rs once the hook is added (see the report)
 pub fn line_label(ui: &mut Ui, line: Option<&str>, dark: bool) {
     let Some(line) = line else { return };
     let p = theme::palette(dark);

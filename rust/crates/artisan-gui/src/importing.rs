@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use artisan_importers::{cropster, giesen, loring, petroncini, rubasse, ImportOptions};
+use artisan_importers::{cropster, giesen, loring, petroncini, roest, rubasse, stronghold, ImportOptions};
 use artisan_profile::Profile;
 use artisan_pyliteral::Value;
 use artisan_units::events_external_to_internal_value;
@@ -23,16 +23,20 @@ pub enum FileFormat {
     LoringCsv,
     PetronciniCsv,
     RubasseCsv,
+    RoestCsv,
+    StrongholdXlsx,
 }
 
 impl FileFormat {
-    pub const ALL: [FileFormat; 6] = [
+    pub const ALL: [FileFormat; 8] = [
         FileFormat::Artisan,
         FileFormat::CropsterXls,
         FileFormat::GiesenCsv,
         FileFormat::LoringCsv,
         FileFormat::PetronciniCsv,
         FileFormat::RubasseCsv,
+        FileFormat::RoestCsv,
+        FileFormat::StrongholdXlsx,
     ];
 
     /// Name in the format menu, as Python's import menu names it.
@@ -44,6 +48,8 @@ impl FileFormat {
             FileFormat::LoringCsv => "Loring CSV",
             FileFormat::PetronciniCsv => "Petroncini CSV",
             FileFormat::RubasseCsv => "Rubasse CSV",
+            FileFormat::RoestCsv => "ROEST CSV",
+            FileFormat::StrongholdXlsx => "Stronghold XLSX",
         }
     }
 
@@ -52,6 +58,7 @@ impl FileFormat {
         match self {
             FileFormat::Artisan => "/path/to/profile.alog",
             FileFormat::CropsterXls => "/path/to/export.xls",
+            FileFormat::StrongholdXlsx => "/path/to/profile.xlsx",
             _ => "/path/to/log.csv",
         }
     }
@@ -80,6 +87,8 @@ pub fn read(format: FileFormat, path: &Path) -> Result<Profile, String> {
         FileFormat::LoringCsv => loring::import_file(path, &opts),
         FileFormat::PetronciniCsv => petroncini::import_file(path, &opts),
         FileFormat::RubasseCsv => rubasse::import_file(path, &opts),
+        FileFormat::RoestCsv => roest::import_file(path, &opts),
+        FileFormat::StrongholdXlsx => stronghold::import_file(path, &opts),
         FileFormat::Artisan => unreachable!("handled above"),
     };
     let fail = |e: &dyn std::fmt::Display| format!("Could not import {} as {}: {e}", path.display(), format.label());
@@ -104,6 +113,8 @@ mod tests {
             (FileFormat::LoringCsv, "loring/RST_LOG1.csv"),
             (FileFormat::PetronciniCsv, "petroncini/2021_4_30_17_56_49.csv"),
             (FileFormat::RubasseCsv, "rubasse/02.gua.300.217c.11m.csv"),
+            (FileFormat::RoestCsv, "roest/Batch for Glosli - Batch 995.csv"),
+            (FileFormat::StrongholdXlsx, "stronghold/profile_X1.xlsx"),
         ] {
             let p = read(format, &sanity(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"));
             assert!(p.timex().len() > 10, "{rel}: {} samples", p.timex().len());

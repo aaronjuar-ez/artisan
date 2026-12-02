@@ -17,6 +17,8 @@ pub enum Screen {
     Pid,
     /// Profile transposer: maps the loaded profile's events onto target times and temperatures.
     Transpose,
+    /// Alarm table editor.
+    Alarms,
 }
 
 impl Screen {
@@ -29,6 +31,7 @@ impl Screen {
             Screen::Designer => "Designer",
             Screen::Pid => "PID",
             Screen::Transpose => "Transposer",
+            Screen::Alarms => "Alarms",
         }
     }
 
@@ -46,6 +49,7 @@ impl Screen {
             "designer" => Some(Screen::Designer),
             "pid" => Some(Screen::Pid),
             "transposer" => Some(Screen::Transpose),
+            "alarms" => Some(Screen::Alarms),
             _ => None,
         }
     }

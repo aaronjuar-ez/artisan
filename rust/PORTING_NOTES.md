@@ -170,8 +170,9 @@ The statistics line (`writecharacteristics`, modes 0 and 1, left to right only):
 - **Default mode is 1 (canvas.py:651).** The GUI shows mode 1 and needs no background.
 - **Deviation: the alarm TP is not used.** profileAUC prefers `TPalarmtimeindex` (runtime
   state, main.py:24350 area) over the searched TP. The port always searches.
-- **Deviation: the GUI passes no background.** So CM never shows in the GUI until
-  `app.rs` passes the background profile (see the report of the port).
+- **Deviation: the GUI passes no background.** The app shows Python's default mode 1, which
+  needs none; it has no mode setting yet, so mode 0 (with CM) is not reachable from the GUI.
+- The line is drawn under the phase strip when Stats is on (`docs/statistics_line.png`).
 
 ## PID (artisan-pid)
 
@@ -188,8 +189,8 @@ pid_control.py ramp/soak code, to 1e-9. Known differences:
 ## Importers (artisan-importers)
 
 Giesen, Loring, Petroncini, Rubasse, RoastLog and RoastPATH, compared with the
-unmodified Python importers on synthetic fixtures. Cropster is not ported yet
-(needs a sample export). Python bugs kept on purpose because they change output:
+unmodified Python importers on synthetic fixtures. Cropster, Stronghold and ROEST
+were ported later (see their sections). Python bugs kept on purpose because they change output:
 
 - **Loring sampling interval.** `(... ) / i+1` binds `+1` after the division,
   so 6 s samples report 32.
@@ -1049,8 +1050,9 @@ Deviations of the Rust port:
   profile. Errors name the file and the format.
 - Python clears `curFile` after an import so saving does not overwrite the foreign file. The
   app always saves to the path typed in the field, so the same holds.
+- ROEST CSV and Stronghold XLSX were added to the menu once their importers were ported.
 - Not offered: RoastLog, RoastPATH and IKAWA URL (they download pages; the app makes no such
-  requests), and Stronghold XLSX and ROEST, which have no Rust importer yet.
+  requests).
 - Default event type names are the English ones; Python passes the translated names.
 
 ## Curve similarity (artisan-profile `similarity`)
@@ -1160,3 +1162,15 @@ Mirrored unless marked otherwise.
 - `view.rs` (12 tests): the panel draws both tabs in light and dark mode with a headless egui
   context, the row operations keep the selection, Store and Activate, save then load, error
   messages and Copy Table. The panel has not been looked at on screen.
+
+### Alarm editor in the app (artisan-gui)
+
+- An "Alarms" screen in the top bar hosts `AlarmTableView`. It opens on the alarms in use and
+  the alarm file from the device panel. Apply makes the edited table the alarms in use (for a
+  run in progress too) and remembers its file; Back leaves them unchanged. The editor's own
+  Load and Save act on its table and file only, until Apply. Python's close also applied; the
+  port asks for Apply.
+- The alarm sets, the load-from-profile/background flags and the pop-up timeout are edited
+  but not yet used by the app.
+- Table cells now keep their column width, so headers and cells line up
+  (`docs/alarm_editor.png`).
