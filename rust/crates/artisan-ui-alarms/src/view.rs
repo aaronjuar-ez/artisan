@@ -667,7 +667,7 @@ mod tests {
         let mut state = sample();
         state.slots.truncate(3);
         state.popup_timeout = 500;
-        let view = AlarmTableView::new(state.clone(), SourceNames::default());
+        let view = AlarmTableView::new(state.clone(), one_device());
         let back = view.state();
         assert_eq!(back.slots.len(), ALARMSET_COUNT);
         assert_eq!(back.popup_timeout, 120, "clamped to the dialog's range");
@@ -787,8 +787,8 @@ mod tests {
             lines[0],
             "Nr\tStatus\tIf Alarm\tBut Not\tFrom\tTime\tSource\tCondition\tValue\tAction\tBeep\tDescription"
         );
-        assert_eq!(lines[2], "2\tFalse\t1\t0\tDRY END\t01:30\tET\t<\t180.5\tCall Program\tTrue\tDry end");
-        assert!(lines[3].starts_with("3\tFalse\t0\t2\tSTART\t00:00\tAir\t>\t500.0\tPop Up\tFalse\t"));
+        assert_eq!(lines[2], "2\tTrue\t1\t0\tDRY END\t01:30\tET\t<\t180.5\tEvent Button\tTrue\tDry end");
+        assert!(lines[3].starts_with("3\tFalse\t0\t2\tSTART\t00:00\tDrum\t>\t500.0\tPop Up\tFalse\t"));
     }
 
     #[test]

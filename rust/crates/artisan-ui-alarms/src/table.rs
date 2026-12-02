@@ -246,10 +246,10 @@ pub(crate) fn round1(t: f64) -> f64 {
 /// `offset // 60`; past 59 minutes that QTime is invalid and the widget does not take it, which
 /// leaves it at 00:00. Negative offsets show as 0.
 fn coerce_offset(offset: i64) -> i64 {
-    if offset < 0 || offset > MAX_OFFSET_SECONDS {
-        0
-    } else {
+    if (0..=MAX_OFFSET_SECONDS).contains(&offset) {
         offset
+    } else {
+        0
     }
 }
 
