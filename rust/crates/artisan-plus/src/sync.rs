@@ -156,21 +156,29 @@ impl SyncRecordCache {
                 equal_keys.push(key);
             }
         }
-        let forced = |key: &str| cached.get(key).is_some_and(json_truthy) && !res.contains_key(key) && !equal_keys.contains(&key);
-        for key in sync_record_zero_suppressed() {
-            if forced(key) {
-                res.insert(key.to_owned(), Json::from(0));
+        let mut forced: Vec<(&str, Json)> = Vec::new();
+        {
+            let needs = |key: &str| {
+                cached.get(key).is_some_and(json_truthy) && !res.contains_key(key) && !equal_keys.contains(&key)
+            };
+            for key in sync_record_zero_suppressed() {
+                if needs(key) {
+                    forced.push((key, Json::from(0)));
+                }
+            }
+            for key in SYNC_RECORD_FIFTY_SUPPRESSED {
+                if needs(key) {
+                    forced.push((key, Json::from(50)));
+                }
+            }
+            for key in SYNC_RECORD_EMPTY_STRING_SUPPRESSED {
+                if needs(key) {
+                    forced.push((key, Json::String(String::new())));
+                }
             }
         }
-        for key in SYNC_RECORD_FIFTY_SUPPRESSED {
-            if forced(key) {
-                res.insert(key.to_owned(), Json::from(50));
-            }
-        }
-        for key in SYNC_RECORD_EMPTY_STRING_SUPPRESSED {
-            if forced(key) {
-                res.insert(key.to_owned(), Json::String(String::new()));
-            }
+        for (key, value) in forced {
+            res.insert(key.to_owned(), value);
         }
         res
     }
@@ -1040,10 +1048,14 @@ mod tests {
 
     #[test]
     fn store_is_cleared_without_coffee_or_blend() {
-        let mut st = RoastState { store: Some("s1".into()), ..state() };
-        apply_server_updates(&obj(json!({"location": {"hr_id": "s1", "label": "Main"}})), &mut st);
+        let mut st = state();
+        apply_server_updates(
+            &obj(json!({"coffee": {"hr_id": "c1", "label": "X"}, "location": {"hr_id": "s1", "label": "Main"}})),
+            &mut st,
+        );
         assert_eq!(st.store.as_deref(), Some("s1"));
-        apply_server_updates(&obj(json!({})), &mut st);
+        // the coffee is removed: with no coffee or blend the store is cleared too
+        apply_server_updates(&obj(json!({"coffee": null, "location": {"hr_id": "s1", "label": "Main"}})), &mut st);
         assert_eq!(st.store, None);
     }
 

@@ -128,13 +128,13 @@ mod tests {
 
     #[test]
     fn connection_values_match_python() {
-        assert!(VERIFY_SSL);
+        assert!(std::hint::black_box(VERIFY_SSL));
         assert_eq!(CONNECT_TIMEOUT, 6);
         assert_eq!(READ_TIMEOUT, 12);
         assert_eq!(READ_TIMEOUT_MAX, 30);
         assert_eq!(MIN_PASSWD_LEN, 4);
         assert_eq!(MIN_LOGIN_LEN, 6);
-        assert!(COMPRESS_POSTS);
+        assert!(std::hint::black_box(COMPRESS_POSTS));
         assert_eq!(POST_COMPRESSION_THRESHOLD, 500);
         assert_eq!(EXPIRED_SUBSCRIPTION_MAX_DAYS, 90);
     }
@@ -143,7 +143,7 @@ mod tests {
     fn cache_and_queue_values_match_python() {
         assert_eq!(STOCK_CACHE_EXPIRATION, 35);
         assert_eq!(SCHEDULE_CACHE_EXPIRATION, 5);
-        assert!(STOCK_CACHE_EXPIRATION > SCHEDULE_CACHE_EXPIRATION);
+        assert!(std::hint::black_box(STOCK_CACHE_EXPIRATION) > SCHEDULE_CACHE_EXPIRATION);
         assert_eq!(QUEUE_START_DELAY, 5);
         assert_eq!(QUEUE_TASK_DELAY, 2.0);
         assert_eq!(QUEUE_RETRIES, 2);

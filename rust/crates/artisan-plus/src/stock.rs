@@ -3,7 +3,7 @@
 //! The Python module keeps the stock as a global dict and builds blend lists from it
 //! with a worker thread. Here the stock is a value ([`Stock`]), wrapped in a
 //! [`Catalog`] that caches the duplicate-origin labels. The Python list builder
-//! `getBlends` is not ported (see the crate docs). The blend structure it produces is
+//! `getBlends` is not ported (it is a 340-line builder that mutates its input). The blend structure it produces is
 //! [`BlendEntry`], and the composition, ratio and rendering rules are ported on it.
 //!
 //! Coffee labels are built as in Python, with the origin name not translated.
@@ -314,13 +314,12 @@ impl Catalog {
         for c in &self.stock.coffees {
             let coffee_label = self.coffee_label(c);
             for s in &c.stock {
-                if store.is_none() || Some(s.location_hr_id.as_str()) == store {
-                    if s.amount > STOCK_EPSILON {
-                        let loc = if with_store_name { String::new() } else { format!("{}, ", s.location_label) };
-                        let amount = render_amount(s.amount, c.default_unit.as_ref(), weight_unit_idx);
-                        let key = format!("{coffee_label} [{loc}{amount}]");
-                        res.insert(key.clone(), CoffeeEntry { label: key, coffee: c, stock: s });
-                    }
+                let here = store.is_none() || Some(s.location_hr_id.as_str()) == store;
+                if here && s.amount > STOCK_EPSILON {
+                    let loc = if with_store_name { String::new() } else { format!("{}, ", s.location_label) };
+                    let amount = render_amount(s.amount, c.default_unit.as_ref(), weight_unit_idx);
+                    let key = format!("{coffee_label} [{loc}{amount}]");
+                    res.insert(key.clone(), CoffeeEntry { label: key, coffee: c, stock: s });
                 }
             }
         }
@@ -946,8 +945,9 @@ mod tests {
         let all = cat.get_coffees(0, None);
         // store2 has 0.001 kg of coffee123, below the epsilon, so it is not listed
         assert_eq!(all.len(), 2);
-        assert!(all[0].label.starts_with("Ethiopia, Test Coffee [Main Store, "));
-        assert!(all[1].label.starts_with("Colombia, Colombia Supremo [Secondary Store, "));
+        // sorted by label: "Colombia..." before "Ethiopia..."
+        assert!(all[0].label.starts_with("Colombia, Colombia Supremo [Secondary Store, "));
+        assert!(all[1].label.starts_with("Ethiopia, Test Coffee [Main Store, "));
         let filtered = cat.get_coffees(0, Some("store2"));
         assert_eq!(filtered.len(), 1);
         assert_eq!(filtered[0].label, "Colombia, Colombia Supremo [12kg]");

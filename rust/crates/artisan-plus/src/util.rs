@@ -151,10 +151,12 @@ pub fn ror_temp2c(ror: f64, mode: TempMode) -> f64 {
 /// Python `addString2dict`: copies a string after decoding Artisan's escapes.
 pub fn add_string2dict(src: &Value, key_src: &str, dst: &mut Map<String, Json>, key_dst: &str, maxlen: usize) {
     if let Some(v) = src.get(key_src).filter(|v| truthy(v)) {
-        if let Value::Str(s) = v {
-            if let Some(txt) = decode_local(s).and_then(|d| limittext(maxlen, Some(&d))) {
-                dst.insert(key_dst.to_owned(), Json::String(txt));
-            }
+        let txt = match v {
+            Value::Str(s) => decode_local(s).and_then(|d| limittext(maxlen, Some(&d))),
+            _ => None,
+        };
+        if let Some(txt) = txt {
+            dst.insert(key_dst.to_owned(), Json::String(txt));
         }
     }
 }
@@ -750,7 +752,7 @@ mod tests {
         assert_eq!(extract_info(&json!({"k": "v"}), "k"), Some(json!("v")));
         assert_eq!(extract_info(&json!({"k": ""}), "k"), None);
         assert_eq!(extract_info(&json!({"k": 42}), "k"), Some(json!(42)));
-        assert_eq!(extract_info(&json!({"k": 3.14}), "k"), Some(json!(3.14)));
+        assert_eq!(extract_info(&json!({"k": 2.5}), "k"), Some(json!(2.5)));
         assert_eq!(extract_info(&json!({"o": "v"}), "k"), None);
     }
 

@@ -9,8 +9,7 @@ fn reads_palette_alphas_and_colours() {
     let t = Theme::from_ini_bytes(&std::fs::read(format!("{FIX}default.athm")).unwrap());
     let palette = t.palette();
     assert_eq!(palette["bt"], "#0a5c90");
-    assert_eq!(palette["canvas"], "#7676aa".to_string().replace("7676aa", &palette["canvas"][1..]).replace("#", "#"),
-        "canvas present");
+    assert!(palette["canvas"].starts_with('#'));
     assert!(!t.alphas().is_empty(), "Alphas map read");
     assert!(t.background_alpha().is_some());
     assert_eq!(t.color("BTBColor").as_deref(), Some("#0a5c90"));

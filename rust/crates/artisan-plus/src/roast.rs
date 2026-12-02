@@ -543,8 +543,6 @@ mod tests {
         assert_eq!(d["label"], json!("Test Roast"));
         assert_eq!(d["machine"], json!("Test Roaster"));
         assert_eq!(d["setup"], json!("Standard Setup"));
-        assert_eq!(d["notes"], json!("Test notes"));
-        assert_eq!(d["cupping_notes"], json!("Great cupping"));
         assert_eq!(d["moisture"], json!(11.5));
         assert_eq!(d["whole_color"], json!(85));
         assert_eq!(d["ground_color"], json!(90));
@@ -684,6 +682,13 @@ mod tests {
         assert!(!r.contains_key("id"));
         assert_eq!(r["amount"], json!(1));
         assert!(!r.contains_key("start_weight"));
+    }
+
+    #[test]
+    fn roast_record_carries_roasting_and_cupping_notes() {
+        let r = get_roast(&sample_profile(), &ctx());
+        assert_eq!(r["notes"], json!("Test notes"));
+        assert_eq!(r["cupping_notes"], json!("Great cupping"));
     }
 
     #[test]

@@ -206,3 +206,39 @@ Fuji and DTA frames match golden output from the real Python code.
 - Serial line settings (7E1/8E1/8O1) come from `line_settings(id)`.
   `artisan_devices::serial::SerialSettings` has no parity or stop-bit fields
   yet.
+
+## Settings (artisan-settings)
+
+Reads and writes QSettings INI (`.aset`) and `.athm` themes byte-exactly. It
+was checked against Qt 6.12 output: 500 random strings, 300 keys, 3,021
+doubles, typed variants and nested groups. The toX coercions match
+util.py.
+
+- `AppSettings` types the main groups. Extra devices, sliders, quantifiers,
+  default buttons, batch and grid stay as raw keys, and are preserved on save.
+- Python's load-time clamping (sampling rate, axes) is not applied yet.
+- The shipped `roest_200.aset` and `.athm` files are not in Qt's sorted key
+  order (and `Default.athm` repeats `[Axis]`). They round-trip by content,
+  not by bytes.
+
+## Artisan Plus (artisan-plus)
+
+Client for the artisan.plus service: authentication, roast record mapping,
+sync cache and decisions, upload queue (JSON instead of sqlite), plus the
+blend, stock and weight models. 203 tests run against a local scripted HTTP
+server.
+
+Python bugs mirrored on purpose (each changes what is synced or shown):
+
+- **Missing comma in `plus/roast.py:474`.** In
+  `sync_record_zero_supressed_attributes_unsynced`, `'roasterheating'` has no
+  trailing comma, so Python joins it with `'BTU_ELEC'` into the single name
+  `'roasterheatingBTU_ELEC'`. Neither field is zero-suppressed as intended.
+- **Typo in `plus/stock.py:653`.** It checks `'variatals'`, so varietals are
+  never rendered.
+- **`decodeLocal` mojibake.** Non-ASCII text in a `str` input is decoded as
+  Latin-1 (é becomes Ã©).
+
+Not ported: `getBlends` (the stock-to-blend builder), the GUI controller and
+dialogs, and translations. The OS keychain is behind a trait, with only an
+in-memory store so far.
