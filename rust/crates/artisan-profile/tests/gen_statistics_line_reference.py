@@ -231,6 +231,9 @@ def apply_case_profile(case):
         p[k] = v
     for k in case.get('profile_remove', []):
         p.pop(k, None)
+    if case.get('bt_zero'):
+        # BT reads zero everywhere, so no TP is found (findTPint gives 0).
+        p['temp2'] = [0.0] * len(p['temp2'])
     for k, v in case.get('timeindex', {}).items():
         p['timeindex'][int(k)] = v
     return p
@@ -281,6 +284,7 @@ def base_case(**over):
         'profile': {},
         'profile_remove': [],
         'timeindex': {},
+        'bt_zero': False,
     }
     case.update(over)
     return case
@@ -313,13 +317,12 @@ def cases():
     add('m0_fahrenheit', statisticsmode=MODE0, profile=F_PROFILE, auc=F_AUC)
     add('m0_no_fcs', statisticsmode=MODE0, timeindex={'2': 0})
     add('m0_fce_set', statisticsmode=MODE0, timeindex={'3': 1400})
+    add('m0_fc_over_ten_minutes', statisticsmode=MODE0, timeindex={'2': 834, '3': 0})
     add('m0_no_drop', statisticsmode=MODE0, timeindex={'6': 0})
     add('m0_no_charge', statisticsmode=MODE0, timeindex={'0': -1})
     add('m0_flags_off', statisticsmode=MODE0, flags3=False)
-    add('m0_tp_not_found', statisticsmode=MODE0,
-        profile={'temp2': [0.0] * len(BASE['temp2'])})
-    add('m0_tp_not_found_auc_charge', statisticsmode=MODE0,
-        profile={'temp2': [0.0] * len(BASE['temp2'])},
+    add('m0_tp_not_found', statisticsmode=MODE0, bt_zero=True)
+    add('m0_tp_not_found_auc_charge', statisticsmode=MODE0, bt_zero=True,
         auc={'begin': 0, 'base_from_bt': False, 'base': 100})
     add('m0_bg_shifted', statisticsmode=MODE0, background=BG_SHIFTED)
     add('m0_bg_drop_zero', statisticsmode=MODE0,

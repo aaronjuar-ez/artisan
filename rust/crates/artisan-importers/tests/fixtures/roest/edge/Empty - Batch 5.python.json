@@ -1,0 +1,187 @@
+{
+ "keys": [
+  "samplinginterval",
+  "roastertype",
+  "roastersize",
+  "roasterheating",
+  "title",
+  "roastbatchnr",
+  "mode",
+  "timex",
+  "temp1",
+  "temp2",
+  "timeindex",
+  "extradevices",
+  "extratimex",
+  "extraname1",
+  "extratemp1",
+  "extramathexpression1",
+  "extraname2",
+  "extratemp2",
+  "extramathexpression2",
+  "extraCurveVisibility1",
+  "extraCurveVisibility2",
+  "extraDelta1",
+  "extraDelta2",
+  "extraNoneTempHint1",
+  "extraNoneTempHint2",
+  "etypes"
+ ],
+ "values": {
+  "samplinginterval": 1.0,
+  "roastertype": "ROEST Sample Roaster",
+  "roastersize": 0.1,
+  "roasterheating": 3,
+  "title": "Empty",
+  "roastbatchnr": 5,
+  "mode": "C",
+  "timex": [],
+  "temp1": [],
+  "temp2": [],
+  "timeindex": [
+   -1,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "extradevices": [
+   202,
+   203,
+   204,
+   205,
+   206,
+   50
+  ],
+  "extratimex": [
+   [],
+   [],
+   [],
+   [],
+   [],
+   []
+  ],
+  "extraname1": [
+   "DT",
+   "{3}",
+   "{1}",
+   "cracks",
+   "XT",
+   "total cracks"
+  ],
+  "extratemp1": [
+   [],
+   [],
+   [],
+   [],
+   [],
+   []
+  ],
+  "extramathexpression1": [
+   "",
+   "",
+   "",
+   "",
+   "",
+   ""
+  ],
+  "extraname2": [
+   "IT",
+   "{0}",
+   "event",
+   "pressure",
+   "target",
+   "Extra 2"
+  ],
+  "extratemp2": [
+   [],
+   [],
+   [],
+   [],
+   [],
+   []
+  ],
+  "extramathexpression2": [
+   "",
+   "",
+   "",
+   "",
+   "",
+   ""
+  ],
+  "extraCurveVisibility1": [
+   false,
+   true,
+   false,
+   false,
+   false,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "extraCurveVisibility2": [
+   true,
+   true,
+   false,
+   false,
+   false,
+   false,
+   true,
+   true,
+   true,
+   true
+  ],
+  "extraDelta1": [
+   false,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false
+  ],
+  "extraDelta2": [
+   false,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false
+  ],
+  "extraNoneTempHint1": [
+   false,
+   true,
+   true,
+   true,
+   false,
+   true
+  ],
+  "extraNoneTempHint2": [
+   false,
+   true,
+   true,
+   true,
+   false,
+   true
+  ],
+  "etypes": [
+   "Fan",
+   "Drum",
+   "Cooling",
+   "Heater",
+   "--"
+  ]
+ }
+}
