@@ -10,6 +10,7 @@ use rumqttc::{Client, ConnectReturnCode, Connection, Event, MqttOptions, Packet,
 use serde_json::Value;
 
 use crate::pyjson;
+use crate::sleep_interruptible;
 use crate::readings::ChannelMapper;
 use crate::settings::{MqttSettings, ProtocolVersion, TempMode, TransportKind, CHANNELS};
 
@@ -193,17 +194,6 @@ fn generated_client_id() -> String {
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     format!("artisan-{}-{:x}", std::process::id(), nanos)
-}
-
-fn sleep_interruptible(total: Duration, stop: &AtomicBool) {
-    let deadline = Instant::now() + total;
-    while !stop.load(Ordering::SeqCst) {
-        let now = Instant::now();
-        if now >= deadline {
-            break;
-        }
-        thread::sleep((deadline - now).min(Duration::from_millis(20)));
-    }
 }
 
 fn run_reader(

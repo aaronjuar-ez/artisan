@@ -73,12 +73,12 @@ impl SvSmoother {
 
 /// Setpoint in follow-background mode (`calcSV`, `svMode == 2`).
 ///
-/// Returns `None` where Python returns `None` (manual mode, or no background value
-/// at that time). The result is not smoothed; pass it through [`SvSmoother::apply`]
-/// as Python does for the CHARGE and in-roast cases.
+/// Returns `None` where Python returns `None` (no background value at that time).
+/// As in Python, the CHARGE and in-roast values go through `smoother`, while the
+/// manual clamp (after DROP or with no background CHARGE) does not.
 ///
 /// `tx` is the recording time, as in Python.
-pub fn follow_setpoint(bg: &Background, tx: f64, p: &FollowParams) -> Option<f64> {
+pub fn follow_setpoint(bg: &Background, tx: f64, p: &FollowParams, smoother: &mut SvSmoother) -> Option<f64> {
     let clamp = || p.sv_min.max(p.sv_max.min(p.sv_value));
     let ti = p.fg_timeindex;
     if ti[6] > 0 {
@@ -90,11 +90,12 @@ pub fn follow_setpoint(bg: &Background, tx: f64, p: &FollowParams) -> Option<f64
             return Some(clamp());
         }
         let charge_t = bg.time.get(bg.timeindex[0] as usize).copied()?;
-        return match p.curve {
+        let res = match p.curve {
             FollowCurve::Bt => bg.bt_at(charge_t, false),
             FollowCurve::Et => bg.et_at(charge_t, false),
             FollowCurve::Extra(n) => bg.xt_at(n, charge_t, false, false),
-        };
+        }?;
+        return Some(smoother.apply(res));
     }
     let look = tx + p.lookahead;
     let beyond_end = bg.time.is_empty()
@@ -103,11 +104,12 @@ pub fn follow_setpoint(bg: &Background, tx: f64, p: &FollowParams) -> Option<f64
     if beyond_end {
         return None;
     }
-    match p.curve {
+    let res = match p.curve {
         FollowCurve::Bt => bg.smoothed_bt_at(look, false),
         FollowCurve::Et => bg.smoothed_et_at(look, false),
         FollowCurve::Extra(n) => bg.xt_at(n, look, false, true),
-    }
+    }?;
+    Some(smoother.apply(res))
 }
 
 /// Simpler follow mode without smoothing, as used by the Fuji controller

@@ -91,8 +91,8 @@ fn connect_to_closed_port_fails() {
 }
 
 #[test]
-fn rack_and_slot_are_encoded_in_remote_tsap() {
-    // The mock accepts any TSAP; connecting with a non-zero rack/slot must still succeed.
+fn connect_with_rack_and_slot_succeeds() {
+    // The mock accepts any TSAP, so this only checks that non-zero rack/slot do not break the handshake.
     let plc = MockS7::start();
     assert!(S7Client::connect("127.0.0.1", plc.port(), 1, 2).is_ok());
 }

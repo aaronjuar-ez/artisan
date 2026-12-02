@@ -220,6 +220,13 @@ dependencies = [
 [[package]]
 name = "artisan-comparator"
 version = "0.1.0"
+dependencies = [
+ "artisan-profile",
+ "artisan-pyliteral",
+ "artisan-signal",
+ "artisan-units",
+ "thiserror 1.0.69",
+]
 
 [[package]]
 name = "artisan-designer"

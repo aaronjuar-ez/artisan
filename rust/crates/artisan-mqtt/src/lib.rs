@@ -20,3 +20,18 @@ pub use mqtt::{MqttError, MqttPort};
 pub use settings::{ChannelSettings, MqttSettings, ProtocolVersion, TempMode, TransportKind, CHANNELS};
 pub use ws::{WsPort, WsSettings};
 pub use ws_protocol::{ProtocolSettings, PushAction, PushMessage, RecorderState};
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+/// Sleeps for `total`, returning early when `stop` is set.
+pub(crate) fn sleep_interruptible(total: Duration, stop: &AtomicBool) {
+    let deadline = Instant::now() + total;
+    while !stop.load(Ordering::SeqCst) {
+        let now = Instant::now();
+        if now >= deadline {
+            break;
+        }
+        std::thread::sleep((deadline - now).min(Duration::from_millis(20)));
+    }
+}
