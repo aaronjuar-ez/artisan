@@ -1,0 +1,19 @@
+[package]
+name = "artisan-ui-designer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+artisan-designer = { path = "../artisan-designer" }
+artisan-profile = { path = "../artisan-profile" }
+artisan-pyliteral.workspace = true
+artisan-ui = { path = "../artisan-ui" }
+artisan-units.workspace = true
+egui = { version = "0.37.0", default-features = false, features = ["default_fonts"] }
+egui_plot = "0.38.0"
+thiserror.workspace = true
+
+[dev-dependencies]
+eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "wayland", "x11"] }

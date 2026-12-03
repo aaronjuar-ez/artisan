@@ -1,0 +1,38 @@
+name: Rust
+
+on:
+  push:
+    paths: ['rust/**', '.github/workflows/rust.yml']
+  pull_request:
+    paths: ['rust/**', '.github/workflows/rust.yml']
+
+# Checkpoint commits are pushed often; only the newest run per branch matters.
+concurrency:
+  group: rust-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust
+    env:
+      # Add `--exclude <crate>` entries here while a crate is pushed unfinished.
+      WIP_EXCLUDES: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      # Crates still being ported are pushed as work in progress and excluded
+      # here until they are finished and verified. No --locked: a WIP crate's
+      # manifest can briefly run ahead of the committed Cargo.lock.
+      - name: Test
+        run: cargo test --workspace $WIP_EXCLUDES
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets $WIP_EXCLUDES -- -D warnings

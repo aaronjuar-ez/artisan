@@ -1,0 +1,1166 @@
+[
+ {
+  "name": "mixed_table",
+  "rows": [
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 1,
+    "offset": "00:00",
+    "source_index": 4,
+    "cond_index": 1,
+    "temp": "500.0",
+    "action_index": 1,
+    "beep": false,
+    "desc": "Start fan"
+   },
+   {
+    "flag": false,
+    "guard": "1",
+    "negguard": "0",
+    "time_index": 4,
+    "offset": "01:30",
+    "source_index": 3,
+    "cond_index": 0,
+    "temp": "180,5",
+    "action_index": 0,
+    "beep": true,
+    "desc": "Dry end: \"check\" Ölfilter ✓"
+   },
+   {
+    "flag": true,
+    "guard": "9",
+    "negguard": "3",
+    "time_index": 11,
+    "offset": "00:05",
+    "source_index": 0,
+    "cond_index": 2,
+    "temp": "",
+    "action_index": 26,
+    "beep": false,
+    "desc": "tab\there\u0001"
+   },
+   {
+    "flag": true,
+    "guard": "4",
+    "negguard": "abc",
+    "time_index": 9,
+    "offset": "59:59",
+    "source_index": 6,
+    "cond_index": 3,
+    "temp": "-0.04",
+    "action_index": 17,
+    "beep": false,
+    "desc": "/ slash \\ backslash"
+   }
+  ],
+  "load_from_profile": true,
+  "load_from_background": false,
+  "ok": true,
+  "expected_alrm": "{\"alarmflags\":[1,0,1,1],\"alarmguards\":[-1,0,-1,3],\"alarmnegguards\":[-1,-1,2,-1],\"alarmtimes\":[-1,1,10,6],\"alarmoffsets\":[0,90,5,3599],\"alarmconds\":[1,0,2,3],\"alarmsources\":[1,0,-3,3],\"alarmtemperatures\":[500.0,180.5,0.0,-0.04],\"alarmactions\":[0,-1,25,16],\"alarmbeep\":[0,1,0,0],\"alarmstrings\":[\"Start fan\",\"Dry end: \\\"check\\\" Ölfilter ✓\",\"tab\\there\\u0001\",\"/ slash \\\\ backslash\"]}\n",
+  "qmc": {
+   "alarmflag": [
+    1,
+    0,
+    1,
+    1
+   ],
+   "alarmguard": [
+    -1,
+    0,
+    -1,
+    3
+   ],
+   "alarmnegguard": [
+    -1,
+    -1,
+    2,
+    -1
+   ],
+   "alarmtime": [
+    -1,
+    1,
+    10,
+    6
+   ],
+   "alarmoffset": [
+    0,
+    90,
+    5,
+    3599
+   ],
+   "alarmcond": [
+    1,
+    0,
+    2,
+    3
+   ],
+   "alarmsource": [
+    1,
+    0,
+    -3,
+    3
+   ],
+   "alarmtemperature": [
+    500.0,
+    180.5,
+    0.0,
+    -0.04
+   ],
+   "alarmaction": [
+    0,
+    -1,
+    25,
+    16
+   ],
+   "alarmbeep": [
+    0,
+    1,
+    0,
+    0
+   ],
+   "alarmstrings": [
+    "Start fan",
+    "Dry end: \"check\" Ölfilter ✓",
+    "tab\there\u0001",
+    "/ slash \\ backslash"
+   ]
+  }
+ },
+ {
+  "name": "empty_table",
+  "rows": [],
+  "load_from_profile": false,
+  "load_from_background": false,
+  "ok": true,
+  "expected_alrm": "{\"alarmflags\":[],\"alarmguards\":[],\"alarmnegguards\":[],\"alarmtimes\":[],\"alarmoffsets\":[],\"alarmconds\":[],\"alarmsources\":[],\"alarmtemperatures\":[],\"alarmactions\":[],\"alarmbeep\":[],\"alarmstrings\":[]}\n",
+  "qmc": {
+   "alarmflag": [],
+   "alarmguard": [],
+   "alarmnegguard": [],
+   "alarmtime": [],
+   "alarmoffset": [],
+   "alarmcond": [],
+   "alarmsource": [],
+   "alarmtemperature": [],
+   "alarmaction": [],
+   "alarmbeep": [],
+   "alarmstrings": []
+  }
+ },
+ {
+  "name": "single_default",
+  "rows": [
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 1,
+    "offset": "00:00",
+    "source_index": 4,
+    "cond_index": 1,
+    "temp": "500.0",
+    "action_index": 1,
+    "beep": false,
+    "desc": ""
+   }
+  ],
+  "load_from_profile": false,
+  "load_from_background": false,
+  "ok": true,
+  "expected_alrm": "{\"alarmflags\":[1],\"alarmguards\":[-1],\"alarmnegguards\":[-1],\"alarmtimes\":[-1],\"alarmoffsets\":[0],\"alarmconds\":[1],\"alarmsources\":[1],\"alarmtemperatures\":[500.0],\"alarmactions\":[0],\"alarmbeep\":[0],\"alarmstrings\":[\"\"]}\n",
+  "qmc": {
+   "alarmflag": [
+    1
+   ],
+   "alarmguard": [
+    -1
+   ],
+   "alarmnegguard": [
+    -1
+   ],
+   "alarmtime": [
+    -1
+   ],
+   "alarmoffset": [
+    0
+   ],
+   "alarmcond": [
+    1
+   ],
+   "alarmsource": [
+    1
+   ],
+   "alarmtemperature": [
+    500.0
+   ],
+   "alarmaction": [
+    0
+   ],
+   "alarmbeep": [
+    0
+   ],
+   "alarmstrings": [
+    ""
+   ]
+  }
+ },
+ {
+  "name": "guard_bounds",
+  "rows": [
+   {
+    "flag": true,
+    "guard": "0",
+    "negguard": "1",
+    "time_index": 1,
+    "offset": "00:00",
+    "source_index": 4,
+    "cond_index": 1,
+    "temp": "500.0",
+    "action_index": 1,
+    "beep": false,
+    "desc": ""
+   },
+   {
+    "flag": true,
+    "guard": "3",
+    "negguard": "2",
+    "time_index": 1,
+    "offset": "00:00",
+    "source_index": 4,
+    "cond_index": 1,
+    "temp": "500.0",
+    "action_index": 1,
+    "beep": false,
+    "desc": ""
+   },
+   {
+    "flag": true,
+    "guard": "4",
+    "negguard": "0",
+    "time_index": 1,
+    "offset": "00:00",
+    "source_index": 4,
+    "cond_index": 1,
+    "temp": "500.0",
+    "action_index": 1,
+    "beep": false,
+    "desc": ""
+   }
+  ],
+  "load_from_profile": false,
+  "load_from_background": false,
+  "ok": true,
+  "expected_alrm": "{\"alarmflags\":[1,1,1],\"alarmguards\":[-1,2,-1],\"alarmnegguards\":[0,1,-1],\"alarmtimes\":[-1,-1,-1],\"alarmoffsets\":[0,0,0],\"alarmconds\":[1,1,1],\"alarmsources\":[1,1,1],\"alarmtemperatures\":[500.0,500.0,500.0],\"alarmactions\":[0,0,0],\"alarmbeep\":[0,0,0],\"alarmstrings\":[\"\",\"\",\"\"]}\n",
+  "qmc": {
+   "alarmflag": [
+    1,
+    1,
+    1
+   ],
+   "alarmguard": [
+    -1,
+    2,
+    -1
+   ],
+   "alarmnegguard": [
+    0,
+    1,
+    -1
+   ],
+   "alarmtime": [
+    -1,
+    -1,
+    -1
+   ],
+   "alarmoffset": [
+    0,
+    0,
+    0
+   ],
+   "alarmcond": [
+    1,
+    1,
+    1
+   ],
+   "alarmsource": [
+    1,
+    1,
+    1
+   ],
+   "alarmtemperature": [
+    500.0,
+    500.0,
+    500.0
+   ],
+   "alarmaction": [
+    0,
+    0,
+    0
+   ],
+   "alarmbeep": [
+    0,
+    0,
+    0
+   ],
+   "alarmstrings": [
+    "",
+    "",
+    ""
+   ]
+  }
+ },
+ {
+  "name": "temperature_text",
+  "rows": [
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 1,
+    "offset": "00:00",
+    "source_index": 4,
+    "cond_index": 1,
+    "temp": "",
+    "action_index": 1,
+    "beep": false,
+    "desc": ""
+   },
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 1,
+    "offset": "00:00",
+    "source_index": 4,
+    "cond_index": 1,
+    "temp": "x",
+    "action_index": 1,
+    "beep": false,
+    "desc": ""
+   },
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 1,
+    "offset": "00:00",
+    "source_index": 4,
+    "cond_index": 1,
+    "temp": "12,5",
+    "action_index": 1,
+    "beep": false,
+    "desc": ""
+   },
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 1,
+    "offset": "00:00",
+    "source_index": 4,
+    "cond_index": 1,
+    "temp": "1e2",
+    "action_index": 1,
+    "beep": false,
+    "desc": ""
+   },
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 1,
+    "offset": "00:00",
+    "source_index": 4,
+    "cond_index": 1,
+    "temp": " -0.04 ",
+    "action_index": 1,
+    "beep": false,
+    "desc": ""
+   },
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 1,
+    "offset": "00:00",
+    "source_index": 4,
+    "cond_index": 1,
+    "temp": "7.",
+    "action_index": 1,
+    "beep": false,
+    "desc": ""
+   }
+  ],
+  "load_from_profile": false,
+  "load_from_background": false,
+  "ok": true,
+  "expected_alrm": "{\"alarmflags\":[1,1,1,1,1,1],\"alarmguards\":[-1,-1,-1,-1,-1,-1],\"alarmnegguards\":[-1,-1,-1,-1,-1,-1],\"alarmtimes\":[-1,-1,-1,-1,-1,-1],\"alarmoffsets\":[0,0,0,0,0,0],\"alarmconds\":[1,1,1,1,1,1],\"alarmsources\":[1,1,1,1,1,1],\"alarmtemperatures\":[0.0,0.0,12.5,100.0,-0.04,7.0],\"alarmactions\":[0,0,0,0,0,0],\"alarmbeep\":[0,0,0,0,0,0],\"alarmstrings\":[\"\",\"\",\"\",\"\",\"\",\"\"]}\n",
+  "qmc": {
+   "alarmflag": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "alarmguard": [
+    -1,
+    -1,
+    -1,
+    -1,
+    -1,
+    -1
+   ],
+   "alarmnegguard": [
+    -1,
+    -1,
+    -1,
+    -1,
+    -1,
+    -1
+   ],
+   "alarmtime": [
+    -1,
+    -1,
+    -1,
+    -1,
+    -1,
+    -1
+   ],
+   "alarmoffset": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "alarmcond": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "alarmsource": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "alarmtemperature": [
+    0.0,
+    0.0,
+    12.5,
+    100.0,
+    -0.04,
+    7.0
+   ],
+   "alarmaction": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "alarmbeep": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "alarmstrings": [
+    "",
+    "",
+    "",
+    "",
+    "",
+    ""
+   ]
+  }
+ },
+ {
+  "name": "source_edges",
+  "rows": [
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 1,
+    "offset": "00:00",
+    "source_index": 1,
+    "cond_index": 1,
+    "temp": "500.0",
+    "action_index": 1,
+    "beep": false,
+    "desc": ""
+   },
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 1,
+    "offset": "00:00",
+    "source_index": 2,
+    "cond_index": 1,
+    "temp": "500.0",
+    "action_index": 1,
+    "beep": false,
+    "desc": ""
+   },
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 1,
+    "offset": "00:00",
+    "source_index": 3,
+    "cond_index": 1,
+    "temp": "500.0",
+    "action_index": 1,
+    "beep": false,
+    "desc": ""
+   },
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 1,
+    "offset": "00:00",
+    "source_index": 5,
+    "cond_index": 1,
+    "temp": "500.0",
+    "action_index": 1,
+    "beep": false,
+    "desc": ""
+   },
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 1,
+    "offset": "00:00",
+    "source_index": 6,
+    "cond_index": 1,
+    "temp": "500.0",
+    "action_index": 1,
+    "beep": false,
+    "desc": ""
+   },
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 1,
+    "offset": "00:00",
+    "source_index": 7,
+    "cond_index": 1,
+    "temp": "500.0",
+    "action_index": 1,
+    "beep": false,
+    "desc": ""
+   },
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 1,
+    "offset": "00:00",
+    "source_index": 0,
+    "cond_index": 1,
+    "temp": "500.0",
+    "action_index": 1,
+    "beep": false,
+    "desc": ""
+   }
+  ],
+  "load_from_profile": false,
+  "load_from_background": false,
+  "ok": true,
+  "expected_alrm": "{\"alarmflags\":[1,1,1,1,1,1,1],\"alarmguards\":[-1,-1,-1,-1,-1,-1,-1],\"alarmnegguards\":[-1,-1,-1,-1,-1,-1,-1],\"alarmtimes\":[-1,-1,-1,-1,-1,-1,-1],\"alarmoffsets\":[0,0,0,0,0,0,0],\"alarmconds\":[1,1,1,1,1,1,1],\"alarmsources\":[-2,-1,0,2,3,4,-3],\"alarmtemperatures\":[500.0,500.0,500.0,500.0,500.0,500.0,500.0],\"alarmactions\":[0,0,0,0,0,0,0],\"alarmbeep\":[0,0,0,0,0,0,0],\"alarmstrings\":[\"\",\"\",\"\",\"\",\"\",\"\",\"\"]}\n",
+  "qmc": {
+   "alarmflag": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "alarmguard": [
+    -1,
+    -1,
+    -1,
+    -1,
+    -1,
+    -1,
+    -1
+   ],
+   "alarmnegguard": [
+    -1,
+    -1,
+    -1,
+    -1,
+    -1,
+    -1,
+    -1
+   ],
+   "alarmtime": [
+    -1,
+    -1,
+    -1,
+    -1,
+    -1,
+    -1,
+    -1
+   ],
+   "alarmoffset": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "alarmcond": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "alarmsource": [
+    -2,
+    -1,
+    0,
+    2,
+    3,
+    4,
+    -3
+   ],
+   "alarmtemperature": [
+    500.0,
+    500.0,
+    500.0,
+    500.0,
+    500.0,
+    500.0,
+    500.0
+   ],
+   "alarmaction": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "alarmbeep": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "alarmstrings": [
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    ""
+   ]
+  }
+ },
+ {
+  "name": "time_edges",
+  "rows": [
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 0,
+    "offset": "00:00",
+    "source_index": 4,
+    "cond_index": 1,
+    "temp": "500.0",
+    "action_index": 1,
+    "beep": false,
+    "desc": ""
+   },
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 1,
+    "offset": "00:00",
+    "source_index": 4,
+    "cond_index": 1,
+    "temp": "500.0",
+    "action_index": 1,
+    "beep": false,
+    "desc": ""
+   },
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 2,
+    "offset": "00:00",
+    "source_index": 4,
+    "cond_index": 1,
+    "temp": "500.0",
+    "action_index": 1,
+    "beep": false,
+    "desc": ""
+   },
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 3,
+    "offset": "00:00",
+    "source_index": 4,
+    "cond_index": 1,
+    "temp": "500.0",
+    "action_index": 1,
+    "beep": false,
+    "desc": ""
+   },
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 4,
+    "offset": "00:00",
+    "source_index": 4,
+    "cond_index": 1,
+    "temp": "500.0",
+    "action_index": 1,
+    "beep": false,
+    "desc": ""
+   },
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 5,
+    "offset": "00:00",
+    "source_index": 4,
+    "cond_index": 1,
+    "temp": "500.0",
+    "action_index": 1,
+    "beep": false,
+    "desc": ""
+   },
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 6,
+    "offset": "00:00",
+    "source_index": 4,
+    "cond_index": 1,
+    "temp": "500.0",
+    "action_index": 1,
+    "beep": false,
+    "desc": ""
+   },
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 7,
+    "offset": "00:00",
+    "source_index": 4,
+    "cond_index": 1,
+    "temp": "500.0",
+    "action_index": 1,
+    "beep": false,
+    "desc": ""
+   },
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 8,
+    "offset": "00:00",
+    "source_index": 4,
+    "cond_index": 1,
+    "temp": "500.0",
+    "action_index": 1,
+    "beep": false,
+    "desc": ""
+   },
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 9,
+    "offset": "00:00",
+    "source_index": 4,
+    "cond_index": 1,
+    "temp": "500.0",
+    "action_index": 1,
+    "beep": false,
+    "desc": ""
+   },
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 10,
+    "offset": "00:00",
+    "source_index": 4,
+    "cond_index": 1,
+    "temp": "500.0",
+    "action_index": 1,
+    "beep": false,
+    "desc": ""
+   },
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 11,
+    "offset": "00:00",
+    "source_index": 4,
+    "cond_index": 1,
+    "temp": "500.0",
+    "action_index": 1,
+    "beep": false,
+    "desc": ""
+   }
+  ],
+  "load_from_profile": false,
+  "load_from_background": false,
+  "ok": true,
+  "expected_alrm": "{\"alarmflags\":[1,1,1,1,1,1,1,1,1,1,1,1],\"alarmguards\":[-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1],\"alarmnegguards\":[-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1],\"alarmtimes\":[9,-1,0,8,1,2,3,4,5,6,7,10],\"alarmoffsets\":[0,0,0,0,0,0,0,0,0,0,0,0],\"alarmconds\":[1,1,1,1,1,1,1,1,1,1,1,1],\"alarmsources\":[1,1,1,1,1,1,1,1,1,1,1,1],\"alarmtemperatures\":[500.0,500.0,500.0,500.0,500.0,500.0,500.0,500.0,500.0,500.0,500.0,500.0],\"alarmactions\":[0,0,0,0,0,0,0,0,0,0,0,0],\"alarmbeep\":[0,0,0,0,0,0,0,0,0,0,0,0],\"alarmstrings\":[\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"]}\n",
+  "qmc": {
+   "alarmflag": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "alarmguard": [
+    -1,
+    -1,
+    -1,
+    -1,
+    -1,
+    -1,
+    -1,
+    -1,
+    -1,
+    -1,
+    -1,
+    -1
+   ],
+   "alarmnegguard": [
+    -1,
+    -1,
+    -1,
+    -1,
+    -1,
+    -1,
+    -1,
+    -1,
+    -1,
+    -1,
+    -1,
+    -1
+   ],
+   "alarmtime": [
+    9,
+    -1,
+    0,
+    8,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    10
+   ],
+   "alarmoffset": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "alarmcond": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "alarmsource": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "alarmtemperature": [
+    500.0,
+    500.0,
+    500.0,
+    500.0,
+    500.0,
+    500.0,
+    500.0,
+    500.0,
+    500.0,
+    500.0,
+    500.0,
+    500.0
+   ],
+   "alarmaction": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "alarmbeep": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "alarmstrings": [
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    ""
+   ]
+  }
+ },
+ {
+  "name": "action_edges",
+  "rows": [
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 1,
+    "offset": "00:00",
+    "source_index": 4,
+    "cond_index": 1,
+    "temp": "500.0",
+    "action_index": 0,
+    "beep": false,
+    "desc": ""
+   },
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 1,
+    "offset": "00:00",
+    "source_index": 4,
+    "cond_index": 1,
+    "temp": "500.0",
+    "action_index": 1,
+    "beep": false,
+    "desc": ""
+   },
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 1,
+    "offset": "00:00",
+    "source_index": 4,
+    "cond_index": 1,
+    "temp": "500.0",
+    "action_index": 4,
+    "beep": false,
+    "desc": ""
+   },
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 1,
+    "offset": "00:00",
+    "source_index": 4,
+    "cond_index": 1,
+    "temp": "500.0",
+    "action_index": 8,
+    "beep": false,
+    "desc": ""
+   },
+   {
+    "flag": true,
+    "guard": "",
+    "negguard": "",
+    "time_index": 1,
+    "offset": "00:00",
+    "source_index": 4,
+    "cond_index": 1,
+    "temp": "500.0",
+    "action_index": 26,
+    "beep": false,
+    "desc": ""
+   }
+  ],
+  "load_from_profile": false,
+  "load_from_background": false,
+  "ok": true,
+  "expected_alrm": "{\"alarmflags\":[1,1,1,1,1],\"alarmguards\":[-1,-1,-1,-1,-1],\"alarmnegguards\":[-1,-1,-1,-1,-1],\"alarmtimes\":[-1,-1,-1,-1,-1],\"alarmoffsets\":[0,0,0,0,0],\"alarmconds\":[1,1,1,1,1],\"alarmsources\":[1,1,1,1,1],\"alarmtemperatures\":[500.0,500.0,500.0,500.0,500.0],\"alarmactions\":[-1,0,3,7,25],\"alarmbeep\":[0,0,0,0,0],\"alarmstrings\":[\"\",\"\",\"\",\"\",\"\"]}\n",
+  "qmc": {
+   "alarmflag": [
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "alarmguard": [
+    -1,
+    -1,
+    -1,
+    -1,
+    -1
+   ],
+   "alarmnegguard": [
+    -1,
+    -1,
+    -1,
+    -1,
+    -1
+   ],
+   "alarmtime": [
+    -1,
+    -1,
+    -1,
+    -1,
+    -1
+   ],
+   "alarmoffset": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "alarmcond": [
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "alarmsource": [
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "alarmtemperature": [
+    500.0,
+    500.0,
+    500.0,
+    500.0,
+    500.0
+   ],
+   "alarmaction": [
+    -1,
+    0,
+    3,
+    7,
+    25
+   ],
+   "alarmbeep": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "alarmstrings": [
+    "",
+    "",
+    "",
+    "",
+    ""
+   ]
+  }
+ }
+]

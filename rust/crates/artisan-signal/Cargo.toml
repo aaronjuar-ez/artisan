@@ -1,0 +1,11 @@
+[package]
+name = "artisan-signal"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+serde_json = "1"

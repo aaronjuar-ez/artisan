@@ -1,0 +1,1200 @@
+{
+ "defaults": {
+  "eventsGraphflag": 2,
+  "eventsshowflag": 1,
+  "clampEvents": false,
+  "renderEventsDescr": false,
+  "eventslabelschars": 6,
+  "annotationsflag": 1,
+  "showeventsonbt": false,
+  "showEtypes": [
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "chargeTimerFlag": false,
+  "chargeTimerPeriod": 0,
+  "autoChargeFlag": true,
+  "autoDropFlag": true,
+  "autoChargeMode": 0,
+  "autoDropMode": 0,
+  "markTPflag": true,
+  "showmet": false,
+  "showtimeguide": true,
+  "eventsbuttonflag": 0,
+  "etypes": [
+   "Air",
+   "Drum",
+   "Damper",
+   "Burner",
+   "--"
+  ],
+  "etypesdefault": [
+   "Air",
+   "Drum",
+   "Damper",
+   "Burner",
+   "--"
+  ],
+  "alt_etypesdefault": [
+   "Fan",
+   "Drum",
+   "Cooling",
+   "Heater",
+   "--"
+  ],
+  "default_etypes_set": [
+   0,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
+ "default_names": [
+  {
+   "name": "all standard",
+   "default_etypes_set": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "per_type": [
+    "Air",
+    "Drum",
+    "Damper",
+    "Burner",
+    "--"
+   ],
+   "defaults": [
+    "Air",
+    "Drum",
+    "Damper",
+    "Burner",
+    "--"
+   ]
+  },
+  {
+   "name": "first alternative",
+   "default_etypes_set": [
+    1,
+    0,
+    0,
+    0,
+    0
+   ],
+   "per_type": [
+    "Fan",
+    "Drum",
+    "Damper",
+    "Burner",
+    "--"
+   ],
+   "defaults": [
+    "Fan",
+    "Drum",
+    "Damper",
+    "Burner",
+    "--"
+   ]
+  },
+  {
+   "name": "third and fourth alternative",
+   "default_etypes_set": [
+    0,
+    0,
+    1,
+    1,
+    0
+   ],
+   "per_type": [
+    "Air",
+    "Drum",
+    "Cooling",
+    "Heater",
+    "--"
+   ],
+   "defaults": [
+    "Air",
+    "Drum",
+    "Cooling",
+    "Heater",
+    "--"
+   ]
+  },
+  {
+   "name": "all alternative",
+   "default_etypes_set": [
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "per_type": [
+    "Fan",
+    "Drum",
+    "Cooling",
+    "Heater",
+    "--"
+   ],
+   "defaults": [
+    "Fan",
+    "Drum",
+    "Cooling",
+    "Heater",
+    "--"
+   ]
+  }
+ ],
+ "load": [
+  {
+   "name": "no key, standard names",
+   "default_etypes_set": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "stored": null,
+   "etypes": [
+    "Air",
+    "Drum",
+    "Damper",
+    "Burner",
+    "--"
+   ]
+  },
+  {
+   "name": "no key, first alternative",
+   "default_etypes_set": [
+    1,
+    0,
+    0,
+    0,
+    0
+   ],
+   "stored": null,
+   "etypes": [
+    "Fan",
+    "Drum",
+    "Damper",
+    "Burner",
+    "--"
+   ]
+  },
+  {
+   "name": "stored defaults as blanks",
+   "default_etypes_set": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "stored": [
+    "",
+    "",
+    "",
+    ""
+   ],
+   "etypes": [
+    "Air",
+    "Drum",
+    "Damper",
+    "Burner"
+   ]
+  },
+  {
+   "name": "blank for an alternative type",
+   "default_etypes_set": [
+    0,
+    0,
+    1,
+    0,
+    0
+   ],
+   "stored": [
+    "",
+    "Mill",
+    "",
+    ""
+   ],
+   "etypes": [
+    "Air",
+    "Mill",
+    "Cooling",
+    "Burner"
+   ]
+  },
+  {
+   "name": "all names stored",
+   "default_etypes_set": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "stored": [
+    "Heat",
+    "Fan",
+    "Mix",
+    "Cool"
+   ],
+   "etypes": [
+    "Heat",
+    "Fan",
+    "Mix",
+    "Cool"
+   ]
+  },
+  {
+   "name": "short list",
+   "default_etypes_set": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "stored": [
+    "Heat"
+   ],
+   "etypes": [
+    "Heat"
+   ]
+  },
+  {
+   "name": "all blank, alternative set",
+   "default_etypes_set": [
+    1,
+    0,
+    1,
+    0,
+    0
+   ],
+   "stored": [
+    "",
+    "",
+    "",
+    ""
+   ],
+   "etypes": [
+    "Fan",
+    "Drum",
+    "Cooling",
+    "Burner"
+   ]
+  }
+ ],
+ "save": [
+  {
+   "name": "standard names",
+   "default_etypes_set": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "etypes": [
+    "Air",
+    "Drum",
+    "Damper",
+    "Burner",
+    "--"
+   ],
+   "written": null,
+   "removed": true
+  },
+  {
+   "name": "one name changed",
+   "default_etypes_set": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "etypes": [
+    "Air",
+    "Mill",
+    "Damper",
+    "Burner",
+    "--"
+   ],
+   "written": [
+    "",
+    "Mill",
+    "",
+    "",
+    ""
+   ],
+   "removed": false
+  },
+  {
+   "name": "standard name under the alternative set",
+   "default_etypes_set": [
+    1,
+    0,
+    0,
+    0,
+    0
+   ],
+   "etypes": [
+    "Air",
+    "Drum",
+    "Damper",
+    "Burner",
+    "--"
+   ],
+   "written": [
+    "Air",
+    "",
+    "",
+    "",
+    ""
+   ],
+   "removed": false
+  },
+  {
+   "name": "alternative names under the alternative set",
+   "default_etypes_set": [
+    1,
+    0,
+    0,
+    0,
+    0
+   ],
+   "etypes": [
+    "Fan",
+    "Drum",
+    "Damper",
+    "Burner",
+    "--"
+   ],
+   "written": null,
+   "removed": true
+  },
+  {
+   "name": "names changed back to the alternative",
+   "default_etypes_set": [
+    0,
+    0,
+    1,
+    0,
+    0
+   ],
+   "etypes": [
+    "Air",
+    "Drum",
+    "Cooling",
+    "Heater",
+    "--"
+   ],
+   "written": [
+    "",
+    "",
+    "",
+    "Heater",
+    ""
+   ],
+   "removed": false
+  },
+  {
+   "name": "whitespace name is a change",
+   "default_etypes_set": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "etypes": [
+    " ",
+    "Drum",
+    "Damper",
+    "Burner",
+    "--"
+   ],
+   "written": [
+    " ",
+    "",
+    "",
+    "",
+    ""
+   ],
+   "removed": false
+  }
+ ],
+ "names_block": [
+  {
+   "name": "all filled",
+   "typed": [
+    "Heat",
+    "Fan",
+    "Mix",
+    "Cool"
+   ],
+   "etypes": [
+    "Heat",
+    "Fan",
+    "Mix",
+    "Cool"
+   ],
+   "messages": [
+    "Event configuration saved"
+   ],
+   "redraws": 1,
+   "closed": true
+  },
+  {
+   "name": "one blank",
+   "typed": [
+    "Heat",
+    "",
+    "Mix",
+    "Cool"
+   ],
+   "etypes": [
+    "Air",
+    "Drum",
+    "Damper",
+    "Burner"
+   ],
+   "messages": [
+    "Found empty event type box"
+   ],
+   "redraws": 0,
+   "closed": false
+  },
+  {
+   "name": "last one blank",
+   "typed": [
+    "Heat",
+    "Fan",
+    "Mix",
+    ""
+   ],
+   "etypes": [
+    "Air",
+    "Drum",
+    "Damper",
+    "Burner"
+   ],
+   "messages": [
+    "Found empty event type box"
+   ],
+   "redraws": 0,
+   "closed": false
+  },
+  {
+   "name": "whitespace only",
+   "typed": [
+    " ",
+    "Fan",
+    "Mix",
+    "Cool"
+   ],
+   "etypes": [
+    " ",
+    "Fan",
+    "Mix",
+    "Cool"
+   ],
+   "messages": [
+    "Event configuration saved"
+   ],
+   "redraws": 1,
+   "closed": true
+  }
+ ],
+ "bar_init": [
+  {
+   "show": 0,
+   "graph": -1,
+   "position": 0,
+   "snap_enabled": false
+  },
+  {
+   "show": 0,
+   "graph": 0,
+   "position": 0,
+   "snap_enabled": false
+  },
+  {
+   "show": 0,
+   "graph": 1,
+   "position": 0,
+   "snap_enabled": false
+  },
+  {
+   "show": 0,
+   "graph": 2,
+   "position": 0,
+   "snap_enabled": null
+  },
+  {
+   "show": 0,
+   "graph": 3,
+   "position": 0,
+   "snap_enabled": null
+  },
+  {
+   "show": 0,
+   "graph": 4,
+   "position": 0,
+   "snap_enabled": null
+  },
+  {
+   "show": 0,
+   "graph": 5,
+   "position": 0,
+   "snap_enabled": false
+  },
+  {
+   "show": 0,
+   "graph": 6,
+   "position": 0,
+   "snap_enabled": false
+  },
+  {
+   "show": 1,
+   "graph": -1,
+   "position": 0,
+   "snap_enabled": false
+  },
+  {
+   "show": 1,
+   "graph": 0,
+   "position": 1,
+   "snap_enabled": false
+  },
+  {
+   "show": 1,
+   "graph": 1,
+   "position": 2,
+   "snap_enabled": false
+  },
+  {
+   "show": 1,
+   "graph": 2,
+   "position": 3,
+   "snap_enabled": null
+  },
+  {
+   "show": 1,
+   "graph": 3,
+   "position": 4,
+   "snap_enabled": null
+  },
+  {
+   "show": 1,
+   "graph": 4,
+   "position": 5,
+   "snap_enabled": null
+  },
+  {
+   "show": 1,
+   "graph": 5,
+   "position": 0,
+   "snap_enabled": false
+  },
+  {
+   "show": 1,
+   "graph": 6,
+   "position": 0,
+   "snap_enabled": false
+  }
+ ],
+ "bar_change": [
+  {
+   "show": 0,
+   "graph": 0,
+   "position": 0,
+   "result_show": 0,
+   "result_graph": 0,
+   "snap_enabled": false
+  },
+  {
+   "show": 0,
+   "graph": 0,
+   "position": 1,
+   "result_show": 1,
+   "result_graph": 0,
+   "snap_enabled": false
+  },
+  {
+   "show": 0,
+   "graph": 0,
+   "position": 2,
+   "result_show": 1,
+   "result_graph": 1,
+   "snap_enabled": false
+  },
+  {
+   "show": 0,
+   "graph": 0,
+   "position": 3,
+   "result_show": 1,
+   "result_graph": 2,
+   "snap_enabled": true
+  },
+  {
+   "show": 0,
+   "graph": 0,
+   "position": 4,
+   "result_show": 1,
+   "result_graph": 3,
+   "snap_enabled": true
+  },
+  {
+   "show": 0,
+   "graph": 0,
+   "position": 5,
+   "result_show": 1,
+   "result_graph": 4,
+   "snap_enabled": true
+  },
+  {
+   "show": 0,
+   "graph": 1,
+   "position": 0,
+   "result_show": 0,
+   "result_graph": 0,
+   "snap_enabled": false
+  },
+  {
+   "show": 0,
+   "graph": 1,
+   "position": 1,
+   "result_show": 1,
+   "result_graph": 0,
+   "snap_enabled": false
+  },
+  {
+   "show": 0,
+   "graph": 1,
+   "position": 2,
+   "result_show": 1,
+   "result_graph": 1,
+   "snap_enabled": false
+  },
+  {
+   "show": 0,
+   "graph": 1,
+   "position": 3,
+   "result_show": 1,
+   "result_graph": 2,
+   "snap_enabled": true
+  },
+  {
+   "show": 0,
+   "graph": 1,
+   "position": 4,
+   "result_show": 1,
+   "result_graph": 3,
+   "snap_enabled": true
+  },
+  {
+   "show": 0,
+   "graph": 1,
+   "position": 5,
+   "result_show": 1,
+   "result_graph": 4,
+   "snap_enabled": true
+  },
+  {
+   "show": 0,
+   "graph": 2,
+   "position": 0,
+   "result_show": 0,
+   "result_graph": 0,
+   "snap_enabled": false
+  },
+  {
+   "show": 0,
+   "graph": 2,
+   "position": 1,
+   "result_show": 1,
+   "result_graph": 0,
+   "snap_enabled": false
+  },
+  {
+   "show": 0,
+   "graph": 2,
+   "position": 2,
+   "result_show": 1,
+   "result_graph": 1,
+   "snap_enabled": false
+  },
+  {
+   "show": 0,
+   "graph": 2,
+   "position": 3,
+   "result_show": 1,
+   "result_graph": 2,
+   "snap_enabled": true
+  },
+  {
+   "show": 0,
+   "graph": 2,
+   "position": 4,
+   "result_show": 1,
+   "result_graph": 3,
+   "snap_enabled": true
+  },
+  {
+   "show": 0,
+   "graph": 2,
+   "position": 5,
+   "result_show": 1,
+   "result_graph": 4,
+   "snap_enabled": true
+  },
+  {
+   "show": 0,
+   "graph": 3,
+   "position": 0,
+   "result_show": 0,
+   "result_graph": 0,
+   "snap_enabled": false
+  },
+  {
+   "show": 0,
+   "graph": 3,
+   "position": 1,
+   "result_show": 1,
+   "result_graph": 0,
+   "snap_enabled": false
+  },
+  {
+   "show": 0,
+   "graph": 3,
+   "position": 2,
+   "result_show": 1,
+   "result_graph": 1,
+   "snap_enabled": false
+  },
+  {
+   "show": 0,
+   "graph": 3,
+   "position": 3,
+   "result_show": 1,
+   "result_graph": 2,
+   "snap_enabled": true
+  },
+  {
+   "show": 0,
+   "graph": 3,
+   "position": 4,
+   "result_show": 1,
+   "result_graph": 3,
+   "snap_enabled": true
+  },
+  {
+   "show": 0,
+   "graph": 3,
+   "position": 5,
+   "result_show": 1,
+   "result_graph": 4,
+   "snap_enabled": true
+  },
+  {
+   "show": 0,
+   "graph": 4,
+   "position": 0,
+   "result_show": 0,
+   "result_graph": 0,
+   "snap_enabled": false
+  },
+  {
+   "show": 0,
+   "graph": 4,
+   "position": 1,
+   "result_show": 1,
+   "result_graph": 0,
+   "snap_enabled": false
+  },
+  {
+   "show": 0,
+   "graph": 4,
+   "position": 2,
+   "result_show": 1,
+   "result_graph": 1,
+   "snap_enabled": false
+  },
+  {
+   "show": 0,
+   "graph": 4,
+   "position": 3,
+   "result_show": 1,
+   "result_graph": 2,
+   "snap_enabled": true
+  },
+  {
+   "show": 0,
+   "graph": 4,
+   "position": 4,
+   "result_show": 1,
+   "result_graph": 3,
+   "snap_enabled": true
+  },
+  {
+   "show": 0,
+   "graph": 4,
+   "position": 5,
+   "result_show": 1,
+   "result_graph": 4,
+   "snap_enabled": true
+  },
+  {
+   "show": 1,
+   "graph": 0,
+   "position": 0,
+   "result_show": 0,
+   "result_graph": 0,
+   "snap_enabled": false
+  },
+  {
+   "show": 1,
+   "graph": 0,
+   "position": 1,
+   "result_show": 1,
+   "result_graph": 0,
+   "snap_enabled": false
+  },
+  {
+   "show": 1,
+   "graph": 0,
+   "position": 2,
+   "result_show": 1,
+   "result_graph": 1,
+   "snap_enabled": false
+  },
+  {
+   "show": 1,
+   "graph": 0,
+   "position": 3,
+   "result_show": 1,
+   "result_graph": 2,
+   "snap_enabled": true
+  },
+  {
+   "show": 1,
+   "graph": 0,
+   "position": 4,
+   "result_show": 1,
+   "result_graph": 3,
+   "snap_enabled": true
+  },
+  {
+   "show": 1,
+   "graph": 0,
+   "position": 5,
+   "result_show": 1,
+   "result_graph": 4,
+   "snap_enabled": true
+  },
+  {
+   "show": 1,
+   "graph": 1,
+   "position": 0,
+   "result_show": 0,
+   "result_graph": 0,
+   "snap_enabled": false
+  },
+  {
+   "show": 1,
+   "graph": 1,
+   "position": 1,
+   "result_show": 1,
+   "result_graph": 0,
+   "snap_enabled": false
+  },
+  {
+   "show": 1,
+   "graph": 1,
+   "position": 2,
+   "result_show": 1,
+   "result_graph": 1,
+   "snap_enabled": false
+  },
+  {
+   "show": 1,
+   "graph": 1,
+   "position": 3,
+   "result_show": 1,
+   "result_graph": 2,
+   "snap_enabled": true
+  },
+  {
+   "show": 1,
+   "graph": 1,
+   "position": 4,
+   "result_show": 1,
+   "result_graph": 3,
+   "snap_enabled": true
+  },
+  {
+   "show": 1,
+   "graph": 1,
+   "position": 5,
+   "result_show": 1,
+   "result_graph": 4,
+   "snap_enabled": true
+  },
+  {
+   "show": 1,
+   "graph": 2,
+   "position": 0,
+   "result_show": 0,
+   "result_graph": 0,
+   "snap_enabled": false
+  },
+  {
+   "show": 1,
+   "graph": 2,
+   "position": 1,
+   "result_show": 1,
+   "result_graph": 0,
+   "snap_enabled": false
+  },
+  {
+   "show": 1,
+   "graph": 2,
+   "position": 2,
+   "result_show": 1,
+   "result_graph": 1,
+   "snap_enabled": false
+  },
+  {
+   "show": 1,
+   "graph": 2,
+   "position": 3,
+   "result_show": 1,
+   "result_graph": 2,
+   "snap_enabled": true
+  },
+  {
+   "show": 1,
+   "graph": 2,
+   "position": 4,
+   "result_show": 1,
+   "result_graph": 3,
+   "snap_enabled": true
+  },
+  {
+   "show": 1,
+   "graph": 2,
+   "position": 5,
+   "result_show": 1,
+   "result_graph": 4,
+   "snap_enabled": true
+  },
+  {
+   "show": 1,
+   "graph": 3,
+   "position": 0,
+   "result_show": 0,
+   "result_graph": 0,
+   "snap_enabled": false
+  },
+  {
+   "show": 1,
+   "graph": 3,
+   "position": 1,
+   "result_show": 1,
+   "result_graph": 0,
+   "snap_enabled": false
+  },
+  {
+   "show": 1,
+   "graph": 3,
+   "position": 2,
+   "result_show": 1,
+   "result_graph": 1,
+   "snap_enabled": false
+  },
+  {
+   "show": 1,
+   "graph": 3,
+   "position": 3,
+   "result_show": 1,
+   "result_graph": 2,
+   "snap_enabled": true
+  },
+  {
+   "show": 1,
+   "graph": 3,
+   "position": 4,
+   "result_show": 1,
+   "result_graph": 3,
+   "snap_enabled": true
+  },
+  {
+   "show": 1,
+   "graph": 3,
+   "position": 5,
+   "result_show": 1,
+   "result_graph": 4,
+   "snap_enabled": true
+  },
+  {
+   "show": 1,
+   "graph": 4,
+   "position": 0,
+   "result_show": 0,
+   "result_graph": 0,
+   "snap_enabled": false
+  },
+  {
+   "show": 1,
+   "graph": 4,
+   "position": 1,
+   "result_show": 1,
+   "result_graph": 0,
+   "snap_enabled": false
+  },
+  {
+   "show": 1,
+   "graph": 4,
+   "position": 2,
+   "result_show": 1,
+   "result_graph": 1,
+   "snap_enabled": false
+  },
+  {
+   "show": 1,
+   "graph": 4,
+   "position": 3,
+   "result_show": 1,
+   "result_graph": 2,
+   "snap_enabled": true
+  },
+  {
+   "show": 1,
+   "graph": 4,
+   "position": 4,
+   "result_show": 1,
+   "result_graph": 3,
+   "snap_enabled": true
+  },
+  {
+   "show": 1,
+   "graph": 4,
+   "position": 5,
+   "result_show": 1,
+   "result_graph": 4,
+   "snap_enabled": true
+  }
+ ],
+ "keys": [
+  {
+   "key": "etypes",
+   "save_group": "events",
+   "load_group": "events"
+  },
+  {
+   "key": "default_etypes_set",
+   "save_group": "events",
+   "load_group": "events"
+  },
+  {
+   "key": "showEtypes",
+   "save_group": "events",
+   "load_group": "events"
+  },
+  {
+   "key": "eventsshowflag",
+   "save_group": "events",
+   "load_group": "events"
+  },
+  {
+   "key": "eventsGraphflag",
+   "save_group": "events",
+   "load_group": "events"
+  },
+  {
+   "key": "clampEvents",
+   "save_group": "events",
+   "load_group": "events"
+  },
+  {
+   "key": "renderEventsDescr",
+   "save_group": "events",
+   "load_group": "events"
+  },
+  {
+   "key": "eventslabelschars",
+   "save_group": "events",
+   "load_group": "events"
+  },
+  {
+   "key": "annotationsflag",
+   "save_group": "events",
+   "load_group": "events"
+  },
+  {
+   "key": "showeventsonbt",
+   "save_group": "events",
+   "load_group": "events"
+  },
+  {
+   "key": "eventsbuttonflag",
+   "save_group": "events",
+   "load_group": "events"
+  },
+  {
+   "key": "chargeTimer",
+   "save_group": "events",
+   "load_group": "events"
+  },
+  {
+   "key": "chargeTimerPeriod",
+   "save_group": "events",
+   "load_group": "events"
+  },
+  {
+   "key": "autoCharge",
+   "save_group": "events",
+   "load_group": "events"
+  },
+  {
+   "key": "autoDrop",
+   "save_group": "events",
+   "load_group": "events"
+  },
+  {
+   "key": "autoChargeMode",
+   "save_group": "events",
+   "load_group": "events"
+  },
+  {
+   "key": "autoDropMode",
+   "save_group": "events",
+   "load_group": "events"
+  },
+  {
+   "key": "markTP",
+   "save_group": "events",
+   "load_group": "events"
+  },
+  {
+   "key": "showmet",
+   "save_group": "ExtrasMoreInfo",
+   "load_group": "ExtrasMoreInfo"
+  },
+  {
+   "key": "showtimeguide",
+   "save_group": "ExtrasMoreInfo",
+   "load_group": "ExtrasMoreInfo"
+  }
+ ]
+}
