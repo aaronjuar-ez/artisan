@@ -440,6 +440,14 @@ impl Recorder {
         &self.channel_tare
     }
 
+    /// Restores the tare values, e.g. from the settings (`ChannelTares`). Missing channels are 0;
+    /// values past [`TARE_CHANNELS`] are ignored.
+    pub fn restore_channel_tare(&mut self, values: &[f64]) {
+        for (i, slot) in self.channel_tare.iter_mut().enumerate() {
+            *slot = values.get(i).copied().unwrap_or(0.0);
+        }
+    }
+
     /// `setTare` in main.py, for channel `channel` (0 ET, 1 BT, 2 and up the extra channels; the
     /// Artisan command `tare(n)` passes `n - 1`). While monitoring, the tare is the median of the
     /// last three readings of the channel. Its formula is blank, so the value replaces the tare.
@@ -1319,6 +1327,16 @@ mod tests {
         };
         let out = r.push_sample(0.0, Some(100.0), Some(120.0), &[pair]);
         assert_eq!(out.extra, vec![(Some(50.0), None)]);
+    }
+
+    #[test]
+    fn restored_tares_are_padded_and_cut_to_the_channels() {
+        let (mut r, _) = rec_with_clock();
+        r.restore_channel_tare(&[1.5, -2.0]);
+        assert_eq!(&r.channel_tare()[..3], &[1.5, -2.0, 0.0]);
+        assert_eq!(r.channel_tare().len(), TARE_CHANNELS);
+        r.restore_channel_tare(&vec![3.0; TARE_CHANNELS + 4]);
+        assert!(r.channel_tare().iter().all(|&t| t == 3.0));
     }
 
     #[test]

@@ -8,10 +8,9 @@
 use crate::file;
 use crate::table::{
     action_index, action_labels, condition_index, guard_text, offset_text,
-    temperature_text, time_index, AlarmTable, SourceNames, ALARMSET_COUNT, CONDITION_LABELS,
-    TIME_LABELS,
+    temperature_text, time_index, AlarmTable, SourceNames, CONDITION_LABELS, TIME_LABELS,
 };
-use artisan_alarms::AlarmSet;
+use artisan_alarms::{AlarmSet, AlarmSets};
 use artisan_ui::theme::{palette, Palette, BODY_SIZE};
 use egui::{
     vec2, Align, Button, ComboBox, CornerRadius, DragValue, FontId, Layout, RichText, ScrollArea,
@@ -32,12 +31,12 @@ const HEADERS: [&str; 12] = [
 
 /// Everything the Alarms dialog keeps: the table, the alarm sets, the file, and the options that
 /// Python's `closealarms` saves. Used both to open the panel and as the result of Apply.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct AlarmDialogState {
-    /// The alarm table. Its label is the alarm set label (`alarmsetlabel`).
+    /// The alarm table. Its label is the current alarm set label (`alarmsetlabel`).
     pub set: AlarmSet,
-    /// The alarm sets, [`ALARMSET_COUNT`] of them. Missing entries are empty sets.
-    pub slots: Vec<AlarmSet>,
+    /// The ten stored alarm sets (`alarmsets`).
+    pub sets: AlarmSets,
     /// The `.alrm` file the table was loaded from (`alarmsfile`), empty when none.
     pub alarms_file: String,
     /// Load alarms from the profile (`loadalarmsfromprofile`).
@@ -46,19 +45,6 @@ pub struct AlarmDialogState {
     pub load_from_background: bool,
     /// Pop-up timeout in seconds, 0 to 120 (`alarm_popup_timout`).
     pub popup_timeout: u32,
-}
-
-impl Default for AlarmDialogState {
-    fn default() -> Self {
-        Self {
-            set: AlarmSet::default(),
-            slots: vec![AlarmSet::default(); ALARMSET_COUNT],
-            alarms_file: String::new(),
-            load_from_profile: false,
-            load_from_background: false,
-            popup_timeout: 0,
-        }
-    }
 }
 
 /// What the panel asks the application to do, returned by [`AlarmTableView::ui`].
@@ -102,8 +88,8 @@ pub struct AlarmTableView {
     sources: SourceNames,
     selected: Option<usize>,
     tab: Tab,
-    slots: Vec<AlarmSet>,
-    slot_selected: Option<usize>,
+    sets: AlarmSets,
+    set_selected: Option<usize>,
     alarms_file: String,
     path: String,
     load_from_profile: bool,
@@ -116,15 +102,13 @@ pub struct AlarmTableView {
 impl AlarmTableView {
     /// Opens the panel on `state`, with the Source and Action names of `sources`.
     pub fn new(state: AlarmDialogState, sources: SourceNames) -> Self {
-        let mut slots = state.slots;
-        slots.resize(ALARMSET_COUNT, AlarmSet::default());
         Self {
             table: AlarmTable::new(&state.set, &sources),
             sources,
             selected: None,
             tab: Tab::Table,
-            slots,
-            slot_selected: None,
+            sets: state.sets,
+            set_selected: None,
             alarms_file: state.alarms_file,
             path: String::new(),
             load_from_profile: state.load_from_profile,
@@ -139,7 +123,7 @@ impl AlarmTableView {
     pub fn state(&self) -> AlarmDialogState {
         AlarmDialogState {
             set: self.table.to_set(),
-            slots: self.slots.clone(),
+            sets: self.sets.clone(),
             alarms_file: self.alarms_file.clone(),
             load_from_profile: self.load_from_profile,
             load_from_background: self.load_from_background,
@@ -557,18 +541,28 @@ impl AlarmTableView {
         changed
     }
 
+    /// The Sets row (`alarms.py`, `alarmsetGrid`): the set number, the label, and the two
+    /// transfers. The number lists each set as `"<n> <label>"`, as Python's combo box does, and
+    /// nothing is chosen until one is picked.
     fn sets_tab(&mut self, ui: &mut Ui, p: &Palette) {
-        ui.label(RichText::new(format!("Current alarm set: {}", self.table.label())).color(p.secondary));
-        ui.add_space(8.0);
-        for i in 0..self.slots.len() {
-            let text = format!("{i} {}", self.slots[i].label);
-            if ui.selectable_label(self.slot_selected == Some(i), text).clicked() {
-                self.slot_selected = Some(i);
-            }
-        }
-        ui.add_space(8.0);
-        let chosen = self.slot_selected.is_some();
+        let texts: Vec<String> = (0..self.sets.len()).map(|i| self.set_text(i)).collect();
+        let shown = self.set_selected.map(|i| texts[i].clone()).unwrap_or_default();
         ui.horizontal(|ui| {
+            ui.label(RichText::new("Alarm Sets").color(p.secondary));
+            ComboBox::from_id_salt("alarm_set_number")
+                .width(200.0)
+                .selected_text(shown)
+                .show_ui(ui, |ui| {
+                    for (i, text) in texts.into_iter().enumerate() {
+                        ui.selectable_value(&mut self.set_selected, Some(i), text);
+                    }
+                });
+            ui.label(RichText::new("Label").color(p.secondary));
+            let mut label = self.table.label().to_owned();
+            if ui.add(TextEdit::singleline(&mut label).desired_width(200.0)).changed() {
+                self.table.set_label(label);
+            }
+            let chosen = self.set_selected.is_some();
             if ui.add_enabled(chosen, Button::new("<< Store Alarm Set")).clicked() {
                 self.store_slot();
             }
@@ -578,19 +572,30 @@ impl AlarmTableView {
         });
     }
 
-    /// Store Alarm Set: copies the table into the selected alarm set.
+    /// The text of set `i` in the number list.
+    fn set_text(&self, i: usize) -> String {
+        format!("{i} {}", self.sets.as_slice()[i].label)
+    }
+
+    /// Store Alarm Set (`setAlarmSet`): copies the table, with its label, into the chosen set and
+    /// clears the alarms file name. The choice is then cleared, as Python resets the combo box.
+    /// Nothing happens without a choice.
     fn store_slot(&mut self) {
-        if let Some(i) = self.slot_selected {
-            self.slots[i] = self.table.to_set();
-            self.alarms_file.clear();
+        if let Some(n) = self.set_selected.take() {
+            if self.sets.store(n as i64, &self.table.to_set()) {
+                self.alarms_file.clear();
+            }
         }
     }
 
-    /// Activate Alarm Set: copies the selected alarm set into the table.
+    /// Activate Alarm Set (`setAlarmTable`): the table becomes the chosen set, and its label
+    /// becomes the set's label. The choice is then cleared. Nothing happens without a choice.
     fn activate_slot(&mut self) {
-        if let Some(i) = self.slot_selected {
-            self.table = AlarmTable::new(&self.slots[i], &self.sources);
-            self.after_structure_change(None);
+        if let Some(n) = self.set_selected.take() {
+            if let Some(set) = self.sets.activate(n as i64) {
+                self.table = AlarmTable::new(&set, &self.sources);
+                self.after_structure_change(None);
+            }
         }
     }
 }
@@ -615,7 +620,7 @@ fn rule(ui: &mut Ui, p: &Palette) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use artisan_alarms::{Alarm, Condition, Source, TimeRef};
+    use artisan_alarms::{Alarm, Condition, Source, StoredAlarmSet, TimeRef, ALARMSET_COUNT};
 
     fn sample() -> AlarmDialogState {
         let set = AlarmSet {
@@ -670,11 +675,12 @@ mod tests {
     #[test]
     fn state_round_trips_and_pads_the_alarm_sets() {
         let mut state = sample();
-        state.slots.truncate(3);
+        state.sets = AlarmSets::from_sets(vec![StoredAlarmSet { label: "Drum".into(), ..Default::default() }]);
         state.popup_timeout = 500;
         let view = AlarmTableView::new(state.clone(), one_device());
         let back = view.state();
-        assert_eq!(back.slots.len(), ALARMSET_COUNT);
+        assert_eq!(back.sets.len(), ALARMSET_COUNT);
+        assert_eq!(back.sets.as_slice()[0].label, "Drum");
         assert_eq!(back.popup_timeout, 120, "clamped to the dialog's range");
         assert_eq!(back.set, state.set);
     }
@@ -736,16 +742,62 @@ mod tests {
     fn store_and_activate_move_the_table_through_the_sets() {
         let mut view = AlarmTableView::new(sample(), one_device());
         view.tab = Tab::Sets;
-        view.slot_selected = Some(4);
+        view.set_selected = Some(4);
         view.store_slot();
+        assert_eq!(view.set_selected, None, "the choice is cleared, as Python resets the combo box");
         view.clear();
-        view.slot_selected = Some(4);
+        view.set_selected = Some(4);
         view.activate_slot();
         let state = view.state();
         assert_eq!(state.set.alarms.len(), 3);
         assert_eq!(state.set.label, "Fan");
-        assert_eq!(state.slots[4], state.set);
+        assert_eq!(StoredAlarmSet::from_alarm_set(&state.set), state.sets.as_slice()[4]);
         assert_eq!(view.selected(), None);
+        assert_eq!(view.set_selected, None);
+    }
+
+    #[test]
+    fn store_clears_the_alarms_file_name_and_keeps_the_others() {
+        let mut state = sample();
+        state.alarms_file = "/tmp/x.alrm".into();
+        let mut view = AlarmTableView::new(state, one_device());
+        view.set_selected = Some(1);
+        view.store_slot();
+        assert!(view.state().alarms_file.is_empty(), "setAlarmSet clears alarmsfile");
+        assert_eq!(view.state().sets.as_slice()[1].label, "Fan");
+        assert_eq!(view.state().sets.as_slice()[0], StoredAlarmSet::default());
+    }
+
+    #[test]
+    fn activate_keeps_the_alarms_file_name() {
+        let mut state = sample();
+        state.alarms_file = "/tmp/x.alrm".into();
+        state.sets = AlarmSets::from_sets(vec![StoredAlarmSet { label: "Drum".into(), ..Default::default() }]);
+        let mut view = AlarmTableView::new(state, one_device());
+        view.set_selected = Some(0);
+        view.activate_slot();
+        assert_eq!(view.state().alarms_file, "/tmp/x.alrm", "selectAlarmSet does not clear alarmsfile");
+        assert_eq!(view.state().set.label, "Drum", "the label becomes the set's label");
+        assert!(view.table().is_empty(), "an empty set gives an empty table");
+    }
+
+    #[test]
+    fn transfers_do_nothing_without_a_choice() {
+        let mut view = AlarmTableView::new(sample(), one_device());
+        let before = view.state();
+        view.store_slot();
+        view.activate_slot();
+        assert_eq!(view.state(), before);
+    }
+
+    #[test]
+    fn set_numbers_list_each_set_as_python_does() {
+        let mut state = sample();
+        state.sets = AlarmSets::from_sets(vec![StoredAlarmSet { label: "Fan".into(), ..Default::default() }]);
+        let view = AlarmTableView::new(state, one_device());
+        assert_eq!(view.set_text(0), "0 Fan");
+        assert_eq!(view.set_text(3), "3 ", "an empty label keeps the separating space");
+        assert_eq!(view.set_text(9), "9 ");
     }
 
     #[test]

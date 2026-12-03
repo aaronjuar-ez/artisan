@@ -19,4 +19,5 @@ pub use table::{
     parse_offset, parse_temperature, temperature_text, AlarmTable, SourceNames, ACTION_COUNT,
     ALARMSET_COUNT, CONDITION_LABELS, MAX_OFFSET_SECONDS, TIME_CHOICES, TIME_LABELS,
 };
+pub use artisan_alarms::{AlarmSets, StoredAlarmSet};
 pub use view::{AlarmDialogState, AlarmTableOutcome, AlarmTableView};

@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
+use artisan_alarms::AlarmSets;
 use artisan_settings::{AppSettings, ExtraDevices, Mode, Settings};
 use artisan_ui_pid::PidSettings;
 
@@ -64,6 +65,13 @@ pub struct Prefs {
     pub buttons_per_row: i64,
     /// What the statistics line shows (`RoC/statisticsmode`): 0 computed values, 1 roast properties.
     pub statistics_mode: i64,
+    /// Tare values by channel (`ChannelTares`): ET, BT, then two per extra device. Kept across
+    /// runs and restarts, as Python keeps `channel_tare_values` on the main window.
+    pub channel_tare: Vec<f64>,
+    /// The ten stored alarm sets (`Alarms/alarmsets`).
+    pub alarm_sets: AlarmSets,
+    /// The label of the alarms in use (`Alarms/alarmsetlabel`).
+    pub alarm_label: String,
 }
 
 impl Default for Prefs {
@@ -95,6 +103,9 @@ impl Default for Prefs {
             extra_devices: ExtraDevices::default(),
             buttons_per_row: artisan_ui_events::BUTTONS_PER_ROW_DEFAULT,
             statistics_mode: 1,
+            channel_tare: vec![0.0; artisan_recorder::TARE_CHANNELS],
+            alarm_sets: AlarmSets::default(),
+            alarm_label: String::new(),
         }
     }
 }
@@ -136,6 +147,10 @@ impl Prefs {
             extra_devices: ExtraDevices::from_settings(s),
             buttons_per_row: s.get_i64("ExtraEventButtons/buttonlistmaxlen", d.buttons_per_row),
             statistics_mode: s.get_i64("RoC/statisticsmode", d.statistics_mode),
+            channel_tare: s.get_f64_list("ChannelTares", &d.channel_tare),
+            // Python keeps the sets it has when the stored value has the wrong shape
+            alarm_sets: AlarmSets::from_settings(s).unwrap_or_default(),
+            alarm_label: artisan_alarms::label_from_settings(s),
         }
     }
 
@@ -175,6 +190,8 @@ impl Prefs {
         self.extra_devices.write_settings(&mut out);
         out.set_i64("ExtraEventButtons/buttonlistmaxlen", self.buttons_per_row);
         out.set_i64("RoC/statisticsmode", self.statistics_mode);
+        out.set_f64_list("ChannelTares", &self.channel_tare);
+        self.alarm_sets.write_settings(&self.alarm_label, &mut out);
         out
     }
 
@@ -270,6 +287,19 @@ mod tests {
             },
             buttons_per_row: 7,
             statistics_mode: 0,
+            channel_tare: {
+                let mut tares = vec![0.0; artisan_recorder::TARE_CHANNELS];
+                tares[1] = -1.25;
+                tares
+            },
+            alarm_sets: {
+                let mut sets = AlarmSets::default();
+                let mut table = artisan_alarms::AlarmSet { label: "Light".into(), ..Default::default() };
+                table.alarms.push(Default::default());
+                sets.store(3, &table);
+                sets
+            },
+            alarm_label: "Light".into(),
         };
         prefs.save(&path).unwrap();
         assert_eq!(Prefs::load(&path), prefs);

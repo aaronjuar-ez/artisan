@@ -25,7 +25,7 @@ mod virtual_devices;
 
 pub use phases::{PhaseLcd, PhasesLcd};
 pub use profile_math::ProfileMath;
-pub use recorder::{Phase, Readout, Recorder, RecorderEvent, TickOutput};
+pub use recorder::{Phase, Readout, Recorder, RecorderEvent, TickOutput, TARE_CHANNELS};
 pub use settings::{ExtraDeviceMath, MathFormula, PhasesLcdMode, RecorderSettings, Sensitivity, TempMode};
 pub use virtual_devices::{
     recompute_virtual_devices, VirtualDeviceCurves, VirtualDeviceRecompute, VirtualDeviceSettings,

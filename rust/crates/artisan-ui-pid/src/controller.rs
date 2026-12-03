@@ -6,6 +6,7 @@
 //! change state; the resulting events are returned by the next tick, and a
 //! ramp/soak profile starts at the time of that tick.
 
+use crate::rs_sets::{RsSet, RS_SETS};
 use artisan_pid::{GainSchedule, Gains, RampSoakEvent, RampSoakProfile, RampSoakRunner, Segment, SvSmoother, PID};
 
 #[cfg(test)]
@@ -114,6 +115,9 @@ pub struct PidSettings {
     pub label: String,
     /// Ramp/soak table, at most [`MAX_SEGMENTS`] rows.
     pub rows: Vec<RampSoakRow>,
+    /// The stored ramp/soak sets (`RS_sv*` in pid_control.py), [`RS_SETS`] of them.
+    /// See `rs_sets.rs`.
+    pub rs_sets: [RsSet; RS_SETS],
     /// Derivative limit (`pidDlimit`): the largest derivative error counted, `>= 0`.
     pub derivative_limit: f64,
     /// Integral limit factor (`pidIlimitFactor`), in `[0, 1]`.
@@ -151,6 +155,7 @@ impl PidSettings {
             sv_smoothing: 0,
             label: String::new(),
             rows: Vec::new(),
+            rs_sets: std::array::from_fn(|_| RsSet::default()),
             derivative_limit: DERIVATIVE_LIMIT,
             integral_limit_factor: 1.0,
             integral_windup_prevention: true,
@@ -202,6 +207,12 @@ impl PidSettings {
         self.rows.truncate(MAX_SEGMENTS);
         for row in &mut self.rows {
             row.sv = finite_or(row.sv, 0.0);
+        }
+        for set in &mut self.rs_sets {
+            set.rows.truncate(MAX_SEGMENTS);
+            for row in &mut set.rows {
+                row.sv = finite_or(row.sv, 0.0);
+            }
         }
         self
     }

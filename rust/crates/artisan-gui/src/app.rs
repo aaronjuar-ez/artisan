@@ -338,8 +338,11 @@ impl ArtisanApp {
                 self.screen = Screen::Pid;
             }
             Screen::Alarms => {
+                let mut set = self.alarms.clone().unwrap_or_default();
+                set.label = self.prefs.alarm_label.clone();
                 let state = AlarmDialogState {
-                    set: self.alarms.clone().unwrap_or_default(),
+                    set,
+                    sets: self.prefs.alarm_sets.clone(),
                     alarms_file: self.prefs.alarms_path.trim().to_owned(),
                     ..AlarmDialogState::default()
                 };
@@ -435,7 +438,10 @@ impl ArtisanApp {
         self.close_tools();
         if let Some(live) = self.live.as_mut() {
             live.set_alarms(state.set.clone());
+            live.set_alarm_sets(state.sets.clone());
         }
+        self.prefs.alarm_label = state.set.label.clone();
+        self.prefs.alarm_sets = state.sets;
         self.alarms = Some(state.set);
         self.prefs.alarms_path = state.alarms_file;
         self.error = None;
@@ -496,7 +502,8 @@ impl ArtisanApp {
         settings.delta_et_function = MathFormula::new(self.prefs.delta_et_function.clone());
         settings.delta_bt_function = MathFormula::new(self.prefs.delta_bt_function.clone());
         artisan_ui_devices::recorder::apply_to(&self.prefs.extra_devices, &mut settings);
-        let recorder = Recorder::new(built.device, Box::new(clock.clone()), settings);
+        let mut recorder = Recorder::new(built.device, Box::new(clock.clone()), settings);
+        recorder.restore_channel_tare(&self.prefs.channel_tare);
         let mut session = LiveSession::new(recorder, Box::new(clock), built.period);
         session.set_keep_on(self.prefs.keep_on);
         session.set_pid_settings(self.prefs.pid.clone());
@@ -504,6 +511,8 @@ impl ArtisanApp {
         session.set_palette(self.palette.clone().unwrap_or_default());
         session.set_allow_programs(self.prefs.allow_programs);
         session.set_extra_devices(self.prefs.extra_devices.clone());
+        session.set_device_id(self.prefs.serial_id);
+        session.set_alarm_sets(self.prefs.alarm_sets.clone());
         if let Some(set) = self.alarms.clone() {
             session.set_alarms(set);
         }
@@ -620,6 +629,16 @@ impl ArtisanApp {
             self.playback_on = on;
         }
         live.playback_tick(self.playback_on, background);
+        // an alarmset(n) command activated a stored set: it is the alarms in use from now on
+        if let Some(set) = live.take_activated_alarms() {
+            self.prefs.alarm_label = set.label.clone();
+            self.alarms = Some(set);
+        }
+        // a tare(n) command changed a tare: keep it for the next run and the next start
+        let tares = live.recorder().channel_tare();
+        if tares != self.prefs.channel_tare.as_slice() {
+            self.prefs.channel_tare = tares.to_vec();
+        }
         if live.state().monitoring {
             ctx.request_repaint_after(live.wait().max(MIN_REPAINT));
         }
@@ -2304,6 +2323,17 @@ mod tests {
         // they survive a restart
         let saved = app.prefs.apply(&artisan_settings::Settings::default());
         assert_eq!(Prefs::from_settings(&saved).extra_devices, app.prefs.extra_devices);
+    }
+
+    #[test]
+    fn a_new_run_starts_with_the_saved_tares() {
+        let mut app = ArtisanApp::empty();
+        app.prefs.sim_profile = format!("{}/../../../src/test/data/profile1.alog", env!("CARGO_MANIFEST_DIR"));
+        app.prefs.channel_tare[0] = 2.5;
+        app.prefs.channel_tare[3] = -1.0;
+        let session = app.new_session().unwrap();
+        assert_eq!(session.recorder().channel_tare()[0], 2.5);
+        assert_eq!(session.recorder().channel_tare()[3], -1.0);
     }
 
     #[test]

@@ -193,6 +193,7 @@ name = "artisan-alarms"
 version = "0.1.0"
 dependencies = [
  "artisan-pyliteral",
+ "artisan-settings",
  "artisan-units",
  "serde_json",
  "thiserror 1.0.69",
@@ -535,6 +536,7 @@ dependencies = [
  "artisan-ui",
  "eframe",
  "egui",
+ "serde_json",
 ]
 
 [[package]]

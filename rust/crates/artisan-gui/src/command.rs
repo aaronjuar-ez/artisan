@@ -70,6 +70,13 @@ pub enum Op {
     /// `pidIWP(bool)`: advanced integral windup prevention. Any word other than the true words
     /// is false, and the command never fails.
     PidIwp(bool),
+    /// `pidRS(n)` or `pidRS('label')`: loads stored ramp/soak set `n` (1-based) or the first set
+    /// with that label into the software PID. Holds the text between the parentheses; the rules
+    /// are `PidController::pid_rs_command`'s.
+    PidRs(String),
+    /// `alarmset(n)` or `alarmset('label')`: makes stored alarm set `n` (clamped to 0 to 9) or the
+    /// first set with that label the alarms in use. Holds the text between the parentheses.
+    AlarmSet(String),
     /// `tare(n)`: sets the tare of channel `n - 1` (0 ET, 1 BT, 2 and up the extra channels).
     /// `None` when `n` is below 1, which Python does not port (see PORTING_NOTES.md).
     Tare(Option<usize>),
@@ -226,6 +233,12 @@ pub fn parse_one(cs: &str) -> Op {
     }
     if let Some(arg) = call(cs, "pidIWP") {
         return Op::PidIwp(to_bool(arg));
+    }
+    if let Some(arg) = call(cs, "pidRS") {
+        return Op::PidRs(arg.to_owned());
+    }
+    if let Some(arg) = call(cs, "alarmset") {
+        return Op::AlarmSet(arg.to_owned());
     }
     if let Some(arg) = call(cs, "tare") {
         // Python passes `int(n) - 1` to setTare, so `tare(1.9)` is channel 0 (ET).
@@ -608,8 +621,10 @@ mod tests {
 
     #[test]
     fn other_commands_are_unsupported_with_their_text() {
-        // pidRS needs the three stored ramp/soak sets, which PidSettings does not keep.
-        for text in ["pidRS(2)", "pidRS(Ramp)", "slider(1,true)", "resetCanvasColor", "zoom(1)"] {
+        assert_eq!(parse("pidRS(2)"), vec![Op::PidRs("2".into())]);
+        assert_eq!(parse("pidRS('Light')"), vec![Op::PidRs("'Light'".into())]);
+        assert_eq!(parse("alarmset(3)"), vec![Op::AlarmSet("3".into())]);
+        for text in ["slider(1,true)", "resetCanvasColor", "zoom(1)"] {
             assert_eq!(parse(text), vec![Op::Unsupported(text.into())], "{text}");
         }
     }

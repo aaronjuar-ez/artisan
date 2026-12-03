@@ -705,14 +705,11 @@ Not supported (say "is not supported yet" on the message line):
   `showExtraCurve`, `showEvents`, `showBackgroundEvents`, `setCanvasColor`,
   `resetCanvasColor`, `openProperties`, `keyboard`, `palette`, `notifications`,
   `quantifier`, `loadBackground`, `moveBackground`, `clearBackground`,
-  `setBatchSize`, `alarmset`, `clamp`, `pidSVbuttons`, `upload2RoastHubs`. The
+  `setBatchSize`, `clamp`, `pidSVbuttons`, `upload2RoastHubs`. The
   GUI has no such windows or canvas colours (DESIGN.md).
 - `slider(n,bool)`: Python sets the visibility of an event slider (or the PID
   SV slider with 5). It does not move a slider, and the GUI does not hide sliders.
-- `pidRS(n)`: Python selects one of three stored ramp/soak sets by number or label
-  (`RSLen` = 3, `RS_svLabels` and the other `RS_*` lists, main.py:18718). The port
-  keeps one table (`PidSettings.label` and `rows`) and no stored sets, so it
-  cannot select one.
+- `pidRS(n)`: now supported, see "PID ramp/soak sets" and "Tares and pidRS in the app".
 - `pidDerivativeFilter`, `pidIRoC`: `PidSettings` has no fields for these yet.
 - `$` (the state of the pressed button) is not substituted.
 - Python has no `playback(bool)`. Its global playback switch is `playbackmode(n)`.
@@ -723,7 +720,7 @@ Deviations from Python:
 - Unreadable arguments show "Could not read ..." on the message line. Python logs
   them and does nothing. Out-of-range values (for example `pidmode(7)`) do nothing
   in both.
-- Python's "Artisan Command: ..." echo lines are not shown (`pidRS`, `tare`).
+- Python's "Artisan Command: ..." echo line is not shown for `tare`. `pidRS` shows it.
 - `tare(n)` with n below 1 does nothing. Python passes `-1` or lower to
   `setTare`, which indexes the lists from the end (main.py:4879-4903). Not ported.
 - `tare` keeps the values in memory only. Python saves `ChannelTares`
@@ -763,7 +760,7 @@ Tests: `command.rs` has four new parser tests (`pid_integral_limit_*`,
 `pid_derivative_limit_*`, `tare_*`, `playback_drop_mode_*`) and `other_commands_*`
 keeps only the commands still unsupported. `live.rs` has five new session tests
 (`pid_limits_*`, `bad_pid_limit_*`, `playback_drop_mode_*`, `tare_*`), and the
-unsupported-command test now uses `pidRS`. `recorder.rs` has five tare tests
+unsupported-command test used `pidRS` (now `zoom(1)`, since `pidRS` is supported). `recorder.rs` has five tare tests
 (median, mean of two, formula accumulation, extra channels, reset).
 
 ### Roast properties screen (artisan-ui-properties)
@@ -1266,8 +1263,8 @@ Python quirks and bugs found, which the port keeps unless noted:
 
 Left out (not ported):
 
-- The Config, Style, Annotations, Quantifiers and Palettes tabs. The quantifier fields of each
-  slider are kept as loaded and written back unchanged.
+- The Style, Annotations, Quantifiers and Palettes tabs. The quantifier fields of each slider are
+  kept as loaded and written back unchanged. The Config tab is ported, see "Events Config tab" below.
 - The slider calculator (`openSliderCalculator`, `events.py:3863-3930`).
 - Transfer of buttons between palettes (`transferbuttonsto`, `events.py:2470`) and the backup and
   restore of all palettes (`events.py:2004-2016`). The editor works on one palette.
@@ -1408,3 +1405,393 @@ The two editors above are tool screens of the app: **Buttons** (`ARTISAN_GUI_SCR
   (energy and CO2) are not ported, so a stored 2 or 3 shows mode 1 and a click goes to mode 0.
   CM compares with the background profile as loaded: `curveSimilarity` lines both DROPs up itself,
   so the alignment and nudges do not change it.
+
+## PID ramp/soak sets (artisan-ui-pid)
+
+Python keeps three stored ramp/soak sets next to the active table (`RSLen`, pid_control.py:1191).
+Each set has a label and eight rows (`RS_svLabels`, `RS_svValues`, ..., pid_control.py:1192-1198).
+The Rust port keeps them in `PidSettings::rs_sets` (`[RsSet; RS_SETS]`, `RS_SETS` = 3), and
+`pidRS(...)` loads one into the active table (`label` and `rows`). Code: `src/rs_sets.rs`.
+
+- **Load** (`PidSettings::load_rs_set`, `PidController::load_rs_set`): copies the set's label and
+  rows into the active table, as `setRSpattern` does (pid_control.py:1824-1837). Only those two
+  change. The manual SV, gains and triggered alarms do not.
+- **Store** (`store_rs_set`): copies the active label and rows into a set. Python has no single
+  action for this. Its RS tabs store on OK (`saveRSs`, pid_dialogs.py:1552-1571, called from
+  1717), and the Rust panel's Store button is the equivalent.
+- **Find** (`find_rs_set`): exact, case-sensitive, first match (`findRSset`,
+  pid_control.py:1842-1849, `list.index`).
+- **Number** (`pid_rs_command`, `read_arg`): a set number is `int(eval(arg))`. Set `n` loads
+  when `1 <= n <= 3` (index `n-1`, main.py:10449, `setRSpattern(rs-1)`). A number of 0 or below does
+  nothing.
+- **Label**: a quoted label (`pidRS('Roast')`) loads the first set with that label. An unknown
+  label does nothing.
+- **JSON**: `rs_sets_to_json` / `apply_rs_sets_json`, under `"rs_sets"` in the PID preferences.
+  Each set is `{"label", "rows": [{"sv","ramp","soak","action","beep","description"}]}`, the row
+  shape of artisan-gui's settings JSON. A missing key, or a missing field, keeps the current value,
+  so older preferences load unchanged.
+- **Defaults**: each set has an empty label and eight default rows, as the Python lists start out.
+
+### `pidRS(...)` argument rules (main.py:10442-10460)
+
+Python runs `int(eval(arg))` on the argument. The port reads the same literal forms without
+`eval`:
+
+| argument | Python | Rust |
+|---|---|---|
+| `2`, `+2`, `2.0` | int 2 (set 2) | loads set 2 |
+| `1e0` | float 1.0, `int()` gives 1 (set 1) | loads set 1 |
+| `2.9`, `' 2 '`, `'2'` | `int()` truncates; a quoted number is a number | loads set 2 |
+| `True` / `False` | 1 / 0 | loads set 1 / nothing |
+| `4`, `1_0`, `99...9` | out of range: echoed, nothing loaded | `OutOfRange` (echoed) |
+| `0`, `-1`, `0.5` | `rs>0` fails: nothing, no echo | `Ignored` |
+| `010` | a syntax error in Python 3, so the label path, then a logged NameError/SyntaxError | `Ignored` |
+| `'Roast'`, `"Roast"` | label path, `str(eval())` | loads the first set labelled `Roast` |
+| `Roast` (bare) | NameError, logged, nothing | `Ignored` |
+| `''` | label `''` (the first empty set, when there is one) | same |
+| `1+1` | `2`, so set 2 | `Ignored` (expressions are not evaluated) |
+
+Outcome: `PidRsOutcome::{Loaded(n), OutOfRange, Ignored}`. `echoes()` is true for `Loaded` and
+`OutOfRange`. The app sends the `Artisan Command: pidRS(...)` echo only then.
+
+### Python quirks, kept or not
+
+- **Device 0 and 26 ignore numbers** (main.py:10443-10448). The branch is `if self.ser.controlETpid[0]
+  in {0,1,4}: pass`, so a number does nothing and does not fall through to the label path. A
+  label still works there, because only an exception reaches the label path. The Rust call takes
+  `numbers_apply: bool`, which the app sets to `false` on devices 0 and 26.
+- **Echo differs by path.** A number is echoed even when out of range (the echo follows
+  `setRSpattern`, which ignores `n >= RSLen`, pid_control.py:1827). A label is echoed only when found
+  (main.py:10458). Kept: `OutOfRange` is echoed.
+- **`eval_limit` = 300** (main.py:8563) cuts the argument before `eval`, so a long label whose
+  closing quote is past the cut is a syntax error. Kept: the port takes 300 characters first.
+- **`eval` runs any expression.** `pidRS(1+1)` loads set 2 and `pidRS(2*1)` too. Not kept: the
+  port reads literals only, as `command.rs` does for `pidSV` and the other numbers.
+- **Unknown label is logged.** `findRSset` raises `ValueError` from `list.index` and logs it with
+  `_log.exception` (pid_control.py:1845-1847), so a typo in a profile or button logs a traceback.
+  The port does nothing and logs nothing.
+- **Empty labels.** Every set starts with `''`, so `pidRS('')` loads set 1. Kept.
+- **Negative index.** `setRSpattern` tests only `n < RSLen` (pid_control.py:1827), so a negative
+  `n` would index from the end. Not reachable from `pidRS`, because `rs>0` and `findRSset` never
+  give a negative. `load_rs_set` rejects it.
+- **Aliasing: a loaded set and the active table are one list.** `setRSpattern` assigns
+  `self.svValues = self.RS_svValues[n]` (pid_control.py:1829-1835), so later in-place edits to the
+  table also change the stored set. The defaults share one list too (`[[0.0]*svLen]*RSLen`,
+  pid_control.py:1193-1198) until `saveRSs` or a settings load replaces them. The port copies
+  values, so no aliasing. Not kept, deliberately.
+- **Double unit conversion of a loaded set.** Because of that aliasing, `conv2fahrenheit` converts
+  the active table (pid_control.py:1407-1409) and then the stored set (1410-1413) again, and the
+  same list is converted twice. Checked by running `setRSpattern(1)` then `conv2fahrenheit()`
+  with the real code: value 100 becomes 413.6 (212 then 413.6), while set 1, not loaded, becomes
+  212. `conv2celsius` has the same pattern (1368-1374). Not kept: the port has no unit conversion
+  of the sets (the panel is in one unit at a time), so this does not arise.
+- **`RS_total_time` is not recomputed on load.** It is set only in `pidModeInit`
+  (pid_control.py:1432) and the countdown reads it (1646). Loading a set while the PID runs
+  changes the segment times (read per step, pid_control.py:1651-1674) but not the countdown total.
+  The port has no such total: a table change resyncs the runner (`PidController::set_settings`,
+  which keeps the segments already passed). Whether the Python countdown and the port's runner
+  agree after a mid-run load was not checked.
+- **Triggered alarms are not reset on load.** `svTriggeredAlarms` is reset only in `pidModeInit`
+  (pid_control.py:1433). Loading a set in the port does not touch alarm state either.
+- **Two load paths disagree.** The dialog's RS button (`setRS`, pid_dialogs.py:1378-1393) loads
+  the widgets of the RS tab, which may hold unsaved edits. `pidRS` loads the stored arrays, which
+  change only on OK. The port has no dialog, so only the stored-set path exists.
+- **Settings keys.** Python saves `RS_svLabel<n>`, `RS_svValues<n>`, ... with all eight entries
+  (main.py:18716-18730 load, 20610-20617 save). The Rust prefs use the `"rs_sets"` JSON key. Python's
+  QSettings keys are not imported.
+- **`RSLen` is `Final`.** The count is fixed at 3 in both. Python has eight rows per set (`svLen`);
+  the port stores the rows as the table has them (at most 8) and defaults a set to 8 empty rows.
+
+### Wiring (artisan-gui, not edited here)
+
+1. `pid.rs` `settings_to_json`: add `"rs_sets": artisan_ui_pid::rs_sets_to_json(s)`.
+2. `pid.rs` `settings_from_json`: after the other fields,
+   `artisan_ui_pid::apply_rs_sets_json(&mut s, v.get("rs_sets").unwrap_or(&Value::Null));`
+   (a `Null` is a no-op).
+3. `command.rs`: add `Op::PidRs(String)` (the text between the parentheses). Parse with
+   `if let Some(arg) = call(cs, "pidRS") { return Op::PidRs(arg.to_owned()); }` before the
+   `Op::Unsupported` fallback. Update the test that lists `pidRS(2)` as unsupported.
+4. `run_artisan_command`: `let out = pid.pid_rs_command(&arg, !matches!(device, 0 | 26));` (device is
+   the recorder's device id, Python `qmc.device`), then if `out.echoes()` send the message
+   `format!("Artisan Command: pidRS({arg})")`.
+
+The line in the "PID" section above that says `pidRS(n)` "cannot select" a set is now out of date
+once step 3 and 4 are done.
+
+## Alarm sets (artisan-alarms `sets`)
+
+Ports the ten stored alarm sets: `alarmsets` and `alarmsetlabel` (canvas.py:263-264, 1547,
+1578-1580), the Store and Activate transfers (alarms.py:281-326), the `alarmset(...)` script
+command (main.py:10508-10520) and the `Alarms/alarmsets` and `Alarms/alarmsetlabel` settings
+(main.py:18578-18632, 20856-20873).
+
+Checked against Python. `crates/artisan-alarms/tests/gen_alarmsets_reference.py` takes
+`lists2AlarmSet`, `alarmSet2Lists`, `getAlarmSet`, `setAlarmSet`, `selectAlarmSet` and
+`findAlarmSet` from canvas.py, and `setAlarmSetLabels`, `setAlarmSet` and `setAlarmTable` from
+alarms.py, by ast, and runs them on stubs. It makes 100 random cases (1,400 operations, seed
+20260302). `tests/sets_reference.rs` replays them and compares the ten sets, the label, the table
+and each result after every step. A second check: `write_settings` on empty sets gives the same
+`alarmsetlabel` and `alarmsets` lines as the shipped `HOME.aset`, byte for byte. That file reads
+back as ten empty sets.
+
+Model. A stored set is `StoredAlarmSet`, with Python's twelve items as parallel lists
+(`makeAlarmSet`). The table is still an `AlarmSet` of rows. `StoredAlarmSet::from_alarm_set`
+is the mapping that savealarms writes (alarms.py:748-800). `to_alarm_set` is the Activate
+direction. Settings are read and written by `AlarmSets::from_settings` and `write_settings`,
+using the Qt encoding: nested lists are `QVariantList`s, ints are `Int` (`LongLong` past 32 bits),
+and floats are `Double`.
+
+Behaviour that is ported:
+- Store copies the table into the chosen set, with the label field's text as the label, and
+  clears the alarms file name (alarms.py:297-300). Without a choice, or with an index out of
+  range, nothing happens (alarms.py:295-296, 321-322).
+- Activate makes the set's label the current label and the set's lists the table (canvas.py:
+  5859-5878, alarms.py:320-325). The alarms file name is kept.
+- The choice is cleared after Store and after Activate (`setAlarmSetLabels` sets the index to -1,
+  alarms.py:289, 325).
+- `getAlarmSet` and `selectAlarmSet` act only for 0 <= n < len (canvas.py:5843-5844, 5861).
+- `findAlarmSet` returns the first exact label match (canvas.py:5890-5900).
+- `alarmset(n)` clamps n to 0 through 9 (main.py:10511), `command_index`.
+- The settings `alarmsets` is read only when it is exactly ten lists of twelve items
+  (main.py:18628-18631). Otherwise the sets stay as they are. `from_settings` returns `None`, and
+  the caller keeps its own sets.
+
+Python quirks, mirrored on purpose:
+1. Two label fields. The Alarm Table tab has `alarmLabelEdit` (alarms.py:154), and the Alarm Sets
+   tab has `transferalarmesetcurrentset` (alarms.py:204). Tab switches copy one into the other
+   (`tabSwitched`, alarms.py:328-342), and closealarms reads the table tab's field (alarms.py:733).
+   The port keeps one label, `AlarmDialogState::set.label`, shown on both tabs.
+2. `setAlarmSetLabels` lists all ten sets, and an empty set shows as `"N "` with a trailing space
+   (alarms.py:281-289). `AlarmTableView` uses the same text (`set_text`).
+3. Store clears `alarmsfile` (alarms.py:299-300). Activate does not, and selectAlarmSet does not
+   touch it (canvas.py:5859-5878).
+4. `findAlarmSet('')` matches the first empty set, so `alarmset('')` selects the first empty
+   slot (canvas.py:5890-5900, main.py:10517-10518). Labels compare exactly, and case matters.
+5. Activate resets the trigger state: `self.alarmstate = [-1]*len(self.alarmflag)`
+   (canvas.py:5878). `AlarmSets::activate` does not touch `AlarmEngine`. The caller must reset the
+   engine's fired state when it applies an activated set.
+6. The script clamp is the literal 9 (main.py:10511), not ALARMSET_COUNT - 1. The value is the same.
+7. `canvas.setAlarmSet` (canvas.py:5850-5856) has no range check, so a negative n writes from the
+   end of the list. The dialog guards its calls (alarms.py:296), so this cannot happen from the UI.
+   `AlarmSets::store` checks the range.
+8. `lists2AlarmSet` gives an empty set for any item count other than 12 (canvas.py:5919-5923), with
+   no error. Only the settings loader checks the count, and it then keeps the old sets
+   (main.py:18630-18631).
+9. The label is read inside `if settings.contains('alarmtime')` (main.py:18578-18581). Line 18632
+   reads it again with the current value as default, so a missing key gives the empty label.
+10. Empty lists are written as empty `QVariantList`s, not `@Invalid()`. This matches the shipped
+    file (see the byte test above).
+11. `clearalarms` sets the label to '' (alarms.py:377), but the Sets tab field keeps its text until
+    the next tab switch. The port has one label, so there is no stale text.
+12. The profile carries only `alarmsetlabel` (main.py:13657 load, 17022 save). The sets are
+    settings only. Loading an alarm file sets the label from the file, or '' when it has none
+    (main.py:27164-27166).
+13. Type coercion. Python keeps whatever is in the lists. The reader coerces with the Python
+    `int`, `float` and `str` rules (`py_int`, `py_float`, `py_str`). A list of floats given as flags
+    would read back as ints. The writer always writes the typed forms above.
+14. Lists of different lengths. Python fails later, in `createalarmtable`. `to_alarm_set` gives
+    one row per flag, and any other field that is short takes its `Alarm::default()` value.
+
+Left out:
+- The `alarmset(<expr>)` label form. Python evaluates the argument with `eval` (main.py:10517).
+  The command parser belongs to artisan-gui, which should use `AlarmSets::find_label` for the
+  lookup and `command_index` for the number.
+- The signal wiring (`alarmsetSignal`, canvas.py:238 and 2228) and the Load and Save buttons of the
+  settings page. These are the coordinator's job.
+- The profile's `alarmsetlabel` read and write (main.py:13657, 17022), which the profile code
+  owns.
+- Qt's own round trip of settings written by other Artisan versions. Only the shipped
+  `HOME.aset` was checked.
+
+## Tares and pidRS in the app (artisan-gui)
+
+- **Tares** are kept in the preferences under Artisan's `ChannelTares` key (22 values: ET, BT,
+  then two per extra device), as Python keeps `channel_tare_values` on the main window and saves
+  it (main.py:19131, 20901). A new run starts with them (`Recorder::restore_channel_tare`, which
+  pads missing channels with 0 and ignores extra values), and a `tare(n)` command's change is
+  copied back after each poll. Before, every run started at 0.
+- **`pidRS(...)`** is the `Op::PidRs` command. It calls `PidController::pid_rs_command` with
+  the session's device id (`set_device_id`, the preferences' `Device/id`, which is Python's
+  `qmc.device` and is kept for the simulator too): numbers do nothing on devices 0 and 26,
+  labels still load. When Python echoes (a set loaded, or a number out of range) the message
+  line shows `Artisan Command: pidRS(...)`. The stored sets are saved with the other PID settings
+  as `rs_sets` in the `Gui/pid` JSON; older JSON without it keeps the defaults.
+
+## Alarm sets in the app (artisan-gui)
+
+- The ten stored sets and the current label are preferences under Artisan's own keys
+  (`Alarms/alarmsets`, `Alarms/alarmsetlabel`). A stored value of the wrong shape gives empty
+  sets here; Python keeps the sets it already has, which at start are the empty ones too.
+- The Alarms screen opens with the sets and the label (![](docs/alarm_sets.png)); Apply stores both, makes the table the
+  alarms in use, and gives a run in progress the table and the sets.
+- `alarmset(n)` / `alarmset('label')` (`Op::AlarmSet`): an integer (Python `int()` of the text) is
+  clamped to 0..9; otherwise a quoted label activates the first set with it. Python `eval`s the
+  label text, so expressions work there; here only a plain quoted string is a label and anything
+  else does nothing (a bare word is a NameError in Python and does nothing there too). Activation
+  starts a new alarm engine, so every alarm is armed again (`alarmstate = [-1]*n`,
+  canvas.py:5878), and the message line shows the `Artisan Command:` echo. The app takes the
+  activated table as the alarms in use, with its label, after the poll.
+- Not wired: the profile's `alarmsetlabel` (read and written with a profile in Python).
+
+## Events Config tab (artisan-ui-events)
+
+What is ported: the Config tab of `EventsDlg` (`src/artisanlib/events.py`, `tab1layout`,
+`events.py:1559`). That is the four event type names and their Show boxes (type 5 is the fixed
+`--`), the Markers style, Snap, Descr. with its length, Event Button, Annotations, Show on BT,
+Time Guide, the CHARGE timer and its seconds, CHARGE and DROP with their modes, TP and MET.
+
+Crates: `artisan-ui-events/src/config.rs` (the model, no egui: `EventsConfig`, with the settings
+read and write), `src/view.rs` (the third tab, "Config", of `EventsEditorView`), and
+`tests/gen_config_reference.py` with `tests/fixtures/python_config.json` and `tests/python_config.rs`.
+Regenerate the fixture with `python3 -I tests/gen_config_reference.py <repo root> tests/fixtures/python_config.json`.
+
+### Public API
+
+- `config::EventsConfig`: `etype_names: [String; 4]`, `default_etypes_set: [bool; 5]`,
+  `show_etypes: [bool; 5]`, `show_events`, `graph_style: i64`, `clamp_events`, `render_events_descr`,
+  `events_label_chars: i64`, `annotations_flag`, `show_events_on_bt`, `event_button`, `charge_timer`,
+  `charge_timer_period: i64`, `auto_charge`, `auto_drop`, `auto_charge_mode: i64`,
+  `auto_drop_mode: i64`, `mark_tp`, `show_met`, `show_time_guide`. `Default` is Python's defaults.
+- `EventsConfig::from_settings(&Settings)`, `write_settings(&self, &mut Settings)` (every key, as
+  `saveAllSettings` writes with no defaults to compare), `normalised(self)`, and
+  `set_bar_style_index(&mut self, position) -> bool` (the Markers combo).
+- Free functions: `etype_default(i, &set)`, `default_etype_names(&set)`, `etype_names_are_storable`,
+  `bar_style_index(show, style)`, `clamp_enabled(style)`. Constants: `DEFAULT_ETYPE_NAMES_ALL`,
+  `ALT_ETYPE_NAMES_ALL`, `EVENT_LABEL_CHARS_MIN/MAX`, `CHARGE_TIMER_MAX`, `BAR_STYLE_LABELS`,
+  `AUTO_MODE_LABELS`.
+- `EventsEditorView::with_config(EventsConfig)`, `config() -> &EventsConfig` (the applied config),
+  `config_draft() -> &EventsConfig` (the edits). `set_event_type_names` sets both copies.
+- `EventsEditorView::new` and `EventsEditorOutcome` are unchanged. Apply still returns
+  `EventsEditorOutcome::Apply(EventsEditorState)`, and the config is read with `view.config()` after
+  it. The config is not in the outcome, because `EventsEditorState` and `EventsEditorOutcome` are
+  matched by `artisan-gui` (`app.rs:638`, `app.rs:1040-1044`), and a new field or variant would
+  break that build.
+
+### Settings
+
+Group `events` unless the key says otherwise. Each key is read in `settingsLoad` (`main.py`) and
+written in `saveAllSettings`. The group and the key of each are checked against the Python source
+in the fixture (`keys`).
+
+| Key | Field | Python attribute | Default | Load | Save |
+| --- | --- | --- | --- | --- | --- |
+| `events/etypes` | `etype_names` | `qmc.etypes` | Air, Drum, Damper, Burner | `main.py:18226-18237` | `main.py:20318-20328` |
+| `events/default_etypes_set` | `default_etypes_set` | `qmc.default_etypes_set` | 0 0 0 0 0 | `main.py:18221-18225` | `main.py:20313` |
+| `events/showEtypes` | `show_etypes` | `qmc.showEtypes` | all True | `main.py:18244` | `main.py:20335` |
+| `events/eventsshowflag` | `show_events` | `qmc.eventsshowflag` | 1 | `main.py:18238` | `main.py:20329` |
+| `events/eventsGraphflag` | `graph_style` | `qmc.eventsGraphflag` | 2 | `main.py:18221` | `main.py:20314` |
+| `events/clampEvents` | `clamp_events` | `qmc.clampEvents` | False | `main.py:18239` | `main.py:20330` |
+| `events/renderEventsDescr` | `render_events_descr` | `qmc.renderEventsDescr` | False | `main.py:18240` | `main.py:20331` |
+| `events/eventslabelschars` | `events_label_chars` | `qmc.eventslabelschars` | 6 | `main.py:18241` | `main.py:20332` |
+| `events/annotationsflag` | `annotations_flag` | `qmc.annotationsflag` | 1 | `main.py:18242` | `main.py:20333` |
+| `events/showeventsonbt` | `show_events_on_bt` | `qmc.showeventsonbt` | False | `main.py:18243` | `main.py:20334` |
+| `events/eventsbuttonflag` | `event_button` | `aw.eventsbuttonflag` | 0 | `main.py:18219` | `main.py:20312` |
+| `events/chargeTimer` | `charge_timer` | `qmc.chargeTimerFlag` | False | `main.py:18248` | `main.py:20336` |
+| `events/chargeTimerPeriod` | `charge_timer_period` | `qmc.chargeTimerPeriod` | 0 | `main.py:18249` | `main.py:20337` |
+| `events/autoCharge` | `auto_charge` | `qmc.autoChargeFlag` | True | `main.py:18250` | `main.py:20338` |
+| `events/autoDrop` | `auto_drop` | `qmc.autoDropFlag` | True | `main.py:18251` | `main.py:20339` |
+| `events/autoChargeMode` | `auto_charge_mode` | `qmc.autoChargeMode` | 0 | `main.py:18252` | `main.py:20340` |
+| `events/autoDropMode` | `auto_drop_mode` | `qmc.autoDropMode` | 0 | `main.py:18253` | `main.py:20341` |
+| `events/markTP` | `mark_tp` | `qmc.markTPflag` | True | `main.py:18254` (`markTP`) | `main.py:20342` |
+| `ExtrasMoreInfo/showmet` | `show_met` | `qmc.showmet` | False | `main.py:19486` | `main.py:21163` |
+| `ExtrasMoreInfo/showtimeguide` | `show_time_guide` | `qmc.showtimeguide` | True | `main.py:19494` | `main.py:21166` |
+
+The legacy key `events/autoChargeDrop` (`main.py:18245-18246`) is read when present: it sets both
+auto marks, and `autoCharge` and `autoDrop` override it when they are stored (`main.py:18251`,
+`18253`). The port does the same.
+
+`AppSettings` in `artisan-settings` already has `events/eventsbuttonflag`, `eventsshowflag`,
+`clampEvents`, `eventslabelschars` and `showeventsonbt` with the same defaults. The app should read
+those through `EventsConfig` or keep the two in step, not write them from two places.
+
+### Behaviour
+
+- The Config tab edits a draft. The Type names on the Buttons and Sliders tabs show the typed text
+  as it is typed. A blank name shows the name in use.
+- Apply (`EventsEditorView::apply_config`): the draft is normalised (below), and the names are
+  applied only if none is blank. A blank name keeps the names in use and shows "Event type names must
+  not be blank. The names in use are kept."; the draft keeps the typed text. The other values are
+  applied even then. This is `updatetypes` (`events.py:3757-3772`, `3799-3801`).
+- Normalisation: label length 1 to 20, timer 0 to 60, and a mode other than 0 or 1 becomes 0. The
+  Markers style is kept as stored. A style outside 0 to 4 shows blank and is kept until the combo is
+  changed.
+- Markers: position 0 is blank and turns events off with style 0. Positions 1 to 5 turn them on with
+  style position minus 1. Snap is enabled for styles 2 to 4.
+- Names are saved as Python saves them: `etypes` has five entries, a name equal to its default is
+  `''` (the fixed `--` is always `''`), and the key is removed when all four names are defaults.
+  Loading a `''` gives the default of its type, the alternative one when its `default_etypes_set`
+  flag is set, and a missing key gives the defaults.
+- Flags are stored as 0 or 1 on write. Any non-zero value reads as on.
+
+### Python quirks (kept, or noted where the port differs)
+
+1. A blank name stops the whole names part of `updatetypes`. The Type names are not saved, nothing is
+   redrawn, and the dialog stays open (`events.py:3772`, the `close` at `3799` is inside the `if`,
+   the `else` at `3800-3801` shows "Found empty event type box"). The port applies the other values
+   and keeps the dialog open (the panel stays up). The message text is the port's.
+2. A blank name reaches the session when the Buttons tab is entered. `tabSwitched` on index 1 calls
+   `saveEventTypes` (`events.py:2138-2139`, `2125-2129`), which writes the four line edits with no
+   check, so the blank goes into `qmc.etypes`. It stays there until Cancel (`restoreState` puts back
+   `etypes`, `events.py:3594-3600`) or until a save, where `''` is written and reads back as the
+   default. The port has no tab-entry save: a blank name never reaches the applied names.
+3. Cancel does not undo everything. `restoreState` (`events.py:3594-3620`) does not restore
+   `clampEvents` (`events.py:3332-3338`), `renderEventsDescr` (`events.py:3348-3355`), `showmet`
+   (`events.py:2062-2064`) or `showtimeguide` (`events.py:2079-2080`), which were applied live. They
+   stay changed after Cancel. The port applies nothing before Apply, so Cancel reverts all of them.
+4. Turning events off sets the style to 0 (`events.py:3404-3409`), so the previous style is not kept.
+   The port does the same.
+5. A stored style outside the combo shows blank and is saved unchanged until the combo is used
+   (`events.py:344`, `QComboBox` ignores a position past the list). The port keeps the value.
+6. The Snap box is disabled at start-up when the style is not 2 to 4 (`events.py:326-327`) and after
+   a change when it is 0 or 1 (`events.py:3399-3402`). The two rules agree for every value the combo
+   can store. The port uses one rule, `clamp_enabled`.
+7. The auto-mark modes are saved from a combo that is only shown in expert mode
+   (`events.py:1230-1238`, `updatetypes` saves them in any mode at `events.py:3768-3769`). A mode
+   outside the combo is saved as 0 (`events.py:600`, `607`). The port keeps the same rule and shows
+   the combos in every mode.
+8. Spin box ranges: label length 1 to 20 (`events.py:320`), timer 0 to 60 (`events.py:584`). Python
+   shows a stored value outside the range clamped and saves it clamped (`events.py:3757`, `3763`).
+   The port clamps at load, so the same value is seen and written.
+9. A stored `etypes` list shorter than four is kept short (`main.py:18226-18227`). `etypesf` only
+   appends `--` when the list has four entries (`canvas.py:2633`, `2638`), so the list is then broken.
+   The port fills the missing names with the defaults.
+10. The default names are translated (`canvas.py:1415-1433`, `QApplication.translate`). The port keeps
+    the English names. A name equal to the default is saved as `''`, so a translated install
+    re-translates it on load. The app must translate the defaults itself; this is not done.
+11. Blank and whitespace: the check is `len(text)`, not a stripped length (`events.py:3772`). A name of
+    spaces is a name. The port does the same.
+12. Show boxes toggle the flag (`changeShowEtypes`, `events.py:3392-3394`), which gives the checkbox
+    state. The port sets the flag from the checkbox.
+13. A stored `showEtypes` list shorter than five is kept as stored. The port fills the missing entries
+    with `true`.
+14. The Event Button box shows or hides the button at once (`events.py:3323-3330`, `aw.buttonEVENT`).
+    The app must do that when Apply applies the flag. The port does not touch the app.
+15. Annotations off clears the annotation positions (`events.py:3358-3366`, `l_annotations_dict`).
+    Show on BT clears the event flag positions (`events.py:3368-3373`, `l_event_flags_dict`), and so
+    does Markers off (`events.py:3404-3405`). The app must clear these caches when it applies the
+    config. The port has no cache.
+16. After a save, `updatetypes` rebuilds the mini-editor Type combo (`events.py:3759`), re-lays out the
+    extra LCDs (`events.py:3790`), calls `establish_etypes` (`events.py:3792`) and restarts the
+    Phidget manager (`events.py:3795`). The app must do the same for changed names.
+17. The mode combos and the CHARGE and DROP timer boxes are disabled in viewer mode
+    (`events.py:574`, `629-633`). The port has no viewer mode.
+
+### Left out (not ported)
+
+- The Default Buttons group (CHARGE, DRY, FCs, FCe, SCs, SCe, DROP, COOL: the visibility and the action
+  of each), UNDO (`main_event_buttons_undo_enabled`) and the Sampling group (`events.py:1567-1568`,
+  `1550` region). They are main-button settings, expert mode only, and not display settings.
+- The viewer mode restrictions (item 17).
+- Translations of the default names (item 10).
+- The panel has not been looked at on screen. The headless egui tests draw all three tabs in light
+  and dark mode.
+
+### Wiring for artisan-gui (not done here)
+
+- Keep an `EventsConfig` in the prefs (or load it with `EventsConfig::from_settings` from the
+  `.aset`). Open the panel with `EventsEditorView::new(state, names).with_config(config)`, and pass the
+  names too (`etype_names`, which the Config tab overrides on Apply).
+- On `EventsEditorOutcome::Apply`, read `view.config()` next to the state, and store it with
+  `write_settings`. Apply the items in the list of quirks 14 to 16 for anything that changed.
+- Do not change `EventsEditorState` or `EventsEditorOutcome` to carry the config; see above.
+- The Buttons and Sliders tabs need nothing more: they use the names as they are typed.

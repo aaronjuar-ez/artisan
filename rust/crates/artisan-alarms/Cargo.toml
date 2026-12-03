@@ -7,6 +7,7 @@ rust-version.workspace = true
 
 [dependencies]
 artisan-pyliteral = { workspace = true }
+artisan-settings = { path = "../artisan-settings" }
 artisan-units = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

@@ -6,6 +6,7 @@
 //! changes (text), so a half-typed value never reaches the PID.
 
 use crate::controller::{PidController, RampSoakRow, SvMode, MAX_SEGMENTS};
+use crate::rs_sets::RS_SETS;
 use artisan_pid::Gains;
 use artisan_ui::format::{format_mmss, reading, EMPTY};
 use artisan_ui::theme::{BODY_SIZE, READOUT_SIZE};
@@ -46,6 +47,8 @@ pub struct PidPanel {
     /// Input source choices as `(pidSource value, label)` in display order. Extra
     /// curves are added by the caller, with values 3 and up.
     pub sources: Vec<(u32, String)>,
+    /// The stored ramp/soak set shown in the set row (0-based).
+    rs_set: usize,
     fields: HashMap<FieldKey, Field>,
 }
 
@@ -61,6 +64,7 @@ impl PidPanel {
         Self {
             mode,
             sources: vec![(2, "ET".to_owned()), (1, "BT".to_owned())],
+            rs_set: 0,
             fields: HashMap::new(),
         }
     }
@@ -222,6 +226,8 @@ impl PidPanel {
             }
         });
         let mut remove = None;
+        let mut store = None;
+        let mut load = None;
         Grid::new("artisan-pid-table").num_columns(6).spacing([8.0, 4.0]).show(ui, |ui| {
             for head in ["SV", "Ramp", "Soak", "Action", "Description", ""] {
                 ui.label(RichText::new(head).weak());
@@ -265,9 +271,37 @@ impl PidPanel {
             ui.label(RichText::new(format!("{room} free")).weak());
         });
 
+        // Stored ramp/soak sets (RS1..RS3 in the Python dialog).
+        ui.separator();
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Set").weak());
+            for n in 0..RS_SETS {
+                if ui.add(Button::new(format!("{}", n + 1)).selected(self.rs_set == n)).clicked() {
+                    self.rs_set = n;
+                }
+            }
+            let n = self.rs_set;
+            let label = s.rs_sets[n].label.clone();
+            if let Some(text) = self.text(ui, ("rs_label", n), label, 160.0) {
+                s.rs_sets[n].label = text;
+            }
+            if ui.add(Button::new("Store")).on_hover_text("Copy the table into this set").clicked() {
+                store = Some(n);
+            }
+            if ui.add(Button::new("Load")).on_hover_text("Copy this set into the table").clicked() {
+                load = Some(n);
+            }
+        });
+
         // Apply.
         if let Some(i) = remove {
             s.rows.remove(i);
+        }
+        if let Some(n) = store {
+            s.store_rs_set(n);
+        }
+        if let Some(n) = load {
+            s.load_rs_set(n);
         }
         if s != *ctl.settings() {
             ctl.set_settings(s);

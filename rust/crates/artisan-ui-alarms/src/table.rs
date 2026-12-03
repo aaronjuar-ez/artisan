@@ -10,9 +10,7 @@
 //! what the table keeps. See the "Alarm table editor" section of `rust/PORTING_NOTES.md`.
 
 use artisan_alarms::{Alarm, AlarmSet, Condition, Source, TimeRef, NO_ALARM};
-
-/// Number of alarm sets (`tgraphcanvas.ALARMSET_COUNT`).
-pub const ALARMSET_COUNT: usize = 10;
+pub use artisan_alarms::ALARMSET_COUNT;
 
 /// Largest offset the Time column can hold, 59:59 in mm:ss.
 pub const MAX_OFFSET_SECONDS: i64 = 59 * 60 + 59;

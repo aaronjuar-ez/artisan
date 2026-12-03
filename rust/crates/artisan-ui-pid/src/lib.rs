@@ -11,8 +11,10 @@
 mod controller;
 mod panel;
 mod profile;
+mod rs_sets;
 
 pub use controller::{
     PidController, PidEvent, PidOutput, PidSettings, RampSoakRow, SvMode, MAX_SEGMENTS,
 };
 pub use panel::PidPanel;
+pub use rs_sets::{apply_rs_sets_json, rs_sets_to_json, PidRsOutcome, RsSet, RS_SETS};

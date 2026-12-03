@@ -84,6 +84,7 @@ pub fn settings_to_json(s: &PidSettings) -> String {
         "derivative_limit": s.derivative_limit,
         "integral_limit_factor": s.integral_limit_factor,
         "integral_windup_prevention": s.integral_windup_prevention,
+        "rs_sets": artisan_ui_pid::rs_sets_to_json(s),
     })
     .to_string()
 }
@@ -135,6 +136,7 @@ pub fn settings_from_json(text: &str, base: &PidSettings) -> PidSettings {
     s.derivative_limit = num(&v, "derivative_limit", s.derivative_limit);
     s.integral_limit_factor = num(&v, "integral_limit_factor", s.integral_limit_factor);
     s.integral_windup_prevention = flag(&v, "integral_windup_prevention", s.integral_windup_prevention);
+    artisan_ui_pid::apply_rs_sets_json(&mut s, v.get("rs_sets").unwrap_or(&Value::Null));
     s
 }
 
@@ -215,6 +217,8 @@ mod tests {
             RampSoakRow { sv: 120.0, ramp: 240, soak: 60, action: 4, beep: true, description: "Drying, slowly".into() },
             RampSoakRow { sv: 180.0, ..RampSoakRow::default() },
         ];
+        s.rs_sets[1].label = "Light".into();
+        s.rs_sets[1].rows[0].sv = 205.0;
         let back = settings_from_json(&settings_to_json(&s), &PidSettings::for_mode('C'));
         assert_eq!(back, s);
     }

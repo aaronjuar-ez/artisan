@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use artisan_alarms::{AlarmAction, AlarmEngine, AlarmSet, EventMark, Tick};
+use artisan_alarms::{AlarmAction, AlarmEngine, AlarmSet, AlarmSets, EventMark, Tick};
 use artisan_background::follow::{follow_setpoint, FollowCurve, FollowParams, SvSmoother};
 use artisan_background::playback::{Foreground, ReplayAction, ReplayConfig, ReplayState};
 use artisan_background::projection::{self, Projections, ProjectionInput};
@@ -146,6 +146,12 @@ pub struct LiveSession {
     keep_on: bool,
     /// The software PID. Its settings come from the preferences; a profile can change them.
     pid: PidController,
+    /// Artisan's device id (`qmc.device`), for the commands that depend on it.
+    device_id: i64,
+    /// The stored alarm sets, for `alarmset(...)`.
+    alarm_sets: AlarmSets,
+    /// Alarms an `alarmset(...)` command activated, until the app takes them.
+    activated_alarms: Option<AlarmSet>,
     /// Where the PID's output goes for this session's device.
     pid_output: Output,
     /// The setpoint last sent to a device that runs its own PID.
@@ -202,6 +208,9 @@ impl LiveSession {
             playback_request: None,
             keep_on: false,
             pid,
+            device_id: 0,
+            alarm_sets: AlarmSets::default(),
+            activated_alarms: None,
             pid_output: Output::Unsupported,
             pid_sent_sv: None,
             pid_warned: false,
@@ -209,6 +218,11 @@ impl LiveSession {
             sleep_until: None,
             last_result: None,
         }
+    }
+
+    /// Sets Artisan's device id (`qmc.device`) of the session's device.
+    pub fn set_device_id(&mut self, id: i64) {
+        self.device_id = id;
     }
 
     /// The software PID.
@@ -366,6 +380,34 @@ impl LiveSession {
     pub fn set_alarms(&mut self, set: AlarmSet) {
         self.alarms = Some(AlarmEngine::new(set));
         self.messages.clear();
+    }
+
+    /// Sets the stored alarm sets the `alarmset(...)` command picks from.
+    pub fn set_alarm_sets(&mut self, sets: AlarmSets) {
+        self.alarm_sets = sets;
+    }
+
+    /// The alarms an `alarmset(...)` command made the ones in use, once, for the app to keep.
+    pub fn take_activated_alarms(&mut self) -> Option<AlarmSet> {
+        self.activated_alarms.take()
+    }
+
+    /// `alarmset(<n>)` (main.py ~10509): an integer is clamped to 0..9 and that set is activated;
+    /// anything else is read as a label and activates the first set with it, if any. Python
+    /// `eval`s a label argument, so only a quoted string is a label here; a bare word, which is
+    /// a NameError there, does nothing in both. The echo is shown where Python sends it.
+    fn run_alarm_set(&mut self, arg: &str) {
+        let index = match arg.trim().parse::<i64>() {
+            Ok(n) => Some(artisan_alarms::command_index(n)),
+            Err(_) => quoted(arg.trim()).and_then(|label| self.alarm_sets.find_label(label)),
+        };
+        let Some(set) = index.and_then(|i| self.alarm_sets.activate(i as i64)) else {
+            return;
+        };
+        // selectAlarmSet resets the alarm states (canvas.py:5878), as a new engine starts
+        self.set_alarms(set.clone());
+        self.activated_alarms = Some(set);
+        self.note(format!("Artisan Command: alarmset({arg})"));
     }
 
     /// Removes the alarm set.
@@ -1032,6 +1074,19 @@ impl LiveSession {
                 self.change_pid_settings(|s| s.integral_windup_prevention = on);
                 Ok(())
             }
+            Op::AlarmSet(arg) => {
+                self.run_alarm_set(&arg);
+                Ok(())
+            }
+            Op::PidRs(arg) => {
+                // Python ignores numbers on the Fuji (0) and Delta DTA (26) PIDs; labels still
+                // load. Where Python echoes the command to its message line, so does this.
+                let numbers_apply = !matches!(self.device_id, 0 | 26);
+                if self.pid.pid_rs_command(&arg, numbers_apply).echoes() {
+                    self.note(format!("Artisan Command: pidRS({arg})"));
+                }
+                Ok(())
+            }
             Op::Tare(channel) => {
                 // Python's setTare only acts on a valid channel while monitoring. The echo line
                 // is not shown (PORTING_NOTES.md).
@@ -1431,6 +1486,14 @@ fn mark_event(mark: EventMark) -> RoastEvent {
     }
 }
 
+/// The text inside matching single or double quotes, as Python's `eval` reads a string literal
+/// without escapes.
+fn quoted(text: &str) -> Option<&str> {
+    let inner = text.strip_prefix('\'').and_then(|t| t.strip_suffix('\''));
+    let inner = inner.or_else(|| text.strip_prefix('"').and_then(|t| t.strip_suffix('"')))?;
+    (!inner.contains(['\'', '"', '\\'])).then_some(inner)
+}
+
 fn describe(e: DeviceError) -> String {
     e.to_string()
 }
@@ -1476,6 +1539,67 @@ pub(crate) mod tests {
             RecorderSettings::new(TempMode::C, 1.0),
         );
         (LiveSession::new(recorder, Box::new(clock.clone()), Duration::from_secs(1)), clock)
+    }
+
+    #[test]
+    fn alarmset_activates_a_stored_set_by_number_or_label() {
+        let (mut s, _clock) = session();
+        let mut sets = AlarmSets::default();
+        let mut light = AlarmSet { label: "Light".into(), ..Default::default() };
+        light.alarms.push(Default::default());
+        sets.store(2, &light);
+        let mut dark = AlarmSet { label: "Dark".into(), ..Default::default() };
+        dark.alarms.extend([Default::default(), Default::default()]);
+        sets.store(9, &dark);
+        s.set_alarm_sets(sets);
+
+        s.run_artisan_command("alarmset(2)");
+        let active = s.take_activated_alarms().expect("set 2 activated");
+        assert_eq!((active.label.as_str(), active.alarms.len()), ("Light", 1));
+        assert_eq!(s.messages().last().map(String::as_str), Some("Artisan Command: alarmset(2)"));
+        assert!(s.take_activated_alarms().is_none(), "taken once");
+
+        // numbers are clamped to 0..9
+        s.run_artisan_command("alarmset(42)");
+        assert_eq!(s.take_activated_alarms().map(|a| a.label), Some("Dark".into()));
+        s.run_artisan_command("alarmset('Light')");
+        assert_eq!(s.take_activated_alarms().map(|a| a.label), Some("Light".into()));
+        // unknown labels and bare words do nothing
+        s.run_artisan_command("alarmset('Medium'); alarmset(Light)");
+        assert!(s.take_activated_alarms().is_none());
+    }
+
+    #[test]
+    fn quoted_reads_python_string_literals() {
+        assert_eq!(quoted("'Light'"), Some("Light"));
+        assert_eq!(quoted("\"Dark roast\""), Some("Dark roast"));
+        assert_eq!(quoted("''"), Some(""));
+        assert_eq!(quoted("Light"), None);
+        assert_eq!(quoted("'mixed\""), None);
+    }
+
+    #[test]
+    fn pid_rs_loads_a_stored_set_by_number_or_label() {
+        let (mut s, _clock) = session();
+        let mut settings = s.pid().settings().clone();
+        settings.rs_sets[1].label = "Light".into();
+        settings.rs_sets[1].rows[0].sv = 205.0;
+        settings.rs_sets[2].label = "Dark".into();
+        settings.rs_sets[2].rows[0].sv = 215.0;
+        s.set_pid_settings(settings);
+        s.set_device_id(1);
+        s.run_artisan_command("pidRS(2)");
+        assert_eq!(s.pid().settings().label, "Light");
+        assert_eq!(s.pid().settings().rows[0].sv, 205.0);
+        assert_eq!(s.messages().last().map(String::as_str), Some("Artisan Command: pidRS(2)"));
+        s.run_artisan_command("pidRS('Dark')");
+        assert_eq!(s.pid().settings().rows[0].sv, 215.0);
+        // the Fuji PID (device 0) ignores numbers, not labels
+        s.set_device_id(0);
+        s.run_artisan_command("pidRS(2)");
+        assert_eq!(s.pid().settings().label, "Dark");
+        s.run_artisan_command("pidRS('Light')");
+        assert_eq!(s.pid().settings().label, "Light");
     }
 
     #[test]
@@ -2028,9 +2152,9 @@ pub(crate) mod tests {
         s.apply(Effect::StartRecording).unwrap();
         step(&mut s, &clock);
         step(&mut s, &clock);
-        s.run_artisan_command("pidRS(2); button(CHARGE)");
+        s.run_artisan_command("zoom(1); button(CHARGE)");
         let all = s.messages().join("\n");
-        assert!(all.contains("pidRS(2) is not supported yet"), "{all}");
+        assert!(all.contains("zoom(1) is not supported yet"), "{all}");
         step(&mut s, &clock);
         assert!(is_marked(s.recorder().timeindex(), RoastEvent::Charge));
     }
@@ -2281,8 +2405,8 @@ pub(crate) mod tests {
     fn malformed_and_silent_commands_do_not_change_the_session() {
         let (mut s, _clock) = session();
         let before = s.pid().manual_sv();
-        s.run_artisan_command("pidSV(x); button(2,true); pidRS(2)");
-        assert_eq!(s.messages(), ["Could not read pidSV(x)", "pidRS(2) is not supported yet"]);
+        s.run_artisan_command("pidSV(x); button(2,true); zoom(1)");
+        assert_eq!(s.messages(), ["Could not read pidSV(x)", "zoom(1) is not supported yet"]);
         assert_eq!(s.pid().manual_sv(), before);
     }
 
