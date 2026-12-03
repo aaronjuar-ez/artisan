@@ -1362,6 +1362,16 @@ impl LiveSession {
             fixed.push(key.clone());
             profile.set(&key, value);
         }
+        // saveProfile writes the alarm table in use, an empty one when there is none (main.py:17022)
+        let alarms = self.alarms.as_ref().map(|e| e.alarms().to_profile());
+        if let Value::Dict(entries) = alarms.unwrap_or_else(|| AlarmSet::default().to_profile()) {
+            for (key, value) in entries {
+                if let Value::Str(key) = key {
+                    profile.set(&key, value);
+                    fixed.push(key);
+                }
+            }
+        }
         for (key, value) in &self.metadata {
             if !fixed.contains(key) && !RECORDED_KEYS.contains(&key.as_str()) {
                 profile.set(key, value.clone());
@@ -1569,6 +1579,27 @@ pub(crate) mod tests {
             RecorderSettings::new(TempMode::C, 1.0),
         );
         (LiveSession::new(recorder, Box::new(clock.clone()), Duration::from_secs(1)), clock)
+    }
+
+    #[test]
+    fn the_saved_profile_carries_the_alarm_table() {
+        let (mut s, _clock) = session();
+        let empty = s.profile();
+        assert_eq!(empty.data.get("alarmflag"), Some(&Value::List(Vec::new())));
+        assert_eq!(empty.data.get("alarmsetlabel"), Some(&Value::Str(String::new())));
+        let alrm = r#"{"alarmflags":[1],"alarmguards":[-1],"alarmtimes":[0],"alarmoffsets":[0],
+            "alarmconds":[1],"alarmsources":[1],"alarmtemperatures":[150.0],"alarmactions":[0],
+            "alarmbeep":[0],"alarmstrings":["turn down"]}"#;
+        let mut set = alarms_from_text(alrm).unwrap();
+        set.label = "Light".into();
+        s.set_alarms(set.clone());
+        let saved = s.profile();
+        assert_eq!(saved.data.get("alarmsetlabel"), Some(&Value::Str("Light".into())));
+        let back = AlarmSet::from_profile(&Value::Dict(
+            saved.data.iter().map(|(k, v)| (Value::Str(k.clone()), v.clone())).collect(),
+        ))
+        .unwrap();
+        assert_eq!(back, set);
     }
 
     #[test]

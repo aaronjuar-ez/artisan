@@ -1637,7 +1637,9 @@ Left out:
   starts a new alarm engine, so every alarm is armed again (`alarmstate = [-1]*n`,
   canvas.py:5878), and the message line shows the `Artisan Command:` echo. The app takes the
   activated table as the alarms in use, with its label, after the poll.
-- Not wired: the profile's `alarmsetlabel` (read and written with a profile in Python).
+- A saved live profile carries the alarm table in use with its `alarmsetlabel`, an empty table
+  when there is none, as saveProfile writes them (main.py:17022). Opening a profile does not load
+  its alarms: Python does that only with "Load alarms from profile" on, which is not ported.
 
 ## Events Config tab (artisan-ui-events)
 
@@ -1926,3 +1928,125 @@ The app must pass the live state Python reads at redraw time, not values re-read
 - Call it wherever `writecharacteristics` runs for these modes. On `None` show the default label
   (`default_xlabel_text`) when the line is off or there is no CHARGE. For an out of range unit,
   keep the previous label.
+
+## CHARGE timer and mark TP (artisan-recorder)
+
+Settings: `RecorderSettings::charge_timer` (Python `chargeTimerFlag`, default false),
+`charge_timer_period: i64` (`chargeTimerPeriod`, seconds, default 0, UI range 0 to 60,
+events.py `chargeTimerSpinner.setRange(0,60)`) and `mark_tp` (`markTPflag`, default true).
+
+### Behaviour
+- **Scheduling.** START with the timer on adds one fire at START + period (canvas.py:14004-14007,
+  `QTimer.singleShot(period*1000, fireChargeTimer)`). The flag is read at START only. Each START
+  adds its own fire. Nothing cancels a fire: not STOP, OFF, RESET, a manual CHARGE or its undo.
+- **The fire.** `fireChargeTimer` (canvas.py:13885) sets `autoChargeIdx = max(1, len(timex))`
+  without checking CHARGE, the flag or recording. It then queues `markCharge(False)`, which is a
+  CHARGE press:
+  - CHARGE set (button flat): undo. `autoChargeIdx = -1`, `timeindex[0] = -1`.
+  - CHARGE not set: placed at `autoChargeIdx` if it is below the length, else at
+    `autoChargeIdx - 1` (the newest stored reading), else nothing (canvas.py:14198-14206).
+  - The event is `Set { Charge, index, auto: true }` or `Undone { Charge }`.
+  - The timer is independent of `autoChargeFlag`. Once `autoChargeIdx` is non-zero the BT-break
+    auto CHARGE is off for the roast (canvas.py:4891 requires `autoChargeIdx == 0`).
+- **The countdown.** `updateLCDtime` (canvas.py:5656-5663): with the flag on, CHARGE unset and
+  period != 0, the LCD shows `period - ts` while `period > ts`, `00:00` while
+  `period <= ts < period + 1`, and the plain time after that. `ts` is seconds since START, because
+  `timeclock` restarts at START (canvas.py:13929 `resetTimer`). `stringfromseconds` rounds half up
+  (util.py:184), so 0.4 s left shows `00:00`.
+- **TP mark.** `markTPflag` gates two things and nothing else:
+  - `markTPTrigger` (canvas.py:14307-14308): an external trigger does nothing when off, not even
+    setting the index.
+  - `markTP` (canvas.py:14317): the chart annotation and "[TP] recorded" message. It draws only when
+    recording, CHARGE is set, the index is inside the readings and BT is a proper temperature. The
+    kaleido TP call (canvas.py:14341) is inside `markTP`, so it is gated too.
+  - Also the saved-profile TP label (canvas.py:8306).
+  - Not gated: TP recognition in `sample_processing` (canvas.py:4908-4915, 5140-5142) sets
+    `TPalarmtimeindex` either way. The phase LCDs, auto DRY/FCs (canvas.py:4930, 4934), the alarm
+    "after TP" offsets (canvas.py:5048-5049) and the AUC all use that index.
+
+### Python quirks (mirrored unless marked)
+- **A fire undoes a CHARGE that is already set** (canvas.py:14165-14175, the undo branch of
+  `markCharge`). The timer is a second CHARGE press and nothing stops it. Mirrored. It is probably
+  unintended. A user who presses CHARGE before the period loses that CHARGE at the period.
+- **Period 0 with the timer on fires at once** (canvas.py:14005-14007 has no `> 0` guard around
+  `singleShot`). With no reading yet, `markCharge` returns at canvas.py:14206 and leaves
+  `autoChargeIdx = 1`. The BT-break auto CHARGE is then off for the roast, and a later manual CHARGE
+  lands on index 1, not on the newest reading. Mirrored.
+- **A fire after STOP does nothing but leaves a value behind** (canvas.py:14271
+  `CHARGE: Scope is not recording`, and `autoChargeIdx` is set before that check). Rust drops the
+  fire and sends no message. The stale `autoChargeIdx` is not kept: `start_recording` clears it
+  (Python clears it in `reset()`, which runs at OnMonitor, canvas.py:12945, and at START when
+  samples exist, canvas.py:14118).
+- **A fire from an earlier START lands in the next recording** (no cancel, canvas.py:14007). Mirrored:
+  pending fires survive STOP and START.
+- **The flag is not checked when the fire runs** (canvas.py:13885-13892). Turning the timer off
+  after START does not cancel it. Turning it on after START schedules nothing. Mirrored.
+- **Countdown base.** The LCD and the fire share the START base, so the countdown matches the fire.
+  Mirrored.
+- **Colours** (for the app, not the recorder): START with period > 0 sets the LCD to
+  `slowcoolingtimer` (red, canvas.py:14004-14006). A CHARGE with period > 0 sets it to `timer`
+  (canvas.py:14216-14217).
+- **The CHARGE button action runs on a timer CHARGE** (`eventactionx(buttonactions[0])`,
+  canvas.py:14290, because `markCharge(False)` is called with `noaction=False`). Not in the
+  recorder. The app must run the CHARGE event button action on a `Set { Charge, auto: true }` from
+  `poll_charge_timer` or `push_sample`, if it runs event buttons for auto CHARGE.
+- **TP index kept with the mark off.** Python keeps `TPalarmtimeindex` when `markTPflag` is off
+  (see the TP mark section). Mirrored: `tp_index()` is set, and `TurningPoint` is not sent.
+- **External trigger sets the index before recording** (canvas.py:14309-14310 sets
+  `TPalarmtimeindex = len-1` with no recording check; `markTP` then draws only when recording).
+  Mirrored in `trigger_tp`. The empty-readings case, which Python would store as -1, is not modelled.
+- **Not changed.** The manual sample path (canvas.py:5140-5142) sets the TP without the
+  temperature range that the sampler uses (canvas.py:4910-4912). `artisan-recorder` only ports the
+  sampler path (`auto_detect`, with `tp_lo`/`tp_hi`), as before.
+
+### Rust API
+- `Recorder::poll_charge_timer(&mut self) -> Vec<RecorderEvent>`: fires the due timers and returns
+  their events, plus any that fired during `stop_recording`. Call it about once a second while
+  recording, so that CHARGE lands on the reading before the period ends (Python fires between
+  readings).
+- `Recorder::charge_timer_remaining(&self) -> Option<f64>`: the countdown in seconds, shown with
+  rounding to whole seconds (`stringfromseconds`). `Some(0.0)` is the one-second window at the
+  period. `None` means show the plain time since START.
+- `Recorder::trigger_tp(&mut self) -> Option<RecorderEvent>`: the external TP trigger
+  (`markTPTrigger`). Returns `TurningPoint` when the mark would be drawn.
+- `push_sample` runs due timers before it stores the reading, so the CHARGE lands on the last
+  reading stored before the fire, and it returns their events in `TickOutput::events`.
+- `RecorderEvent::TurningPoint` is sent only with `mark_tp` on. The index is set either way.
+
+### Tests
+- `tests/charge_timer.rs` (23 rule tests): defaults; no fire with the timer off; one fire at the
+  period on the last reading; undo of a set CHARGE; nothing before the first reading and the stale
+  index 1; period 0; a fire after STOP; a fire from an earlier START; settings read at START; a fire
+  due before STOP; the countdown; the TP trigger and mark-off; and a profile replay showing the
+  sampler still recognizes the TP with `mark_tp` off, and the DRY/FCs events are unchanged.
+- `tests/gen_timer_reference.py` runs `fireChargeTimer`, `markCharge`, `updateLCDtime`,
+  `markTPTrigger` and `markTP` from canvas.py with ast and stubs (Qt, the app, the sampler). It
+  writes `tests/fixtures/timer_reference.json` (5 fire scenarios, 3 countdown cases, 6 TP cases).
+  Any exception in the extracted code fails the generator. `tests/timer_reference.rs` replays them.
+
+### Wiring (artisan-gui, not edited here)
+The app already persists `charge_timer`, `charge_timer_period` and `mark_tp` in
+`artisan_ui_events::EventsConfig` (`charge_timer_period` clamped to 0 to 60). In
+`app.rs` `new_session` (around line 509, where `auto_charge` is set) also set
+`settings.charge_timer = events.charge_timer`, `settings.charge_timer_period = events.charge_timer_period`
+and `settings.mark_tp = events.mark_tp`. In `live.rs` where the events are changed during a
+session (around line 926), set the same fields on the live settings. Note that the timer reads
+its settings at START, so a change mid-roast takes effect at the next START.
+- Each UI tick while recording: call `poll_charge_timer()` and handle its events, the same way as
+  the events in `TickOutput`.
+- Display: while `charge_timer_remaining()` is `Some(v)`, show `stringfromseconds`-style `mm:ss`
+  of `v` (`00:00` for `Some(0.0)`). Use the red `slowcoolingtimer` colour from START while the
+  countdown runs and the normal timer colour after CHARGE. Otherwise show the normal time.
+- Mark TP: draw the TP annotation only on `RecorderEvent::TurningPoint`, and hide the saved-profile
+  TP label when `mark_tp` is off. The index from `tp_index()` is still valid for the phase LCDs.
+- External TP trigger (device or MODBUS event): call `trigger_tp()` instead of setting the index.
+- Run the CHARGE button action on timer CHARGE events, if the app runs event buttons for auto
+  CHARGE (see the quirk above).
+
+### Left out
+- The `QTimer` itself: the app must poll, and there is no thread or timer in this crate.
+- The "CHARGE: Scope is not recording" message, the status bar text and the colour changes
+  (the app's job).
+- The `autoChargeIdx` value left by a fire while not recording, which Python keeps until its next
+  `reset()` (see the quirk above).
+- `markTP` for the manual sample path (canvas.py:5140-5142 without the range check).
