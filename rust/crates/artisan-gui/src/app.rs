@@ -1277,6 +1277,7 @@ impl ArtisanApp {
         background: Option<BackgroundValues>,
         replay: Option<&str>,
     ) {
+        let extras = self.live.as_ref().map(LiveSession::extra_lcds).unwrap_or_default();
         let p = theme::palette(self.prefs.dark);
         let bg_text = |v: Option<f64>| format!("BG {}", reading(v, 1));
         let cells = [
@@ -1289,10 +1290,11 @@ impl ArtisanApp {
                 None,
             ),
         ];
+        let extra_cells = extras.iter().map(|(label, v)| (label.clone(), reading(*v, 1), None));
         ui.vertical(|ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 40.0;
-                for (label, value, bg_line) in cells {
+                for (label, value, bg_line) in cells.into_iter().chain(extra_cells) {
                     ui.vertical(|ui| {
                         ui.label(RichText::new(label).color(p.secondary));
                         ui.label(
@@ -1679,20 +1681,23 @@ fn palette_strip(ui: &mut Ui, live: &mut LiveSession, recording: bool, per_row: 
     let labels: Vec<String> = live.palette().buttons.iter().map(|b| b.label.clone()).collect();
     let visible: Vec<bool> = live.palette().buttons.iter().map(|b| b.visibility != 0).collect();
     let rows = crate::button_rows::button_rows(&visible, usize::try_from(per_row).unwrap_or(1));
-    let ranges: Vec<(String, f64, f64)> = live
+    let ranges: Vec<(usize, String, f64, f64)> = live
         .palette()
         .sliders
         .iter()
         .take(EVENT_SLIDERS)
         .enumerate()
-        .map(|(i, s)| (format!("Slider {}", i + 1), s.range.min as f64, s.range.max as f64))
+        // Python shows a slider only when its visibility is set (`eventslidervisibilities`)
+        .filter(|(_, s)| s.visibility != 0)
+        .map(|(i, s)| (i, format!("Slider {}", i + 1), s.range.min as f64, s.range.max as f64))
         .collect();
     let mut presses = Vec::new();
     let mut releases = Vec::new();
     let values = live.slider_values_mut();
     if !ranges.is_empty() {
         ui.horizontal_wrapped(|ui| {
-            for (i, (label, min, max)) in ranges.iter().enumerate() {
+            for (i, label, min, max) in &ranges {
+                let i = *i;
                 let Some(value) = values.get_mut(i) else { break };
                 let slider = egui::Slider::new(value, *min..=*max).integer().text(label.as_str());
                 let response = ui.add_enabled(recording, slider);
@@ -1881,7 +1886,7 @@ impl eframe::App for ArtisanApp {
             let has_palette = self
                 .live
                 .as_ref()
-                .is_some_and(|l| !l.palette().buttons.is_empty() || !l.palette().sliders.is_empty());
+                .is_some_and(|l| !l.palette().buttons.is_empty() || l.palette().sliders.iter().any(|s| s.visibility != 0));
             if has_palette {
                 let per_row = self.prefs.buttons_per_row;
                 let mut error = None;

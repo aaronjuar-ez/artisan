@@ -1428,6 +1428,27 @@ impl LiveSession {
         };
         (readout, temp_unit(self.mode_char()))
     }
+
+    /// The extra-device LCDs the devices show (`extraLCDvisibility1/2`): each channel's label,
+    /// with Python's `{0}`..`{4}` placeholders filled, and its latest logged value (`None` for a
+    /// dropout or before the first sample).
+    pub fn extra_lcds(&self) -> Vec<(String, Option<f64>)> {
+        let etypes = &self.etype_names[..4];
+        let mode = self.mode_char().to_string();
+        let latest = |channels: &[Vec<f64>], k: usize| {
+            channels.get(k).and_then(|v| v.last()).copied().filter(|v| *v != -1.0 && v.is_finite())
+        };
+        let mut out = Vec::new();
+        for (k, device) in self.extra_devices.devices.iter().enumerate() {
+            if device.lcd1 {
+                out.push((crate::extras::device_name_subst(&device.name1, etypes, &mode), latest(&self.log.extra1, k)));
+            }
+            if device.lcd2 {
+                out.push((crate::extras::device_name_subst(&device.name2, etypes, &mode), latest(&self.log.extra2, k)));
+            }
+        }
+        out
+    }
 }
 
 /// Playback settings for a run. Replay is by time, the Python default. Every custom event type
@@ -1636,6 +1657,11 @@ pub(crate) mod tests {
         for (extra, bt) in view.extras[0].values.iter().zip(&view.bt) {
             assert!((extra - (bt + 10.0)).abs() < 1e-9, "{extra} vs {bt}");
         }
+        let lcds = s.extra_lcds();
+        assert_eq!(lcds.len(), 2, "both LCDs of the new device show");
+        assert_eq!(lcds[0].0, "BT+10");
+        assert!((lcds[0].1.unwrap() - (view.bt.last().unwrap() + 10.0)).abs() < 1e-9);
+        assert_eq!(lcds[1], ("Extra 2".to_owned(), None), "no formula: a dropout");
         let saved = s.profile();
         let listed = |key: &str| saved.get(key).and_then(Value::as_seq).map(<[_]>::len);
         assert_eq!(listed("extradevices"), Some(1));

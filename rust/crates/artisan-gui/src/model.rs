@@ -263,12 +263,14 @@ impl RoastView {
 
     /// Lowest and highest finite temperature across ET and BT.
     pub fn temp_range(&self) -> Option<(f64, f64)> {
-        range(self.et.iter().chain(self.bt.iter()).copied())
+        let extras = self.extras.iter().filter(|c| !c.on_delta).flat_map(|c| c.values.iter());
+        range(self.et.iter().chain(self.bt.iter()).chain(extras).copied())
     }
 
-    /// Lowest and highest finite RoR value.
+    /// Lowest and highest finite RoR value, with the extra curves drawn on the RoR axis.
     pub fn ror_range(&self) -> Option<(f64, f64)> {
-        range(self.ror.iter().copied())
+        let extras = self.extras.iter().filter(|c| c.on_delta).flat_map(|c| c.values.iter());
+        range(self.ror.iter().chain(extras).copied())
     }
 }
 
@@ -377,6 +379,21 @@ mod tests {
         let r = v.final_readout();
         assert_eq!(r.elapsed, Some(40.0));
         assert_eq!(r.bt, Some(160.0));
+    }
+
+    #[test]
+    fn ranges_cover_the_extra_curves_on_their_axis() {
+        let mut view = RoastView::from_live("t".into(), 'C', &[0.0, 1.0], &[200.0, 210.0], &[100.0, 120.0], vec![5.0, 6.0], [-1, 0, 0, 0, 0, 0, 0, 0]);
+        let curve = |on_delta: bool, values: Vec<f64>| crate::extras::ExtraCurve {
+            label: String::new(),
+            color: String::new(),
+            on_delta,
+            t: vec![0.0, 1.0],
+            values,
+        };
+        view.extras = vec![curve(false, vec![50.0, f64::NAN]), curve(true, vec![-3.0, 20.0])];
+        assert_eq!(view.temp_range(), Some((50.0, 210.0)));
+        assert_eq!(view.ror_range(), Some((-3.0, 20.0)));
     }
 
     #[test]
