@@ -1908,7 +1908,8 @@ impl eframe::App for ArtisanApp {
         let stats = if self.show_stats {
             let background = self.background.as_deref().map(ShownBackground::profile);
             let mode = self.prefs.statistics_mode;
-            self.profile.as_ref().map(|p| stats::StatsView::new(p, background, mode))
+            let unit = self.prefs.energy_result_unit;
+            self.profile.as_ref().map(|p| stats::StatsView::new(p, background, mode, unit))
         } else {
             None
         };

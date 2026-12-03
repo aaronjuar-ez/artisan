@@ -64,8 +64,12 @@ pub struct Prefs {
     pub extra_devices: ExtraDevices,
     /// Event buttons per row of the palette strip (`ExtraEventButtons/buttonlistmaxlen`).
     pub buttons_per_row: i64,
-    /// What the statistics line shows (`RoC/statisticsmode`): 0 computed values, 1 roast properties.
+    /// What the statistics line shows (`RoC/statisticsmode`): 0 computed values, 1 roast
+    /// properties, 2 total energy and CO2, 3 roast energy and CO2.
     pub statistics_mode: i64,
+    /// The unit of the energy results (`EnergyUse/energyresultunit_setup`), an index into BTU, kJ,
+    /// kCal, kWh, hph, Wh (canvas.py `powerunits` without the /h).
+    pub energy_result_unit: i64,
     /// Tare values by channel (`ChannelTares`): ET, BT, then two per extra device. Kept across
     /// runs and restarts, as Python keeps `channel_tare_values` on the main window.
     pub channel_tare: Vec<f64>,
@@ -107,6 +111,7 @@ impl Default for Prefs {
             extra_devices: ExtraDevices::default(),
             buttons_per_row: artisan_ui_events::BUTTONS_PER_ROW_DEFAULT,
             statistics_mode: 1,
+            energy_result_unit: 0,
             channel_tare: vec![0.0; artisan_recorder::TARE_CHANNELS],
             alarm_sets: AlarmSets::default(),
             alarm_label: String::new(),
@@ -152,6 +157,7 @@ impl Prefs {
             extra_devices: ExtraDevices::from_settings(s),
             buttons_per_row: s.get_i64("ExtraEventButtons/buttonlistmaxlen", d.buttons_per_row),
             statistics_mode: s.get_i64("RoC/statisticsmode", d.statistics_mode),
+            energy_result_unit: s.get_i64("EnergyUse/energyresultunit_setup", d.energy_result_unit),
             channel_tare: s.get_f64_list("ChannelTares", &d.channel_tare),
             // Python keeps the sets it has when the stored value has the wrong shape
             alarm_sets: AlarmSets::from_settings(s).unwrap_or_default(),
@@ -196,6 +202,7 @@ impl Prefs {
         self.extra_devices.write_settings(&mut out);
         out.set_i64("ExtraEventButtons/buttonlistmaxlen", self.buttons_per_row);
         out.set_i64("RoC/statisticsmode", self.statistics_mode);
+        out.set_i64("EnergyUse/energyresultunit_setup", self.energy_result_unit);
         out.set_f64_list("ChannelTares", &self.channel_tare);
         self.alarm_sets.write_settings(&self.alarm_label, &mut out);
         // after AppSettings, which writes five of the same `events/` keys unchanged
@@ -295,6 +302,7 @@ mod tests {
             },
             buttons_per_row: 7,
             statistics_mode: 0,
+            energy_result_unit: 3,
             channel_tare: {
                 let mut tares = vec![0.0; artisan_recorder::TARE_CHANNELS];
                 tares[1] = -1.25;

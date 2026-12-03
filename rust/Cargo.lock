@@ -290,6 +290,7 @@ dependencies = [
  "artisan-profile",
  "artisan-pyliteral",
  "artisan-recorder",
+ "artisan-roast-properties",
  "artisan-serial-devices",
  "artisan-settings",
  "artisan-signal",

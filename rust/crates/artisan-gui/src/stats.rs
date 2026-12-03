@@ -8,6 +8,7 @@ use artisan_profile::stats::{
     SummaryStat,
 };
 use artisan_profile::Profile;
+use artisan_roast_properties::{energy_statistics_line, EnergyLineMode, EnergyLineOptions, EnergySettings};
 use chrono::{Local, Offset, TimeZone};
 use eframe::egui::{pos2, vec2, Align2, Color32, CornerRadius, FontId, Rect, RichText, Sense, Ui};
 
@@ -37,15 +38,21 @@ pub struct StatsView {
 }
 
 impl StatsView {
-    /// `background` is the loaded background profile, for mode 0's `CM=`.
-    pub fn new(profile: &Profile, background: Option<&Profile>, mode: i64) -> Self {
+    /// `background` is the loaded background profile, for mode 0's `CM=`. `energy_unit` is the
+    /// energy result unit of modes 2 and 3 (`energyresultunit_setup`).
+    pub fn new(profile: &Profile, background: Option<&Profile>, mode: i64, energy_unit: i64) -> Self {
         let bar = phase_bar(profile, &StatsOptions::default());
-        let line_opts = StatsLineOptions {
-            utc_offset_seconds: local_offset(profile),
-            mode: line_mode(mode),
-            ..StatsLineOptions::default()
+        let line = match energy_mode(mode) {
+            Some(mode) => energy_line(profile, mode, energy_unit),
+            None => {
+                let line_opts = StatsLineOptions {
+                    utc_offset_seconds: local_offset(profile),
+                    mode: line_mode(mode),
+                    ..StatsLineOptions::default()
+                };
+                statistics_line(profile, background, &line_opts)
+            }
         };
-        let line = statistics_line(profile, background, &line_opts);
         let info = profile.computed();
         let text = summary_text(&info, profile.mode(), &SUMMARY, SUMMARY_NO_CUT);
         Self {
@@ -66,8 +73,30 @@ fn fill(p: theme::Palette, phase: Phase) -> Color32 {
     }
 }
 
-/// Python `statisticsmode`: 0 computed values, 1 roast properties (the default). Modes 2 and 3
-/// (energy and CO2) are not ported; they show mode 1.
+/// The energy line of modes 2 and 3 for an opened profile. Python's setProfile loads the
+/// profile's energy settings (main.py:13787), so they come from the profile over the defaults.
+/// Python on Windows before 10 writes CO2 without the subscript; Rust does not run there.
+fn energy_line(profile: &Profile, mode: EnergyLineMode, unit: i64) -> Option<String> {
+    let mut settings = EnergySettings::default();
+    settings.apply_profile(&profile.data).ok()?;
+    let opts = EnergyLineOptions {
+        mode,
+        result_unit: unit,
+        ..EnergyLineOptions::default()
+    };
+    energy_statistics_line(&profile.data, &settings, &opts)
+}
+
+/// Python `statisticsmode` 2 (total energy and CO2) and 3 (roast energy and CO2).
+fn energy_mode(mode: i64) -> Option<EnergyLineMode> {
+    match mode {
+        2 => Some(EnergyLineMode::Total),
+        3 => Some(EnergyLineMode::Roast),
+        _ => None,
+    }
+}
+
+/// Python `statisticsmode` 0 computed values, 1 roast properties (the default).
 fn line_mode(mode: i64) -> LineMode {
     if mode == 0 {
         LineMode::Standard
@@ -76,14 +105,10 @@ fn line_mode(mode: i64) -> LineMode {
     }
 }
 
-/// The next mode a click on the line switches to. Python cycles through all four modes
-/// (`(statisticsmode + 1) % 4`, canvas.py); here only the two ported ones alternate.
+/// The next mode a click on the line switches to: Python cycles through all four modes
+/// (`(statisticsmode + 1) % 4`, canvas.py:3876).
 pub fn next_mode(mode: i64) -> i64 {
-    if mode == 0 {
-        1
-    } else {
-        0
-    }
+    (mode + 1).rem_euclid(4)
 }
 
 /// The statistics line under the phase strip: one line of secondary text, as Artisan writes it
@@ -176,26 +201,37 @@ mod tests {
     #[test]
     fn mode_one_shows_roast_properties_and_mode_zero_the_computed_values() {
         let p = profile1();
-        let props = StatsView::new(&p, None, 1).line.unwrap();
+        let props = StatsView::new(&p, None, 1, 0).line.unwrap();
         assert!(!props.contains("MET="), "{props}");
-        let computed = StatsView::new(&p, None, 0).line.unwrap();
+        let computed = StatsView::new(&p, None, 0, 0).line.unwrap();
         assert!(computed.starts_with("MET="), "{computed}");
         assert!(!computed.contains("CM="), "no background, no CM: {computed}");
-        // energy modes are not ported and show mode 1
-        assert_eq!(StatsView::new(&p, None, 2).line, Some(props));
+    }
+
+    #[test]
+    fn modes_two_and_three_show_the_energy_line() {
+        let p = profile1();
+        let total = StatsView::new(&p, None, 2, 0).line.unwrap();
+        let roast = StatsView::new(&p, None, 3, 0).line.unwrap();
+        assert!(total.starts_with("Energy: "), "{total}");
+        assert!(roast.starts_with("Roast Energy: "), "{roast}");
+        assert!(total.contains("BTU"), "{total}");
+        let kwh = StatsView::new(&p, None, 2, 3).line.unwrap();
+        assert!(kwh.contains("kWh"), "{kwh}");
     }
 
     #[test]
     fn mode_zero_compares_with_the_background() {
         let p = profile1();
-        let line = StatsView::new(&p, Some(&p), 0).line.unwrap();
+        let line = StatsView::new(&p, Some(&p), 0, 0).line.unwrap();
         assert!(line.contains("CM=0.0/0.0"), "{line}");
     }
 
     #[test]
-    fn clicks_alternate_the_ported_modes() {
-        assert_eq!(next_mode(1), 0);
+    fn clicks_cycle_through_the_four_modes() {
         assert_eq!(next_mode(0), 1);
+        assert_eq!(next_mode(1), 2);
+        assert_eq!(next_mode(2), 3);
         assert_eq!(next_mode(3), 0);
     }
 }

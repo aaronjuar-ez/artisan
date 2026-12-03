@@ -89,8 +89,9 @@ with a background for CM.
 Scope. Ported: phase times and shares, phase rises and rates, the AUC line, and the
 Drying, Maillard and Finishing lines. Ported too: the statistics line for `statisticsmode`
 0 (MET, RoR, AUC, CM, FC) and 1 (date, beans, total time, weight, weight loss, volume
-increase, colours), as `artisan_profile::stats::statistics_line`. Not ported: the statistics
-line for modes 2 and 3 (energy and CO2), the other summary types (title,
+increase, colours), as `artisan_profile::stats::statistics_line`. The statistics
+line for modes 2 and 3 (energy and CO2) is in artisan-roast-properties
+(`energy_statistics_line`), since it needs the energy calculation. Not ported: the other summary types (title,
 date, roaster, weights, density, cupping, BBP and so on: codes 1 to 15, 17 to 27,
 31 to 36), right-to-left layout, and the phase fills (geometry, drawn by the GUI).
 
@@ -1398,11 +1399,16 @@ The two editors above are tool screens of the app: **Buttons** (`ARTISAN_GUI_SCR
   set by the Buttons screen's Apply, and taken from the palette file's `maxlen` when the palette
   is loaded (Python's `setPalette` does the same, main.py ~26945). Python rounds the corners of
   button groups; the strip draws square buttons.
-- **Statistics mode**: `RoC/statisticsmode` (default 1). A click on the statistics line switches
-  between mode 1 (roast properties) and mode 0 (`MET`, `RoR`, `AUC`, `CM`, `FC`), shown here with
-  a background, so `CM=` is there: ![](docs/statistics_mode0.png). Python cycles through four
-  modes with a right click outside the axes while not sampling (canvas.py ~3876); modes 2 and 3
-  (energy and CO2) are not ported, so a stored 2 or 3 shows mode 1 and a click goes to mode 0.
+- **Statistics mode**: `RoC/statisticsmode` (default 1). A click on the statistics line moves to
+  the next of the four modes, as Python's right click outside the axes while not sampling does
+  (`(statisticsmode + 1) % 4`, canvas.py:3876): 0 (`MET`, `RoR`, `AUC`, `CM`, `FC`), shown here
+  with a background, so `CM=` is there: ![](docs/statistics_mode0.png); 1 (roast properties);
+  2 (total energy and CO2) and 3 (roast energy and CO2), from
+  `artisan_roast_properties::energy_statistics_line`: ![](docs/statistics_mode2.png). For modes 2
+  and 3 the energy settings come from the opened profile over the defaults, as setProfile loads
+  them (main.py:13787), and the unit is `EnergyUse/energyresultunit_setup` (default 0, BTU).
+  The label language is English and the graph font 0, so CO2 has its subscript; Python's
+  Windows-before-10 case (no subscript) does not arise.
   CM compares with the background profile as loaded: `curveSimilarity` lines both DROPs up itself,
   so the alignment and nudges do not change it.
 

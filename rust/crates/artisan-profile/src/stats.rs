@@ -9,8 +9,9 @@
 //! `tests/statistics_line_reference.rs` for the statistics line).
 //!
 //! The statistics line that `writecharacteristics` writes under the chart is ported for
-//! `statisticsmode` 0 and 1 ([`statistics_line`]). Not ported: its modes 2 and 3 (energy and CO2),
-//! the other summary types (title, date, weights, roaster, cupping, BBP), the right-to-left
+//! `statisticsmode` 0 and 1 ([`statistics_line`]). Modes 2 and 3 (energy and CO2) need the energy
+//! calculation and are in artisan-roast-properties (`energy_statistics_line`). Not ported: the
+//! other summary types (title, date, weights, roaster, cupping, BBP), the right-to-left
 //! layout, and the phase fills (`statisticsflags[1]`), which are geometry.
 
 use crate::analysis::AucParams;

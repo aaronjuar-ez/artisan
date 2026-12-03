@@ -35,6 +35,7 @@ artisan-ui-alarms = { path = "../artisan-ui-alarms" }
 artisan-ui-events = { path = "../artisan-ui-events" }
 artisan-ui-devices = { path = "../artisan-ui-devices" }
 artisan-ui-transposer = { path = "../artisan-ui-transposer" }
+artisan-roast-properties = { path = "../artisan-roast-properties" }
 artisan-weblcds = { path = "../artisan-weblcds" }
 tokio = { version = "1", features = ["rt-multi-thread"] }
 artisan-pid = { path = "../artisan-pid" }
