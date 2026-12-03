@@ -1352,6 +1352,7 @@ impl ArtisanApp {
         sv_segments: &[Vec<[f64; 2]>],
     ) {
         let p = theme::palette(self.prefs.dark);
+        let mark_tp = self.prefs.events_config.mark_tp;
         let xmin = view.t.first().copied().unwrap_or(0.0);
         let mut xmax = view.t.last().copied().unwrap_or(1.0).max(xmin + 1.0);
         // Projections run ahead of the last reading, so the live plot makes room for them.
@@ -1544,6 +1545,21 @@ impl ArtisanApp {
                             .color(p.secondary),
                     )
                     .anchor(Align2::LEFT_TOP),
+                );
+            }
+            // The turning point, as Python annotates it when mark TP is on (canvas.py:8306)
+            if let Some([t, bt]) = view.tp.filter(|_| mark_tp) {
+                plot_ui.points(
+                    Points::new("TP", PlotPoints::new(vec![[t, bt]]))
+                        .shape(egui_plot::MarkerShape::Circle)
+                        .filled(false)
+                        .radius(4.0)
+                        .color(p.secondary),
+                );
+                let label = format!("TP {}", format::format_mmss(t));
+                plot_ui.text(
+                    Text::new("TP", PlotPoint::new(t, bt), RichText::new(label).size(EVENT_LABEL_SIZE).color(p.secondary))
+                        .anchor(Align2::LEFT_TOP),
                 );
             }
             // The PID setpoint: a thin dashed line, labelled at its last point.

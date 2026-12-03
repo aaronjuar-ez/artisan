@@ -8,6 +8,7 @@ use artisan_recorder::{MathFormula, ProfileMath, VirtualDeviceSettings};
 use artisan_events::{EventProfile, SpecialEvent};
 use artisan_profile::{Profile, RoastEvent};
 use artisan_pyliteral::Value;
+use artisan_units::find_tp_index;
 
 /// A roast event placed on the time axis.
 #[derive(Debug, Clone, PartialEq)]
@@ -65,10 +66,19 @@ pub struct RoastView {
     pub specials: Vec<SpecialMark>,
     /// Visible extra-device channels of a loaded profile; empty for live runs.
     pub extras: Vec<ExtraCurve>,
+    /// The turning point: time relative to CHARGE and BT. `None` when Python's `findTP` finds none.
+    pub tp: Option<[f64; 2]>,
 }
 
 fn finite(v: f64) -> Option<f64> {
     v.is_finite().then_some(v)
+}
+
+/// The TP mark as Python's redraw places it: `findTP` over the markers, drawn only for an index
+/// above 0 (canvas.py:8306-8307).
+fn tp_mark(timeindex: &[i64; 8], timex: &[f64], t: &[f64], bt: &[f64]) -> Option<[f64; 2]> {
+    let i = find_tp_index(timeindex, timex, bt);
+    (i > 0 && i < t.len()).then(|| finite(bt[i]).map(|b| [t[i], b])).flatten()
 }
 
 impl RoastView {
@@ -104,6 +114,7 @@ impl RoastView {
             ror_per_min_with(&t, &bt, start..=end, profile.mode() == 'F', Some(&eval))
         };
 
+        let tp = tp_mark(&profile.timeindex(), &timex[..n], &t, &bt);
         let events = RoastEvent::ALL
             .iter()
             .filter_map(|&event| {
@@ -136,6 +147,7 @@ impl RoastView {
             events,
             specials: Vec::new(),
             extras: extra_curves(profile, charge),
+            tp,
         }
         .with_special_events(&specials)
     }
@@ -178,6 +190,7 @@ impl RoastView {
                 })
             })
             .collect();
+        let tp = tp_mark(&timeindex, &timex[..n], &t, &bt[..n]);
         RoastView {
             title,
             unit: temp_unit(mode),
@@ -189,6 +202,7 @@ impl RoastView {
             events,
             specials: Vec::new(),
             extras: Vec::new(),
+            tp,
         }
     }
 
@@ -338,6 +352,20 @@ mod tests {
         // Only `x` holds the raw delta; R2 is the last live RoR, 0 for a loaded profile.
         let zeros = RoastView::from_profile(&p, "x", "R2 * 1.1");
         assert!(zeros.ror.iter().filter(|v| v.is_finite()).all(|v| v.abs() < 1e-9));
+    }
+
+    #[test]
+    fn the_tp_mark_is_where_the_computed_tp_is() {
+        let path = format!("{}/../../../src/test/data/profile1.alog", env!("CARGO_MANIFEST_DIR"));
+        let p = Profile::load(path).unwrap();
+        let v = RoastView::from_profile(&p, "x", "");
+        let info = p.computed();
+        let [t, bt] = v.tp.unwrap();
+        assert!((t - info.tp_time.unwrap()).abs() < 0.06, "{t} {:?}", info.tp_time);
+        assert!((bt - info.tp_bt.unwrap()).abs() < 0.06, "{bt} {:?}", info.tp_bt);
+        // a TP on the first sample is not marked (`TP_index > 0`)
+        let one = RoastView::from_live("x".into(), 'C', &[0.0], &[200.0], &[150.0], Vec::new(), [0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(one.tp, None);
     }
 
     #[test]

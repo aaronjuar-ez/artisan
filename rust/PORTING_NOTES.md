@@ -1820,7 +1820,12 @@ keys, written after `AppSettings` so the five keys both own end with the edited 
   loop), and while it counts down the readout's Time cell is "CHARGE in" with the seconds left,
   `00:00` in the second it fires (`updateLCDtime`). Python colours the LCD red; the chrome here
   stays monochrome. The CHARGE button's action is not run on a timer CHARGE, as for auto CHARGE.
-- mark TP only gates the recorder's TurningPoint event; the chart draws no TP marker.
+- mark TP: gates the recorder's TurningPoint event and the chart's TP mark, a hollow circle on BT
+  labelled `TP mm:ss` where `findTP` puts it (`artisan_units::find_tp_index` over the markers,
+  only for an index above 0, canvas.py:8306), for an opened profile and a live run alike.
+  Python marks it live when the recorder recognizes TP and on each redraw with `findTP`; here the
+  view is rebuilt each frame, so it is always the `findTP` one. Python writes `TP 0:50`
+  (`stringfromseconds` without the leading zero); here `TP 00:50`, as the app's other times.
 
 Kept and edited but not used yet: the event marker style, clamping, descriptions and label
 length, annotations, Show on BT, the event button, MET and the time guide. The chart draws its own event lines and annotations (DESIGN.md).
