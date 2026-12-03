@@ -36,7 +36,7 @@ impl Screen {
             Screen::Pid => "PID",
             Screen::Transpose => "Transposer",
             Screen::Alarms => "Alarms",
-            Screen::Events => "Events",
+            Screen::Events => "Buttons",
             Screen::ExtraDevices => "Extras",
         }
     }
@@ -56,7 +56,7 @@ impl Screen {
             "pid" => Some(Screen::Pid),
             "transposer" => Some(Screen::Transpose),
             "alarms" => Some(Screen::Alarms),
-            "events" => Some(Screen::Events),
+            "buttons" | "events" => Some(Screen::Events),
             "extras" => Some(Screen::ExtraDevices),
             _ => None,
         }

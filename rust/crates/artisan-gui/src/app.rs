@@ -37,7 +37,7 @@ use artisan_ui_pid::{PidController, PidPanel, PidSettings};
 use artisan_ui_transposer::{Outcome, TransposerView};
 use artisan_ui_alarms::{AlarmDialogState, AlarmTableOutcome, AlarmTableView, SourceNames};
 use artisan_ui_devices::{ExtraDevices, ExtraDevicesOutcome, ExtraDevicesView, LabelContext};
-use artisan_ui_events::{EventsEditorOutcome, EventsEditorState, EventsEditorView, BUTTONS_PER_ROW_DEFAULT};
+use artisan_ui_events::{EventsEditorOutcome, EventsEditorState, EventsEditorView};
 use artisan_ui_properties::{DialogContext, DialogResult, RoastPropertiesView};
 use eframe::egui::{self, Align, Align2, Color32, Frame, FontFamily, FontId, Layout, Margin, RichText, Ui};
 use egui_plot::{AxisHints, HPlacement, Line, LineStyle, PlotBounds, PlotPoint, PlotPoints, Points, Text, VLine};
@@ -91,8 +91,6 @@ pub struct ArtisanApp {
     events_editor: Option<EventsEditorView>,
     /// The extra devices table while its screen is open.
     extra_devices_view: Option<ExtraDevicesView>,
-    /// Buttons per row of the palette (Python `buttonlistmaxlen`), as the events editor last applied it.
-    buttons_per_row: i64,
     /// The WebLCDs server, while it runs.
     weblcds: Option<WebLcdHost>,
     /// The PID screen's panel. Its settings are in the active controller (the live session's, else
@@ -186,7 +184,6 @@ impl ArtisanApp {
             alarm_table: None,
             events_editor: None,
             extra_devices_view: None,
-            buttons_per_row: BUTTONS_PER_ROW_DEFAULT,
             weblcds: None,
             pid_panel: PidPanel::default(),
             idle_pid: PidController::new(PidSettings::for_mode('C')),
@@ -350,7 +347,7 @@ impl ArtisanApp {
                 self.screen = Screen::Alarms;
             }
             Screen::Events => {
-                let state = EventsEditorState::new(self.palette.clone().unwrap_or_default(), self.buttons_per_row);
+                let state = EventsEditorState::new(self.palette.clone().unwrap_or_default(), self.prefs.buttons_per_row);
                 let [a, b, c, d, _] = artisan_events::event::DEFAULT_EVENT_TYPE_NAMES;
                 let names = [a, b, c, d].map(str::to_owned);
                 let view = EventsEditorView::new(state, names).with_path(self.prefs.palette_path.trim());
@@ -453,7 +450,7 @@ impl ArtisanApp {
             live.set_palette(state.palette.clone());
         }
         self.palette = Some(state.palette);
-        self.buttons_per_row = state.buttons_per_row;
+        self.prefs.buttons_per_row = state.buttons_per_row;
         self.prefs.palette_path = path;
         self.error = None;
     }
@@ -636,9 +633,11 @@ impl ArtisanApp {
         }
         let loaded = std::fs::read_to_string(&path)
             .map_err(|e| format!("Could not read {path}: {e}"))
-            .and_then(|text| live::palette_from_apal(&text));
+            .and_then(|text| artisan_ui_events::palette_from_apal_text(&text, 0));
         match loaded {
-            Ok(palette) => {
+            Ok(EventsEditorState { palette, buttons_per_row }) => {
+                // Python's setPalette takes the palette's row length too
+                self.prefs.buttons_per_row = buttons_per_row;
                 if let Some(live) = self.live.as_mut() {
                     live.set_palette(palette.clone());
                 }
@@ -1637,8 +1636,10 @@ enum Finished {
 
 /// Sliders and custom buttons of the palette, in a slim bottom strip. Buttons and sliders
 /// record special events only while recording.
-fn palette_strip(ui: &mut Ui, live: &mut LiveSession, recording: bool) -> Result<(), String> {
+fn palette_strip(ui: &mut Ui, live: &mut LiveSession, recording: bool, per_row: i64) -> Result<(), String> {
     let labels: Vec<String> = live.palette().buttons.iter().map(|b| b.label.clone()).collect();
+    let visible: Vec<bool> = live.palette().buttons.iter().map(|b| b.visibility != 0).collect();
+    let rows = crate::button_rows::button_rows(&visible, usize::try_from(per_row).unwrap_or(1));
     let ranges: Vec<(String, f64, f64)> = live
         .palette()
         .sliders
@@ -1650,21 +1651,30 @@ fn palette_strip(ui: &mut Ui, live: &mut LiveSession, recording: bool) -> Result
     let mut presses = Vec::new();
     let mut releases = Vec::new();
     let values = live.slider_values_mut();
-    ui.horizontal_wrapped(|ui| {
-        for (i, (label, min, max)) in ranges.iter().enumerate() {
-            let Some(value) = values.get_mut(i) else { break };
-            let slider = egui::Slider::new(value, *min..=*max).integer().text(label.as_str());
-            let response = ui.add_enabled(recording, slider);
-            if response.drag_stopped() || (response.changed() && !response.dragged()) {
-                releases.push(i);
+    if !ranges.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            for (i, (label, min, max)) in ranges.iter().enumerate() {
+                let Some(value) = values.get_mut(i) else { break };
+                let slider = egui::Slider::new(value, *min..=*max).integer().text(label.as_str());
+                let response = ui.add_enabled(recording, slider);
+                if response.drag_stopped() || (response.changed() && !response.dragged()) {
+                    releases.push(i);
+                }
             }
-        }
-        for (i, label) in labels.iter().enumerate() {
-            if ui.add_enabled(recording, egui::Button::new(label.as_str())).clicked() {
-                presses.push(i);
-            }
-        }
-    });
+        });
+    }
+    // one centred bar per row, as Python's button bars
+    for row in &rows {
+        ui.vertical_centered(|ui| {
+            ui.horizontal(|ui| {
+                for &i in row {
+                    if ui.add_enabled(recording, egui::Button::new(labels[i].as_str())).clicked() {
+                        presses.push(i);
+                    }
+                }
+            });
+        });
+    }
     let mut first_error = None;
     for i in releases {
         if let Err(e) = live.release_slider(i) {
@@ -1834,13 +1844,14 @@ impl eframe::App for ArtisanApp {
                 .as_ref()
                 .is_some_and(|l| !l.palette().buttons.is_empty() || !l.palette().sliders.is_empty());
             if has_palette {
+                let per_row = self.prefs.buttons_per_row;
                 let mut error = None;
                 egui::Panel::bottom("palette")
                     .frame(bar)
                     .show_separator_line(true)
                     .show(ui, |ui| {
                         if let Some(live) = self.live.as_mut() {
-                            error = palette_strip(ui, live, recording).err();
+                            error = palette_strip(ui, live, recording, per_row).err();
                         }
                     });
                 if error.is_some() {
@@ -1851,18 +1862,24 @@ impl eframe::App for ArtisanApp {
 
         // Statistics are for the opened profile only; `profile` is None while a live run is shown.
         let stats = if self.show_stats {
-            self.profile.as_ref().map(stats::StatsView::new)
+            let background = self.background.as_deref().map(ShownBackground::profile);
+            let mode = self.prefs.statistics_mode;
+            self.profile.as_ref().map(|p| stats::StatsView::new(p, background, mode))
         } else {
             None
         };
         if let Some(stats) = &stats {
+            let mut switch = false;
             egui::Panel::bottom("phase_strip")
                 .frame(bar)
                 .show_separator_line(true)
                 .show(ui, |ui| {
                     stats::phase_strip(ui, stats.bar.as_ref(), dark);
-                    stats::line_label(ui, stats.line.as_deref(), dark);
+                    switch = stats::line_label(ui, stats.line.as_deref(), dark);
                 });
+            if switch {
+                self.prefs.statistics_mode = stats::next_mode(self.prefs.statistics_mode);
+            }
         }
 
         if self.show_events {

@@ -2,6 +2,7 @@
 
 mod app;
 mod autosave;
+mod button_rows;
 mod background;
 mod command;
 pub(crate) use artisan_ui::{chart, format, theme};

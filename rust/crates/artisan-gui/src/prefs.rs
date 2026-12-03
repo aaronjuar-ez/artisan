@@ -60,6 +60,10 @@ pub struct Prefs {
     pub keep_on: bool,
     /// The extra devices, under Artisan's own `ExtraDev/` keys.
     pub extra_devices: ExtraDevices,
+    /// Event buttons per row of the palette strip (`ExtraEventButtons/buttonlistmaxlen`).
+    pub buttons_per_row: i64,
+    /// What the statistics line shows (`RoC/statisticsmode`): 0 computed values, 1 roast properties.
+    pub statistics_mode: i64,
 }
 
 impl Default for Prefs {
@@ -89,6 +93,8 @@ impl Default for Prefs {
             delta_bt_function: String::new(),
             keep_on: false,
             extra_devices: ExtraDevices::default(),
+            buttons_per_row: artisan_ui_events::BUTTONS_PER_ROW_DEFAULT,
+            statistics_mode: 1,
         }
     }
 }
@@ -128,6 +134,8 @@ impl Prefs {
             delta_bt_function: app.delta_bt_function.clone(),
             keep_on: app.keep_on,
             extra_devices: ExtraDevices::from_settings(s),
+            buttons_per_row: s.get_i64("ExtraEventButtons/buttonlistmaxlen", d.buttons_per_row),
+            statistics_mode: s.get_i64("RoC/statisticsmode", d.statistics_mode),
         }
     }
 
@@ -165,6 +173,8 @@ impl Prefs {
         out.set_i64("Gui/weblcds_port", i64::from(self.weblcds_port));
         out.set_bool("Gui/weblcds_alerts", self.weblcds_alerts);
         self.extra_devices.write_settings(&mut out);
+        out.set_i64("ExtraEventButtons/buttonlistmaxlen", self.buttons_per_row);
+        out.set_i64("RoC/statisticsmode", self.statistics_mode);
         out
     }
 
@@ -258,6 +268,8 @@ mod tests {
                 devices.devices[0].expr2 = "Y1-Y2".into();
                 devices
             },
+            buttons_per_row: 7,
+            statistics_mode: 0,
         };
         prefs.save(&path).unwrap();
         assert_eq!(Prefs::load(&path), prefs);

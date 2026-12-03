@@ -1367,7 +1367,7 @@ Ports the "Extra Devices" tab of the Devices dialog (`src/artisanlib/devices.py`
 
 ## Events and extra devices in the app (artisan-gui)
 
-The two editors above are tool screens of the app: **Events** (`ARTISAN_GUI_SCREEN=events`,
+The two editors above are tool screens of the app: **Buttons** (`ARTISAN_GUI_SCREEN=buttons` or `events`; named so it is not confused with the Events column toggle,
 ![](docs/events_editor.png), ![](docs/events_sliders.png)) and **Extras**
 (`ARTISAN_GUI_SCREEN=extras`, ![](docs/extra_devices_editor.png)).
 
@@ -1390,3 +1390,21 @@ The two editors above are tool screens of the app: **Events** (`ARTISAN_GUI_SCRE
   entry per configured extra device, with `-1` from a virtual one before its formula runs.
 - Only virtual devices produce values: the other device types in the combo have no driver for
   their extra channels in the app yet, so their curves stay empty (`-1`).
+
+## Palette rows and the statistics mode (artisan-gui)
+
+- **Button rows** (`button_rows`): the palette strip lays out the event buttons as Python's
+  `realignbuttons` (main.py ~26742) does. Buttons before the first visible one are not placed;
+  from there buttons fill rows of `buttonlistmaxlen` in order, a hidden button keeping its place;
+  at most `NUMBER_OF_EXTRABUTTON_ROWS` (10) rows, and buttons past them are not placed. Each row is
+  centred. Buttons per row is persisted under `ExtraEventButtons/buttonlistmaxlen` (default 14),
+  set by the Buttons screen's Apply, and taken from the palette file's `maxlen` when the palette
+  is loaded (Python's `setPalette` does the same, main.py ~26945). Python rounds the corners of
+  button groups; the strip draws square buttons.
+- **Statistics mode**: `RoC/statisticsmode` (default 1). A click on the statistics line switches
+  between mode 1 (roast properties) and mode 0 (`MET`, `RoR`, `AUC`, `CM`, `FC`), shown here with
+  a background, so `CM=` is there: ![](docs/statistics_mode0.png). Python cycles through four
+  modes with a right click outside the axes while not sampling (canvas.py ~3876); modes 2 and 3
+  (energy and CO2) are not ported, so a stored 2 or 3 shows mode 1 and a click goes to mode 0.
+  CM compares with the background profile as loaded: `curveSimilarity` lines both DROPs up itself,
+  so the alignment and nudges do not change it.

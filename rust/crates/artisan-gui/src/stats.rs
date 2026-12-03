@@ -4,7 +4,7 @@
 
 use crate::theme::{self, BODY_SIZE};
 use artisan_profile::stats::{
-    phase_bar, statistics_line, summary_text, Phase, PhaseBar, Row, StatsLineOptions, StatsOptions,
+    phase_bar, statistics_line, summary_text, LineMode, Phase, PhaseBar, Row, StatsLineOptions, StatsOptions,
     SummaryStat,
 };
 use artisan_profile::Profile;
@@ -29,22 +29,23 @@ const STRIP_HEIGHT: f32 = 56.0;
 pub struct StatsView {
     /// The phase bar. `None` when the roast has no FCs or DROP.
     pub bar: Option<PhaseBar>,
-    /// The statistics line under the bar (Artisan's default `statisticsmode` 1). `None` where
-    /// Artisan writes none.
+    /// The statistics line under the bar, in the chosen `statisticsmode`. `None` where Artisan
+    /// writes none.
     pub line: Option<String>,
     /// Summary lines, one per row of the column.
     pub summary: Vec<String>,
 }
 
 impl StatsView {
-    pub fn new(profile: &Profile) -> Self {
+    /// `background` is the loaded background profile, for mode 0's `CM=`.
+    pub fn new(profile: &Profile, background: Option<&Profile>, mode: i64) -> Self {
         let bar = phase_bar(profile, &StatsOptions::default());
-        // No background is loaded here, so mode 1 (which needs none) is the one shown.
         let line_opts = StatsLineOptions {
             utc_offset_seconds: local_offset(profile),
+            mode: line_mode(mode),
             ..StatsLineOptions::default()
         };
-        let line = statistics_line(profile, None, &line_opts);
+        let line = statistics_line(profile, background, &line_opts);
         let info = profile.computed();
         let text = summary_text(&info, profile.mode(), &SUMMARY, SUMMARY_NO_CUT);
         Self {
@@ -65,12 +66,35 @@ fn fill(p: theme::Palette, phase: Phase) -> Color32 {
     }
 }
 
+/// Python `statisticsmode`: 0 computed values, 1 roast properties (the default). Modes 2 and 3
+/// (energy and CO2) are not ported; they show mode 1.
+fn line_mode(mode: i64) -> LineMode {
+    if mode == 0 {
+        LineMode::Standard
+    } else {
+        LineMode::RoastProperties
+    }
+}
+
+/// The next mode a click on the line switches to. Python cycles through all four modes
+/// (`(statisticsmode + 1) % 4`, canvas.py); here only the two ported ones alternate.
+pub fn next_mode(mode: i64) -> i64 {
+    if mode == 0 {
+        1
+    } else {
+        0
+    }
+}
+
 /// The statistics line under the phase strip: one line of secondary text, as Artisan writes it
-/// under the chart. Nothing is drawn when the line is `None`.
-pub fn line_label(ui: &mut Ui, line: Option<&str>, dark: bool) {
-    let Some(line) = line else { return };
+/// under the chart. Nothing is drawn when the line is `None`. Returns whether it was clicked,
+/// which switches the mode (Python: a right click outside the axes while not sampling).
+pub fn line_label(ui: &mut Ui, line: Option<&str>, dark: bool) -> bool {
+    let Some(line) = line else { return false };
     let p = theme::palette(dark);
-    ui.label(RichText::new(line).size(BODY_SIZE).color(p.secondary));
+    let label = eframe::egui::Label::new(RichText::new(line).size(BODY_SIZE).color(p.secondary)).sense(Sense::click());
+    let response = ui.add(label).on_hover_text("Click to switch the statistics");
+    response.clicked() || response.secondary_clicked()
 }
 
 /// The viewer's UTC offset, in seconds, at the roast start: the zone Artisan shows the roast
@@ -138,5 +162,40 @@ pub fn summary_column(ui: &mut Ui, lines: &[String], dark: bool) {
     ui.add_space(8.0);
     for line in lines {
         ui.label(RichText::new(line).size(BODY_SIZE).color(p.text));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn profile1() -> Profile {
+        Profile::load(format!("{}/../../../src/test/data/profile1.alog", env!("CARGO_MANIFEST_DIR"))).unwrap()
+    }
+
+    #[test]
+    fn mode_one_shows_roast_properties_and_mode_zero_the_computed_values() {
+        let p = profile1();
+        let props = StatsView::new(&p, None, 1).line.unwrap();
+        assert!(!props.contains("MET="), "{props}");
+        let computed = StatsView::new(&p, None, 0).line.unwrap();
+        assert!(computed.starts_with("MET="), "{computed}");
+        assert!(!computed.contains("CM="), "no background, no CM: {computed}");
+        // energy modes are not ported and show mode 1
+        assert_eq!(StatsView::new(&p, None, 2).line, Some(props));
+    }
+
+    #[test]
+    fn mode_zero_compares_with_the_background() {
+        let p = profile1();
+        let line = StatsView::new(&p, Some(&p), 0).line.unwrap();
+        assert!(line.contains("CM=0.0/0.0"), "{line}");
+    }
+
+    #[test]
+    fn clicks_alternate_the_ported_modes() {
+        assert_eq!(next_mode(1), 0);
+        assert_eq!(next_mode(0), 1);
+        assert_eq!(next_mode(3), 0);
     }
 }

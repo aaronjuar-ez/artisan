@@ -1435,15 +1435,6 @@ fn describe(e: DeviceError) -> String {
     e.to_string()
 }
 
-/// Loads the first palette of a `.apal` file. Other palettes in the file are ignored.
-pub fn palette_from_apal(text: &str) -> Result<Palette, String> {
-    let book = artisan_events::parse_apal(text).map_err(|e| e.to_string())?;
-    book.palettes
-        .into_iter()
-        .next()
-        .ok_or_else(|| "The palette file has no palettes".to_owned())
-}
-
 /// Loads an `.alrm` file.
 pub fn alarms_from_text(text: &str) -> Result<AlarmSet, String> {
     AlarmSet::from_alrm_json(text).map_err(|e| e.to_string())
@@ -1754,7 +1745,7 @@ pub(crate) mod tests {
 
     #[test]
     fn bad_palette_and_alarm_files_are_reported() {
-        assert!(palette_from_apal("not a palette").is_err());
+        assert!(artisan_ui_events::palette_from_apal_text("not a palette", 0).is_err());
         assert!(alarms_from_text("{}").is_err());
     }
 

@@ -54,6 +54,8 @@ struct AlignInputs {
 #[derive(Debug, Clone)]
 pub struct ShownBackground {
     name: String,
+    /// The loaded profile, for the statistics line's curve similarity (CM).
+    profile: Profile,
     /// The profile as loaded, before any alignment or nudge.
     source: Background,
     /// `source` aligned to the foreground and nudged. This is what is drawn.
@@ -81,6 +83,7 @@ impl ShownBackground {
             .map_err(|e| format!("Could not use {name} as a background: {e}"))?;
         Ok(Self {
             name: name.to_owned(),
+            profile: profile.clone(),
             aligned: source.clone(),
             source,
             align_event: ALIGN_EVENTS[0].0,
@@ -88,6 +91,12 @@ impl ShownBackground {
             nudge_degrees: 0,
             inputs: None,
         })
+    }
+
+    /// The profile as loaded. CM compares against it with both DROPs lined up, so the alignment
+    /// and nudges do not change it.
+    pub fn profile(&self) -> &Profile {
+        &self.profile
     }
 
     /// File name without its extension, for the row.
