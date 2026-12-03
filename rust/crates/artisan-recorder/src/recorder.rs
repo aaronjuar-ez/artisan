@@ -392,6 +392,12 @@ pub struct Recorder {
     ror: [f64; 2],
     /// `aw.channel_tare_values`: index 0 ET, 1 BT, then the extra channels (`T1..` in formulas).
     channel_tare: Vec<f64>,
+    /// Clock times at which a CHARGE timer fires, one per START with the timer on (Python's
+    /// `QTimer.singleShot` in `OnRecorder`). Not cancelled by STOP, OFF or a manual CHARGE.
+    charge_timer_due: Vec<Duration>,
+    /// Events of timers that fired while stopping, handed out by the next sample or
+    /// [`poll_charge_timer`](Recorder::poll_charge_timer).
+    deferred_events: Vec<RecorderEvent>,
 }
 
 impl Recorder {
@@ -421,6 +427,8 @@ impl Recorder {
             phases,
             ror: [0.0; 2],
             channel_tare: vec![0.0; TARE_CHANNELS],
+            charge_timer_due: Vec::new(),
+            deferred_events: Vec::new(),
         }
     }
 
@@ -539,7 +547,15 @@ impl Recorder {
         self.tp_alarm = None;
         self.after_tp = false;
         self.phases = self.settings.phases;
+        // timers that are due now fire while not recording, which does nothing
+        self.run_due_charge_timers(&mut Vec::new());
         self.origin = self.clock.now();
+        if self.settings.charge_timer {
+            // OnRecorder: QTimer.singleShot(chargeTimerPeriod * 1000, fireChargeTimer). A period
+            // below zero fires at once, as Qt does.
+            let delay = Duration::from_secs_f64(self.settings.charge_timer_period.max(0) as f64);
+            self.charge_timer_due.push(self.origin + delay);
+        }
         self.flagstart = true;
         Ok(())
     }
@@ -550,6 +566,9 @@ impl Recorder {
         if !self.flagstart {
             return None;
         }
+        let mut fired = Vec::new();
+        self.run_due_charge_timers(&mut fired);
+        self.deferred_events.extend(fired);
         let mut ev = None;
         let n = self.rec.timex.len();
         if self.timeindex[6] == 0
@@ -590,6 +609,9 @@ impl Recorder {
         bt: Option<f64>,
         extra: &[ChannelPair],
     ) -> TickOutput {
+        // a timer that became due since the last reading fires before this one is stored
+        let mut events = std::mem::take(&mut self.deferred_events);
+        self.run_due_charge_timers(&mut events);
         let mut et_r = et.unwrap_or(DROPOUT);
         let mut bt_r = bt.unwrap_or(DROPOUT);
         if self.settings.swap_et_bt {
@@ -737,7 +759,6 @@ impl Recorder {
         let index = s.timex.len() - 1;
         let (et_seen, bt_seen) = (s.et.has_reading(), s.bt.has_reading());
 
-        let mut events = Vec::new();
         if recording {
             self.auto_detect(&mut events);
         }
@@ -793,6 +814,69 @@ impl Recorder {
     /// Marks COOL END (or undoes it).
     pub fn mark_cool_end(&mut self) -> Option<RecorderEvent> {
         self.mark_event(RoastEvent::Cool)
+    }
+
+    /// Runs the CHARGE timers that are due and returns the events they fired. The sampler
+    /// calls it once a second or so while recording, because Python fires the timer from the Qt
+    /// event loop between readings. Events from a timer that fired during STOP come out here too.
+    pub fn poll_charge_timer(&mut self) -> Vec<RecorderEvent> {
+        let mut events = std::mem::take(&mut self.deferred_events);
+        self.run_due_charge_timers(&mut events);
+        events
+    }
+
+    /// Seconds on the CHARGE timer countdown, as `updateLCDtime` shows it (canvas.py:5656).
+    ///
+    /// `Some(v)` is the countdown: the period minus the time since START, shown with
+    /// `stringfromseconds` (rounded to whole seconds). `Some(0.0)` is the one-second window at
+    /// the period, shown as `00:00`. `None` means the LCD shows the plain time since START (the
+    /// timer is off, not recording, CHARGE is set, or the window is over).
+    pub fn charge_timer_remaining(&self) -> Option<f64> {
+        let s = &self.settings;
+        if !self.flagstart || !s.charge_timer || s.charge_timer_period == 0 || self.timeindex[0] != -1 {
+            return None;
+        }
+        let period = s.charge_timer_period as f64;
+        let tx = self.seconds_since_origin();
+        // `timeindex[6] != 0 and len(timex) > timeindex[6]` in Python, with DROP never negative here
+        let ti6 = self.timeindex[6];
+        let ts = if ti6 > 0 && ti6 < self.rec.timex.len() as i64 {
+            tx - self.rec.timex[ti6 as usize]
+        } else {
+            tx
+        };
+        if period > ts {
+            Some(period - ts)
+        } else if period <= ts && ts < period + 1.0 {
+            Some(0.0)
+        } else {
+            None
+        }
+    }
+
+    /// The external TP trigger (Python `markTPTrigger`, canvas.py:14307), for example a device
+    /// event. With `mark_tp` off it does nothing. Otherwise an unset TP index becomes the newest
+    /// reading, and the TP is marked (the returned event) when Python's `markTP` draws it: recording
+    /// after CHARGE, the index inside the readings, and BT a proper temperature there. The index is
+    /// set even when nothing is drawn (not recording, no CHARGE, a dropout).
+    pub fn trigger_tp(&mut self) -> Option<RecorderEvent> {
+        if !self.settings.mark_tp {
+            return None;
+        }
+        let n = self.rec.timex.len();
+        if self.tp_alarm.is_none() {
+            if n == 0 {
+                // Python would store len-1 = -1 here; that index is never used, so nothing is set
+                return None;
+            }
+            self.tp_alarm = Some(n - 1);
+        }
+        let idx = self.tp_alarm?;
+        let drawn = self.flagstart
+            && self.timeindex[0] != -1
+            && idx < n
+            && is_proper_temp(Some(self.rec.bt.raw[idx]));
+        drawn.then_some(RecorderEvent::TurningPoint { index: idx })
     }
 
     /// Latest values for a live display.
@@ -1031,8 +1115,11 @@ impl Recorder {
                 let tp = find_tp_index(&ti, &self.rec.timex, &self.rec.bt.raw);
                 let v = self.rec.bt.raw[tp];
                 if v > tp_lo && v < tp_hi {
+                    // the index is kept with mark_tp off (phases, auto DRY/FCs, alarms use it)
                     self.tp_alarm = Some(tp);
-                    events.push(RecorderEvent::TurningPoint { index: tp });
+                    if self.settings.mark_tp {
+                        events.push(RecorderEvent::TurningPoint { index: tp });
+                    }
                 }
             }
         }
@@ -1095,6 +1182,55 @@ impl Recorder {
                 events.push(e);
             }
         }
+    }
+
+    /// Fires the CHARGE timers whose time has come, in time order. Timers that fire while not
+    /// recording are dropped: Python's `markCharge` tests `flagstart` and does nothing.
+    fn run_due_charge_timers(&mut self, events: &mut Vec<RecorderEvent>) {
+        let now = self.clock.now();
+        let due = self.charge_timer_due.iter().filter(|&&d| d <= now).count();
+        if due == 0 {
+            return;
+        }
+        self.charge_timer_due.retain(|&d| d > now);
+        if !self.flagstart {
+            return;
+        }
+        for _ in 0..due {
+            self.charge_timer_fire(events);
+        }
+    }
+
+    /// One firing of the CHARGE timer: `fireChargeTimer` (canvas.py:13885) sets autoChargeIdx to
+    /// max(1, len(timex)) without checking CHARGE or the flag, then the queued `markCharge(False)`
+    /// runs as a CHARGE press. A press with CHARGE set undoes it (the button is flat), otherwise
+    /// CHARGE goes on autoChargeIdx, or on the reading before it when that reading is not stored
+    /// yet. With no reading at all nothing is set and autoChargeIdx stays at 1.
+    fn charge_timer_fire(&mut self, events: &mut Vec<RecorderEvent>) {
+        let n = self.rec.timex.len() as i64;
+        self.auto_charge_idx = n.max(1);
+        if self.timeindex[0] > -1 {
+            self.auto_charge_idx = -1;
+            self.timeindex[0] = -1;
+            events.push(RecorderEvent::Undone {
+                event: RoastEvent::Charge,
+            });
+            return;
+        }
+        let aci = self.auto_charge_idx;
+        let index = if n > aci {
+            aci
+        } else if n > aci - 1 {
+            aci - 1
+        } else {
+            return;
+        };
+        self.timeindex[0] = index;
+        events.push(RecorderEvent::Set {
+            event: RoastEvent::Charge,
+            index: index as usize,
+            auto: true,
+        });
     }
 
     fn set_event_auto(&mut self, event: RoastEvent) -> Option<RecorderEvent> {

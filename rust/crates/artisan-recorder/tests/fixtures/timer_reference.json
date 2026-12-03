@@ -1,0 +1,588 @@
+{
+ "source": {
+  "fireChargeTimer": "src/artisanlib/canvas.py:13885",
+  "markCharge": "src/artisanlib/canvas.py:14150",
+  "updateLCDtime": "src/artisanlib/canvas.py:5634",
+  "markTPTrigger": "src/artisanlib/canvas.py:14307",
+  "markTP": "src/artisanlib/canvas.py:14314"
+ },
+ "charge_fire": {
+  "fire_sets_charge_on_last_reading": {
+   "steps": [
+    {
+     "op": "start"
+    },
+    {
+     "op": "sample",
+     "t": 1,
+     "bt": 60
+    },
+    {
+     "op": "sample",
+     "t": 2,
+     "bt": 70
+    },
+    {
+     "op": "fire",
+     "t": 3
+    },
+    {
+     "op": "sample",
+     "t": 4,
+     "bt": 90
+    },
+    {
+     "op": "stop"
+    }
+   ],
+   "expect": [
+    {
+     "ti0": -1,
+     "event": null
+    },
+    {
+     "ti0": -1,
+     "event": null
+    },
+    {
+     "ti0": -1,
+     "event": null
+    },
+    {
+     "ti0": 1,
+     "event": [
+      "set",
+      1
+     ]
+    },
+    {
+     "ti0": 1,
+     "event": null
+    },
+    {
+     "ti0": 1,
+     "event": null
+    }
+   ]
+  },
+  "fire_undoes_manual_charge": {
+   "steps": [
+    {
+     "op": "start"
+    },
+    {
+     "op": "sample",
+     "t": 1,
+     "bt": 60
+    },
+    {
+     "op": "sample",
+     "t": 2,
+     "bt": 70
+    },
+    {
+     "op": "charge"
+    },
+    {
+     "op": "fire",
+     "t": 3
+    },
+    {
+     "op": "sample",
+     "t": 4,
+     "bt": 90
+    }
+   ],
+   "expect": [
+    {
+     "ti0": -1,
+     "event": null
+    },
+    {
+     "ti0": -1,
+     "event": null
+    },
+    {
+     "ti0": -1,
+     "event": null
+    },
+    {
+     "ti0": 1,
+     "event": [
+      "set",
+      1
+     ]
+    },
+    {
+     "ti0": -1,
+     "event": [
+      "undone"
+     ]
+    },
+    {
+     "ti0": -1,
+     "event": null
+    }
+   ]
+  },
+  "fire_before_first_reading_then_manual": {
+   "steps": [
+    {
+     "op": "start"
+    },
+    {
+     "op": "fire",
+     "t": 3
+    },
+    {
+     "op": "sample",
+     "t": 4,
+     "bt": 60
+    },
+    {
+     "op": "sample",
+     "t": 5,
+     "bt": 70
+    },
+    {
+     "op": "sample",
+     "t": 6,
+     "bt": 80
+    },
+    {
+     "op": "charge"
+    }
+   ],
+   "expect": [
+    {
+     "ti0": -1,
+     "event": null
+    },
+    {
+     "ti0": -1,
+     "event": null
+    },
+    {
+     "ti0": -1,
+     "event": null
+    },
+    {
+     "ti0": -1,
+     "event": null
+    },
+    {
+     "ti0": -1,
+     "event": null
+    },
+    {
+     "ti0": 1,
+     "event": [
+      "set",
+      1
+     ]
+    }
+   ]
+  },
+  "period_zero_fires_before_readings": {
+   "steps": [
+    {
+     "op": "start"
+    },
+    {
+     "op": "fire",
+     "t": 0
+    },
+    {
+     "op": "sample",
+     "t": 1,
+     "bt": 60
+    },
+    {
+     "op": "sample",
+     "t": 2,
+     "bt": 70
+    },
+    {
+     "op": "charge"
+    }
+   ],
+   "expect": [
+    {
+     "ti0": -1,
+     "event": null
+    },
+    {
+     "ti0": -1,
+     "event": null
+    },
+    {
+     "ti0": -1,
+     "event": null
+    },
+    {
+     "ti0": -1,
+     "event": null
+    },
+    {
+     "ti0": 1,
+     "event": [
+      "set",
+      1
+     ]
+    }
+   ]
+  },
+  "fire_after_stop_is_noop": {
+   "steps": [
+    {
+     "op": "start"
+    },
+    {
+     "op": "sample",
+     "t": 1,
+     "bt": 60
+    },
+    {
+     "op": "sample",
+     "t": 2,
+     "bt": 70
+    },
+    {
+     "op": "stop"
+    },
+    {
+     "op": "fire",
+     "t": 3
+    }
+   ],
+   "expect": [
+    {
+     "ti0": -1,
+     "event": null
+    },
+    {
+     "ti0": -1,
+     "event": null
+    },
+    {
+     "ti0": -1,
+     "event": null
+    },
+    {
+     "ti0": -1,
+     "event": null
+    },
+    {
+     "ti0": -1,
+     "event": null
+    }
+   ]
+  }
+ },
+ "countdown": {
+  "timer_on_period_5": {
+   "flag": true,
+   "period": 5,
+   "tx": [
+    0,
+    1.5,
+    2.0,
+    2.75,
+    4.25,
+    4.9,
+    5.0,
+    5.4,
+    5.5,
+    6.0,
+    6.25,
+    10,
+    61
+   ],
+   "expect": [
+    5.0,
+    3.5,
+    3.0,
+    2.25,
+    0.75,
+    0.09999999999999964,
+    0,
+    0,
+    0,
+    6.0,
+    6.25,
+    10.0,
+    61.0
+   ]
+  },
+  "timer_on_period_0": {
+   "flag": true,
+   "period": 0,
+   "tx": [
+    0,
+    0.5,
+    3
+   ],
+   "expect": [
+    0.0,
+    0.5,
+    3.0
+   ]
+  },
+  "timer_off": {
+   "flag": false,
+   "period": 5,
+   "tx": [
+    0,
+    2,
+    4.5,
+    5.5,
+    9
+   ],
+   "expect": [
+    0.0,
+    2.0,
+    4.5,
+    5.5,
+    9.0
+   ]
+  }
+ },
+ "tp_trigger": {
+  "trigger_marks_newest_then_keeps": {
+   "steps": [
+    {
+     "op": "start"
+    },
+    {
+     "op": "sample",
+     "t": 1,
+     "bt": 100
+    },
+    {
+     "op": "sample",
+     "t": 2,
+     "bt": 120
+    },
+    {
+     "op": "charge"
+    },
+    {
+     "op": "sample",
+     "t": 3,
+     "bt": 140
+    },
+    {
+     "op": "trigger"
+    },
+    {
+     "op": "sample",
+     "t": 4,
+     "bt": 150
+    },
+    {
+     "op": "trigger"
+    }
+   ],
+   "expect": [
+    {
+     "tp": 2,
+     "annotated": true
+    },
+    {
+     "tp": 2,
+     "annotated": true
+    }
+   ]
+  },
+  "mark_off_trigger_does_nothing": {
+   "steps": [
+    {
+     "op": "start"
+    },
+    {
+     "op": "sample",
+     "t": 1,
+     "bt": 100
+    },
+    {
+     "op": "sample",
+     "t": 2,
+     "bt": 120
+    },
+    {
+     "op": "charge"
+    },
+    {
+     "op": "sample",
+     "t": 3,
+     "bt": 140
+    },
+    {
+     "op": "mark_tp",
+     "on": false
+    },
+    {
+     "op": "trigger"
+    }
+   ],
+   "expect": [
+    {
+     "tp": null,
+     "annotated": false
+    }
+   ]
+  },
+  "not_recording_sets_index_without_mark": {
+   "steps": [
+    {
+     "op": "start"
+    },
+    {
+     "op": "sample",
+     "t": 1,
+     "bt": 100
+    },
+    {
+     "op": "sample",
+     "t": 2,
+     "bt": 120
+    },
+    {
+     "op": "charge"
+    },
+    {
+     "op": "sample",
+     "t": 3,
+     "bt": 140
+    },
+    {
+     "op": "stop"
+    },
+    {
+     "op": "trigger"
+    }
+   ],
+   "expect": [
+    {
+     "tp": 2,
+     "annotated": false
+    }
+   ]
+  },
+  "no_charge_sets_index_without_mark": {
+   "steps": [
+    {
+     "op": "start"
+    },
+    {
+     "op": "sample",
+     "t": 1,
+     "bt": 100
+    },
+    {
+     "op": "sample",
+     "t": 2,
+     "bt": 120
+    },
+    {
+     "op": "sample",
+     "t": 3,
+     "bt": 140
+    },
+    {
+     "op": "trigger"
+    }
+   ],
+   "expect": [
+    {
+     "tp": 2,
+     "annotated": false
+    }
+   ]
+  },
+  "dropout_is_not_marked": {
+   "steps": [
+    {
+     "op": "start"
+    },
+    {
+     "op": "sample",
+     "t": 1,
+     "bt": 100
+    },
+    {
+     "op": "sample",
+     "t": 2,
+     "bt": 120
+    },
+    {
+     "op": "charge"
+    },
+    {
+     "op": "sample",
+     "t": 3,
+     "bt": null
+    },
+    {
+     "op": "trigger"
+    }
+   ],
+   "expect": [
+    {
+     "tp": 2,
+     "annotated": false
+    }
+   ]
+  },
+  "mark_off_keeps_existing_index": {
+   "steps": [
+    {
+     "op": "start"
+    },
+    {
+     "op": "sample",
+     "t": 1,
+     "bt": 100
+    },
+    {
+     "op": "sample",
+     "t": 2,
+     "bt": 120
+    },
+    {
+     "op": "charge"
+    },
+    {
+     "op": "sample",
+     "t": 3,
+     "bt": 140
+    },
+    {
+     "op": "trigger"
+    },
+    {
+     "op": "mark_tp",
+     "on": false
+    },
+    {
+     "op": "sample",
+     "t": 4,
+     "bt": 150
+    },
+    {
+     "op": "trigger"
+    }
+   ],
+   "expect": [
+    {
+     "tp": 2,
+     "annotated": true
+    },
+    {
+     "tp": 2,
+     "annotated": false
+    }
+   ]
+  }
+ }
+}

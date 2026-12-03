@@ -174,6 +174,15 @@ pub struct RecorderSettings {
     pub auto_dry: bool,
     /// Detect FC START automatically once BT reaches `phases[2]`.
     pub auto_fcs: bool,
+    /// Run the CHARGE timer: a CHARGE press `charge_timer_period` seconds after each START
+    /// (Python `chargeTimerFlag`). Read at START; the timer is not cancelled by STOP.
+    pub charge_timer: bool,
+    /// Seconds after START at which the CHARGE timer fires (Python `chargeTimerPeriod`). The
+    /// UI offers 0 to 60; 0 fires at once. Only used when `charge_timer` is set.
+    pub charge_timer_period: i64,
+    /// Mark the TP on the chart when it is recognized or triggered (Python `markTPflag`). The
+    /// TP index is kept either way; see [`Recorder::trigger_tp`](crate::Recorder::trigger_tp).
+    pub mark_tp: bool,
     /// Sensitivity of CHARGE detection (Python `autoChargeMode`).
     pub auto_charge_mode: Sensitivity,
     /// Sensitivity of DROP detection (Python `autoDropMode`).
@@ -234,6 +243,9 @@ impl RecorderSettings {
             auto_drop: true,
             auto_dry: false,
             auto_fcs: false,
+            charge_timer: false,
+            charge_timer_period: 0,
+            mark_tp: true,
             auto_charge_mode: Sensitivity::Standard,
             auto_drop_mode: Sensitivity::Standard,
             phases,
