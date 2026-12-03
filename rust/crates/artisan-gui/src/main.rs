@@ -12,6 +12,7 @@ mod extras;
 mod importing;
 mod live;
 mod marks;
+mod message_log;
 mod model;
 mod pid;
 mod prefs;

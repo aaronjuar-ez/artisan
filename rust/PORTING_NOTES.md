@@ -2066,3 +2066,14 @@ its settings at START, so a change mid-roast takes effect at the next START.
 - The `autoChargeIdx` value left by a fire while not recording, which Python keeps until its next
   `reset()` (see the quirk above).
 - `markTP` for the manual sample path (canvas.py:5140-5142 without the range check).
+
+## Message history in the app (artisan-gui `message_log`)
+
+The Log screen is Python's Message History dialog (logs.py `messageDlg`): the last 100 messages
+(main.py:11509), each stamped `hh:mm:ss.zzz` when it appeared (main.py:11511), newest first with
+its number, the newest highest (logs.py:147-150). It collects the live session's message line
+(commands, alarms, PID notes) and the app's status line (errors, autosave, load and save
+reports), each status text once when it changes. Python keeps errors apart in an error log of 500
+(canvas.py:17559, the Error Log dialog); the app has one status line, so errors are in the one
+history. Not ported: the Serial Log dialog (the device crates do not log their traffic) and the
+version line of the Error Log.

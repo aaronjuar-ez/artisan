@@ -14,6 +14,7 @@ use crate::device::{self, needs_station, SPEEDS};
 use crate::format::{self, reading};
 use crate::live::{self, LiveSession};
 use crate::marks;
+use crate::message_log::{self, MessageLog};
 use crate::model::{join_ranges, range, Readout, RoastView};
 use crate::pid;
 use crate::prefs::{self, Prefs, SourceKind};
@@ -123,6 +124,12 @@ pub struct ArtisanApp {
     prefs_path: Option<PathBuf>,
     /// Whether monitoring was on at the last frame, to see OFF happen.
     was_monitoring: bool,
+    /// The message history (Python `messagehist`).
+    message_log: MessageLog,
+    /// How many of the live session's messages are in the history.
+    live_messages_logged: usize,
+    /// The status line text last put in the history.
+    logged_status: Option<String>,
     /// When Keep ON switches ON again after an OFF (canvas.py waits 300 ms).
     keep_on_at: Option<std::time::Instant>,
     palette: Option<Palette>,
@@ -202,6 +209,9 @@ impl ArtisanApp {
             saved_prefs: Prefs::default(),
             prefs_path: None,
             was_monitoring: false,
+            message_log: MessageLog::default(),
+            live_messages_logged: 0,
+            logged_status: None,
             keep_on_at: None,
             palette: None,
             alarms: None,
@@ -358,6 +368,7 @@ impl ArtisanApp {
                 self.events_editor = Some(view);
                 self.screen = Screen::Events;
             }
+            Screen::Log => self.screen = Screen::Log,
             Screen::ExtraDevices => {
                 let labels = LabelContext {
                     etypes: self.prefs.events_config.etype_names.clone(),
@@ -543,6 +554,7 @@ impl ArtisanApp {
             match self.new_session() {
                 Ok(mut session) => {
                     session.carry_pid(pid_on);
+                    self.live_messages_logged = 0;
                     if let Some(host) = self.weblcds.as_ref() {
                         host.push(&web_lcd::reset_values());
                     }
@@ -929,7 +941,7 @@ impl ArtisanApp {
                     self.show_path = !self.show_path;
                 }
                 // Right to left: added last sits leftmost, so the bar reads Properties, Compare, Designer.
-                for screen in [Screen::Designer, Screen::Transpose, Screen::Compare, Screen::Properties, Screen::Pid, Screen::Alarms, Screen::Events, Screen::ExtraDevices] {
+                for screen in [Screen::Log, Screen::Designer, Screen::Transpose, Screen::Compare, Screen::Properties, Screen::Pid, Screen::Alarms, Screen::Events, Screen::ExtraDevices] {
                     if ui.add(egui::Button::new(screen.label()).frame(false)).clicked() {
                         self.open_screen(screen);
                     }
@@ -1025,10 +1037,45 @@ impl ArtisanApp {
         }
     }
 
+    /// Puts new messages in the history: the live session's message line and the status line.
+    fn log_messages(&mut self) {
+        let stamp = message_log::stamp_now();
+        if let Some(live) = self.live.as_ref() {
+            let messages = live.messages();
+            for m in messages.iter().skip(self.live_messages_logged) {
+                self.message_log.push(&stamp, m);
+            }
+            self.live_messages_logged = messages.len();
+        }
+        if self.error != self.logged_status {
+            if let Some(status) = &self.error {
+                self.message_log.push(&stamp, status);
+            }
+            self.logged_status = self.error.clone();
+        }
+    }
+
     /// Draws the open tool and reports what it finished this frame.
     fn tool_body(&mut self, ui: &mut Ui) -> Option<Finished> {
         match self.screen {
             Screen::Roast => None,
+            Screen::Log => {
+                let p = theme::palette(self.prefs.dark);
+                Frame::NONE.inner_margin(Margin::symmetric(16, 8)).show(ui, |ui| {
+                    if self.message_log.is_empty() {
+                        ui.label(RichText::new("No messages yet").color(p.secondary));
+                    }
+                    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                        for (n, line) in self.message_log.numbered() {
+                            ui.horizontal(|ui| {
+                                ui.add_sized([40.0, 16.0], egui::Label::new(RichText::new(n.to_string()).color(p.secondary)));
+                                ui.label(RichText::new(line).color(p.text));
+                            });
+                        }
+                    });
+                });
+                None
+            }
             Screen::Properties => {
                 let view = self.properties.as_mut()?;
                 view.ui(ui);
@@ -1808,6 +1855,7 @@ impl eframe::App for ArtisanApp {
         let ctx = ui.ctx().clone();
         self.poll_live(&ctx);
         self.check_autosave();
+        self.log_messages();
         if let Some(at) = self.keep_on_at {
             if std::time::Instant::now() >= at {
                 self.keep_on_at = None;
@@ -2412,6 +2460,20 @@ mod tests {
         let etypes = session.profile().get("etypes").and_then(artisan_pyliteral::Value::as_seq).map(|v| v.to_vec());
         assert_eq!(etypes.as_ref().and_then(|v| v[2].as_str()), Some("Gas"));
         assert_eq!(etypes.as_ref().and_then(|v| v[4].as_str()), Some("--"));
+    }
+
+    #[test]
+    fn the_log_keeps_live_messages_and_status_lines_once() {
+        let mut app = ArtisanApp::empty();
+        app.prefs.sim_profile = format!("{}/../../../src/test/data/profile1.alog", env!("CARGO_MANIFEST_DIR"));
+        let mut session = app.new_session().unwrap();
+        session.run_artisan_command("message(hi)");
+        app.live = Some(session);
+        app.error = Some("Autosaved x.alog".into());
+        app.log_messages();
+        app.log_messages();
+        let lines: Vec<String> = app.message_log.numbered().iter().map(|(n, m)| format!("{n} {}", &m[13..])).collect();
+        assert_eq!(lines, ["2 Autosaved x.alog", "1 hi"]);
     }
 
     #[test]

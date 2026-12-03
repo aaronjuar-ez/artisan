@@ -23,6 +23,8 @@ pub enum Screen {
     Events,
     /// Extra devices table.
     ExtraDevices,
+    /// Message history.
+    Log,
 }
 
 impl Screen {
@@ -38,6 +40,7 @@ impl Screen {
             Screen::Alarms => "Alarms",
             Screen::Events => "Buttons",
             Screen::ExtraDevices => "Extras",
+            Screen::Log => "Log",
         }
     }
 
@@ -58,6 +61,7 @@ impl Screen {
             "alarms" => Some(Screen::Alarms),
             "buttons" | "events" => Some(Screen::Events),
             "extras" => Some(Screen::ExtraDevices),
+            "log" | "messages" => Some(Screen::Log),
             _ => None,
         }
     }
