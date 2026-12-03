@@ -11,10 +11,12 @@ pub mod cupping;
 pub mod cupping_presets;
 pub mod edit;
 pub mod energy;
+pub mod energy_line;
 pub mod py;
 pub mod roast_properties;
 pub mod wheels;
 
+pub use energy_line::{energy_statistics_line, EnergyLineLabels, EnergyLineMode, EnergyLineOptions};
 pub use calc::{
     calc_unit_volume, calc_volume, computed_weight_volume, volume_increase, weight_loss,
     CalcError, ComputedWeightVolume, WeightVolumeState,

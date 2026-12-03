@@ -1809,3 +1809,114 @@ keys, written after `AppSettings` so the five keys both own end with the edited 
 Kept and edited but not used yet: the event marker style, clamping, descriptions and label
 length, annotations, Show on BT, the event button, the CHARGE timer, mark TP, MET and the time
 guide. The chart draws its own event lines and annotations (DESIGN.md).
+
+## Statistics line modes 2 and 3 (energy)
+`artisan-roast-properties::energy_line` ports the statistics line for `statisticsmode` 2
+(total energy and CO2 of the batch) and 3 (energy and CO2 of the roast only). Modes 0 and 1 are
+in `artisan-profile`'s `stats`; that module's docs still say modes 2 and 3 are not ported.
+
+### Public API
+- `energy_statistics_line(profile: &IndexMap<String, Value>, settings: &EnergySettings,
+  opts: &EnergyLineOptions) -> Option<String>`.
+- `EnergyLineOptions { show, mode: EnergyLineMode, result_unit: i64, locale: String,
+  graph_font: i64, legacy_windows: bool, labels: EnergyLineLabels }`, default BTU, `en`, font 0,
+  mode `Total`.
+- `EnergyLineMode::{Total, Roast}` (statisticsmode 2, 3).
+- `EnergyLineLabels { energy, co2, roast }`, default English texts "Energy", "CO2", "Roast".
+- `energy.rs`: `py_pos` is now `pub(crate)` (Python list indexing, shared with the new module).
+
+The labels are already translated. The energy and CO2 label get the subscript here; the Roast
+label is taken as is (see the dijkstra quirk below).
+
+### Behaviour
+- `None` when the line is off (`show` false), when the roast has no CHARGE
+  (`timeindex[0] <= -1`), when `result_unit` is out of range, or when the profile cannot be read
+  into `EnergyProfile`. Python writes the default label in the first two cases (canvas.py:16022)
+  and leaves the label unchanged on the index error (canvas.py:16024).
+- The numbers come from `calc_energy_use(settings, profile, "")`, so the green weight is the
+  profile's `weight[0]`, as `calcEnergyuse()` with no argument does (canvas.py:16475-16476).
+- Mode 2 (canvas.py:15895-15956), left to right:
+  `Energy: {BTU_batch in unit}{unit}  ({kWh/kg or Wh/kg})   CO2: {CO2 batch}{g|kg}  ({g/kg or kg/kg})`.
+  The brackets are present only when the figure is positive.
+- Mode 3 (canvas.py:15957-16018), left to right:
+  `Roast {Energy}: {BTU_roast in unit}{unit}  ({kWh/kg or Wh/kg})    Roast {CO2}: {CO2_roast}{g|kg}  ({g/kg or kg/kg})`.
+- Right to left (`ar`, `fa`, `he`), the unit precedes the number and the labels follow it, e.g.
+  `(g/kg 397.5)  g795 :CO2   (kWh/kg 1.996)  BTU13624 :Energy` (mode 2) and
+  `(g/kg 71.72)  g143.4 :CO₂ Roast    (Wh/kg 353)  kJ2542:Energy Roast` (mode 3). Both modes have
+  their own spacing; the Rust code copies Python's strings for each.
+
+### Python quirks (kept)
+- **Mode 2 zeros keep their units.** Missing keys use `.get(key, 0)` (canvas.py:15904-15905,
+  15945, 15948-15950), so an empty `energymetrics` shows `Energy: 0BTU   CO2: 0g`.
+- **Mode 3 zeros are bare.** `energymetrics` is an empty dict when `calcEnergyuse` returns early
+  for a profile with no time data (canvas.py:16376-16379) or hits an exception (canvas.py:16960-
+  16961). Mode 3 then tests `'BTU_roast' in energymetrics` and `'CO2_roast' in energymetrics`
+  (canvas.py:16008, 16010, 16012) and writes a bare `0` for CO2 (no unit): `Roast Energy: 0BTU    Roast CO₂: 0`.
+  The energy unit is still appended (canvas.py:16017). The Rust `EnergyMetrics` is `None` in the
+  same cases, which gives the same text.
+- **One failure zeroes the whole line.** Any exception inside `calcEnergyuse` leaves the metrics
+  empty, so the energy, the CO2 and the per-kg brackets all vanish (canvas.py:16960-16961). Examples:
+  an unknown green weight unit at `weight_units.index` (canvas.py:16476) and an out of range load
+  index. The Rust `calc_energy_use` reports the same as `metrics: None`.
+- **Per-kg figures are rounded before the label.** `kwh_*_per_green_kg` is rounded to 3 decimals
+  (canvas.py:16934-16935), and `co2_*_per_green_kg` likewise (canvas.py:16930-16931). So Wh/kg
+  appears in whole Wh, and a value under 0.0005 kWh/kg disappears. Totals (`BTU_batch`,
+  `BTU_roast`, `CO2_batch`, `CO2_roast`) are not rounded.
+- **Per-kg figures need a green weight.** `bean_weight > 0` (canvas.py:16920-16929); a zero weight
+  gives no brackets. A weight in lb or oz is converted to kg first (canvas.py:16476).
+- **Unit switch thresholds.** Energy per kg is shown in Wh/kg when the kWh value is below 1 (the
+  test is on kWh, value shown times 1000; canvas.py:15908-15917). CO2 per kg is shown in kg/kg from
+  1000 g/kg (canvas.py:15927-15936). The batch and roast CO2 switch to kg at 1000 g on the raw
+  value (canvas.py:15948-15950, 16010-16012). So 999.96 g prints as `1000g`, not `1kg`.
+- **`scaleFloat2String`** (util.py:682-694): under 10, three decimals with trailing zeros removed,
+  so `-0.0004` prints `-0`; 10 to 99.99 two decimals; 100 to 999.99 one decimal; 1000 and up no
+  decimals, rounded half to even (`1000.5` gives `1000`, `1001.5` gives `1002`). A value that
+  rounds up to 1000 prints as `1000`. A NaN prints as `nan` (Rust's own formatter prints `NaN`, so
+  the port wraps it).
+- **Unit from the setting, negatives count from the end.** `energyunits[energyresultunit_setup]`
+  (canvas.py:15902, 15964). `-1` is `Wh`; an index past 5 raises, which keeps the old label
+  (canvas.py:16024). The Rust `result_unit` is `i64`, Python indexing.
+- **No CHARGE, or statistics off.** The guard is `statisticsflags[3] and timeindex[0] > -1`
+  (canvas.py:15778). Outside it the default label is written (canvas.py:16022).
+- **CO₂ subscript** (canvas.py:15899-15901, 15961-15963). `replace('CO2','CO₂')` (U+2082) only when
+  `not (platform is Windows and int(release) < 10)` and `graphfont` is 0 or 3. On Windows with a
+  release that is not a number, `int()` raises and the whole line update is dropped (canvas.py:16024).
+  The Rust side takes `legacy_windows: bool` and does not reproduce that drop.
+- **Roast label through unidecode.** Mode 3 passes the Roast label through
+  `__dijkstra_to_ascii` (canvas.py:15965, 19345-19348), which applies `to_ascii` (unidecode,
+  util.py:111) when `graphfont` is 1, 9 or 10. Mode 2 does not use it. Not ported: the caller
+  must apply the conversion to `labels.roast` when those fonts are selected.
+- **Spacing.** Mode 2 has three spaces between the groups and two before each bracket; mode 3 has
+  four spaces between the groups and repeats the Roast word (canvas.py:15953-15955, 16015-16017).
+  Right to left adds two spaces after each bracket (canvas.py:15919, 15938, 15982, 16001).
+- `convertHeat` returns its input for `-1` (canvas.py:16337) and the unit mapping uses the first
+  two letters (canvas.py:16355). Both are in `energy.rs` already.
+
+### Tests
+- `tests/reference/gen_energy_line_cases.py` extracts the mode 2 and 3 branch and the guard of
+  `writecharacteristics` (canvas.py:15778, 15895, 15957) with `ast`, rewrites `set_xlabel(x)` to
+  `return x`, and runs them on `calcEnergyuse` from `gen_energy_cases.py`. It writes
+  `tests/fixtures/energy_line_expected.txt`: 212 cases across both modes, random burner, event,
+  protocol and meter variations, zero and missing time data, zero weight, no CHARGE, all six
+  result units (including -1, 6 and -7), `en`, `ar`, `fa`, `he` and `de`, graph fonts 0 to 10,
+  and Linux, Windows 10, Windows 7 and Darwin. Coverage: 143 labels, 69 `None`, and 8 cases of
+  `0BTU`.
+- `tests/energy_line_reference.rs` compares the text exactly. Unit tests cover the subscript, NaN,
+  unit thresholds and batch CO2 units.
+
+### Wiring (artisan-gui, not edited here)
+The app must pass the live state Python reads at redraw time, not values re-read from the file:
+- `profile`: the `IndexMap` of the profile the chart shows (`profile.data`). It supplies timex,
+  timeindex, the event lists, extra device curves, `weight`, and `roastbatchpos`.
+- `settings`: the energy tab's `EnergySettings`. Python reads the live `self.*` attributes, so this
+  must be the Roast Properties energy state and not a fresh `apply_profile`.
+- `opts.show`: `statisticsflags[3]`; `opts.mode`: `statisticsmode` (2 or 3, from the palette row
+  choice); `opts.result_unit`: `energyresultunit_setup` (main.py:18956; set from
+  `roast_properties.py` lines 3546 and 4104); `opts.locale`: `locale_str`;
+  `opts.graph_font`: `graphfont`; `opts.legacy_windows`: Windows and release below 10, computed
+  once at start-up.
+- `opts.labels`: "Energy", "CO2" and "Roast" translated in the UI language. The Roast label goes
+  through the unidecode conversion when `graph_font` is 1, 9 or 10.
+- Call it wherever `writecharacteristics` runs for these modes. On `None` show the default label
+  (`default_xlabel_text`) when the line is off or there is no CHARGE. For an out of range unit,
+  keep the previous label.

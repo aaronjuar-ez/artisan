@@ -69,7 +69,7 @@ impl std::fmt::Display for EnergyError {
 impl std::error::Error for EnergyError {}
 
 /// Python list indexing: negative indices count from the end; out of range is an error.
-fn py_pos(len: usize, idx: i64) -> Option<usize> {
+pub(crate) fn py_pos(len: usize, idx: i64) -> Option<usize> {
     let n = len as i64;
     let i = if idx < 0 { idx + n } else { idx };
     if (0..n).contains(&i) {
