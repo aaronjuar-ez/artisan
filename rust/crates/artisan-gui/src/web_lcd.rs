@@ -68,10 +68,12 @@ pub fn sample_values(readout: &Readout) -> LcdValues {
     )
 }
 
-/// An alarm popup for the clients, as `showAlarmPopup` sends it: the text with no title, and the
-/// alarm popup timeout. `text` is the whole alarm string, `#` parts included, as Python sends it.
-pub fn alarm_popup_values(text: &str) -> LcdValues {
-    let alert = Alert { text: text.to_owned(), title: None, timeout: Some(ALARM_POPUP_TIMEOUT) };
+/// A popup for the clients, as `showAlarmPopup` sends it: the text with no title, and the
+/// timeout in seconds (an alarm's is [`ALARM_POPUP_TIMEOUT`]). For an alarm `text` is the whole alarm
+/// string, `#` parts included, as Python sends it.
+pub fn alarm_popup_values(text: &str, timeout: i64) -> LcdValues {
+    // `if alertTimeout:` (canvas.py:4150): no timeout key for 0
+    let alert = Alert { text: text.to_owned(), title: None, timeout: (timeout != 0).then_some(timeout) };
     update_web_lcds(None, None, None, false, Some(alert))
 }
 
@@ -164,8 +166,10 @@ mod tests {
 
     #[test]
     fn alarm_popup_is_text_with_the_alarm_timeout() {
-        let v = alarm_popup_values("Charge now#comment");
+        let v = alarm_popup_values("Charge now#comment", ALARM_POPUP_TIMEOUT);
         assert_eq!(v.to_json(), r#"{"data":{},"alert":{"text":"Charge now#comment","timeout":10}}"#);
+        let v = alarm_popup_values("Hi", 0);
+        assert_eq!(v.to_json(), r#"{"data":{},"alert":{"text":"Hi"}}"#);
     }
 
     #[test]

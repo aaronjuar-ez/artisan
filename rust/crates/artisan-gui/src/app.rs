@@ -619,8 +619,8 @@ impl ArtisanApp {
         // Alarm popups go to the clients before the sample, as processAlarm runs before the LCD update.
         let popups = live.take_popups();
         if let Some(host) = self.weblcds.as_ref().filter(|_| self.prefs.weblcds_alerts) {
-            for text in &popups {
-                host.push(&web_lcd::alarm_popup_values(text));
+            for (text, timeout) in &popups {
+                host.push(&web_lcd::alarm_popup_values(text, *timeout));
             }
         }
         match polled {

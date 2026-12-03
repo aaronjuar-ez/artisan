@@ -669,8 +669,11 @@ Supported (ported from Python's argument parsing):
   command typed or triggered during the sleep runs after the held-back pieces.
   Negative or unreadable values are reported and do not sleep.
 - `message(m)`, `popup(m[,t])`, `notify(t[,m])`: the text goes on the message
-  line (`notify` as "title: message"). The popup timeout is read but not shown,
-  as the GUI does not show alarm popups either.
+  line (`notify` as "title: message"). `popup` also sends the text to the WebLCD
+  clients with its timeout when alarm popups are on for them, as `showAlarmPopup`
+  does. The timeout is `int(round(float(t)))` (round half to even) for a quoted
+  message and `int(t)` for an unquoted one, Python's eval and fallback paths
+  (main.py:10063-10076); 0 sends no timeout key (canvas.py:4150).
 - `PIDon`, `PIDoff`, `PIDtoggle` (exact names, as Python's `cs == ...` tests).
 - `pidmode(n)` (0 manual, 1 ramp/soak, 2 background; other numbers do nothing),
   `pidSV(v)` and `pidSVC(v)` (Celsius, converted to the recorder's unit), both
@@ -868,8 +871,7 @@ GUI integration (artisan-gui `web_lcd.rs`):
 - Python bugs and gaps found in the same code (not copied):
   - The `popup(<m>[,<t>])` command (main.py:10068 and :10076) also goes through
     `showAlarmPopup`, so it also reaches the WebLCD clients when the setting is
-    on. The Rust `popup()` command (`command.rs`) only writes to the message line,
-    so it does not reach the web clients yet.
+    on. Ported: `Op::Popup` queues it with its timeout.
 - Not ported yet (same function, outside this change):
   - The reset to dashes when monitoring stops (`updateWebLCDs(bt=resLCD,
     et=resLCD)`, canvas.py:13213) and the `00:00` reset (canvas.py:7713).

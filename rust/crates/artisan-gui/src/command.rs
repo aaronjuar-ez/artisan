@@ -38,8 +38,11 @@ pub enum Op {
     AutoDrop(bool),
     /// `sleep(s)`: the commands after it wait `s` seconds. The GUI does not block.
     Sleep(Duration),
-    /// `message(m)`, `popup(m[,t])` and `notify(t[,m])`: text for the message line.
+    /// `message(m)` and `notify(t[,m])`: text for the message line.
     Message(String),
+    /// `popup(m[,t])`: the message line, and an alert for the WebLCD clients with timeout `t`
+    /// seconds (0: none), as Python's `showAlarmPopup`.
+    Popup(String, i64),
     /// `PIDon`.
     PidOn,
     /// `PIDoff`.
@@ -154,10 +157,17 @@ pub fn parse_one(cs: &str) -> Op {
     if let Some(arg) = call(cs, "popup") {
         let parts: Vec<&str> = arg.split(',').collect();
         // Python shows nothing when the timeout does not read as a number.
-        if parts.len() > 1 && number(parts[1]).is_none() {
-            return bad();
-        }
-        return Op::Message(text_arg(parts[0]));
+        let timeout = match parts.get(1) {
+            None => 0,
+            Some(t) => match number(t) {
+                None => return bad(),
+                // A quoted message evals, so the timeout is `int(round(float(t)))`; an unquoted one
+                // fails eval and the fallback takes `int(t)` (main.py:10063-10076).
+                Some(v) if is_quoted(parts[0]) => round_half_even(v) as i64,
+                Some(v) => v.trunc() as i64,
+            },
+        };
+        return Op::Popup(text_arg(parts[0]), timeout);
     }
     if let Some(arg) = call(cs, "notify") {
         let parts: Vec<&str> = arg.split(',').collect();
@@ -307,11 +317,24 @@ fn float_literal(text: &str) -> Option<f64> {
 }
 
 /// A quoted string (single or double quotes) without its quotes. Other text is used as typed.
+fn is_quoted(raw: &str) -> bool {
+    let t = raw.trim();
+    t.len() >= 2 && ((t.starts_with('"') && t.ends_with('"')) || (t.starts_with('\'') && t.ends_with('\'')))
+}
+
+/// Python 3 `round()`: halves go to the even neighbour.
+fn round_half_even(v: f64) -> f64 {
+    let r = v.round();
+    if (v - v.trunc()).abs() == 0.5 && r % 2.0 != 0.0 {
+        r - v.signum()
+    } else {
+        r
+    }
+}
+
 fn text_arg(raw: &str) -> String {
     let t = raw.trim();
-    let quoted = t.len() >= 2
-        && ((t.starts_with('"') && t.ends_with('"')) || (t.starts_with('\'') && t.ends_with('\'')));
-    if quoted {
+    if is_quoted(t) {
         t[1..t.len() - 1].to_owned()
     } else {
         t.to_owned()
@@ -447,9 +470,13 @@ mod tests {
 
     #[test]
     fn popup_needs_a_numeric_timeout_when_it_has_one() {
-        assert_eq!(parse(r#"popup("Hi")"#), vec![Op::Message("Hi".into())]);
-        assert_eq!(parse("popup(Hi, 5)"), vec![Op::Message("Hi".into())]);
-        assert_eq!(parse("popup(Hi,2.5)"), vec![Op::Message("Hi".into())]);
+        assert_eq!(parse(r#"popup("Hi")"#), vec![Op::Popup("Hi".into(), 0)]);
+        assert_eq!(parse("popup(Hi, 5)"), vec![Op::Popup("Hi".into(), 5)]);
+        assert_eq!(parse("popup(Hi,2.5)"), vec![Op::Popup("Hi".into(), 2)]);
+        assert_eq!(parse("popup(Hi,3.7)"), vec![Op::Popup("Hi".into(), 3)]);
+        assert_eq!(parse(r#"popup("Hi",2.5)"#), vec![Op::Popup("Hi".into(), 2)]);
+        assert_eq!(parse(r#"popup("Hi",3.5)"#), vec![Op::Popup("Hi".into(), 4)]);
+        assert_eq!(parse(r#"popup("Hi",3.7)"#), vec![Op::Popup("Hi".into(), 4)]);
         assert_eq!(parse("popup(Hi, x)"), malformed("popup(Hi, x)"));
         assert_eq!(parse("popup(hello, world)"), malformed("popup(hello, world)"));
     }

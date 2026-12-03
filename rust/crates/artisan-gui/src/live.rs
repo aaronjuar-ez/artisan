@@ -122,7 +122,7 @@ pub struct LiveSession {
     /// Messages for the readout strip: alarm reports and notes on actions that did not run.
     messages: Vec<String>,
     /// Alarm popups raised since the app last took them, for the WebLCD clients (`showAlarmPopup`).
-    popups: Vec<String>,
+    popups: Vec<(String, i64)>,
     /// `alarms(false)`: alarms still fire and report, but their actions do not run.
     silent_alarms: bool,
     /// Whether actions may start external programs (the Device panel setting, off by default).
@@ -302,8 +302,9 @@ impl LiveSession {
         self.log.len()
     }
 
-    /// Takes the alarm popups raised since the last call, each the full alarm text.
-    pub fn take_popups(&mut self) -> Vec<String> {
+    /// Takes the popups raised since the last call: each alarm's full text with the alarm timeout,
+    /// and each `popup(m,t)` command's message and timeout (0: none).
+    pub fn take_popups(&mut self) -> Vec<(String, i64)> {
         std::mem::take(&mut self.popups)
     }
 
@@ -678,7 +679,7 @@ impl LiveSession {
     fn run_alarm_action(&mut self, number: usize, action: AlarmAction, text: &str) {
         match action {
             // processAlarm emits the whole alarm string (with any `#` parts) to showAlarmPopup.
-            AlarmAction::PopUp => self.popups.push(text.to_owned()),
+            AlarmAction::PopUp => self.popups.push((text.to_owned(), crate::web_lcd::ALARM_POPUP_TIMEOUT)),
             AlarmAction::None | AlarmAction::Unknown(_) | AlarmAction::ResetCanvasColor => {}
             AlarmAction::CallProgram { command } => self.call_program(&command),
             AlarmAction::EventButtons(specs) => {
@@ -945,6 +946,11 @@ impl LiveSession {
                 Ok(())
             }
             Op::Message(text) => {
+                self.note(text);
+                Ok(())
+            }
+            Op::Popup(text, timeout) => {
+                self.popups.push((text.clone(), timeout));
                 self.note(text);
                 Ok(())
             }
@@ -2216,7 +2222,7 @@ pub(crate) mod tests {
             step(&mut s, &clock);
         }
         // processAlarm sends the whole alarm string, `#` parts included, to showAlarmPopup.
-        assert_eq!(s.take_popups(), vec!["Charge now#note".to_owned()]);
+        assert_eq!(s.take_popups(), vec![("Charge now#note".to_owned(), 10)]);
         assert!(s.take_popups().is_empty(), "taken once");
     }
 
@@ -2447,6 +2453,7 @@ pub(crate) mod tests {
         s.run_artisan_command(r#"message("hi"); popup(Hi, 5); notify(Title, "Body"); popup(a, b)"#);
         let all = s.messages().to_vec();
         assert_eq!(all, vec!["hi", "Hi", "Title: Body", "Could not read popup(a, b)"]);
+        assert_eq!(s.take_popups(), vec![("Hi".to_owned(), 5)], "popup also alerts the WebLCDs");
     }
 
     #[test]
