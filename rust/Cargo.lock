@@ -520,6 +520,7 @@ name = "artisan-ui-events"
 version = "0.1.0"
 dependencies = [
  "artisan-events",
+ "artisan-settings",
  "artisan-ui",
  "artisan-units",
  "egui",

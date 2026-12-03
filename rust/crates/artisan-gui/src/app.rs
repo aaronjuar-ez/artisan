@@ -37,7 +37,7 @@ use artisan_ui_pid::{PidController, PidPanel, PidSettings};
 use artisan_ui_transposer::{Outcome, TransposerView};
 use artisan_ui_alarms::{AlarmDialogState, AlarmTableOutcome, AlarmTableView, SourceNames};
 use artisan_ui_devices::{ExtraDevices, ExtraDevicesOutcome, ExtraDevicesView, LabelContext};
-use artisan_ui_events::{EventsEditorOutcome, EventsEditorState, EventsEditorView};
+use artisan_ui_events::{EventsConfig, EventsEditorOutcome, EventsEditorState, EventsEditorView};
 use artisan_ui_properties::{DialogContext, DialogResult, RoastPropertiesView};
 use eframe::egui::{self, Align, Align2, Color32, Frame, FontFamily, FontId, Layout, Margin, RichText, Ui};
 use egui_plot::{AxisHints, HPlacement, Line, LineStyle, PlotBounds, PlotPoint, PlotPoints, Points, Text, VLine};
@@ -351,16 +351,16 @@ impl ArtisanApp {
             }
             Screen::Events => {
                 let state = EventsEditorState::new(self.palette.clone().unwrap_or_default(), self.prefs.buttons_per_row);
-                let [a, b, c, d, _] = artisan_events::event::DEFAULT_EVENT_TYPE_NAMES;
-                let names = [a, b, c, d].map(str::to_owned);
-                let view = EventsEditorView::new(state, names).with_path(self.prefs.palette_path.trim());
+                let config = self.prefs.events_config.clone();
+                let view = EventsEditorView::new(state, config.etype_names.clone())
+                    .with_config(config)
+                    .with_path(self.prefs.palette_path.trim());
                 self.events_editor = Some(view);
                 self.screen = Screen::Events;
             }
             Screen::ExtraDevices => {
-                let [a, b, c, d, _] = artisan_events::event::DEFAULT_EVENT_TYPE_NAMES;
                 let labels = LabelContext {
-                    etypes: [a, b, c, d].map(str::to_owned),
+                    etypes: self.prefs.events_config.etype_names.clone(),
                     mode: if self.prefs.fahrenheit { "F" } else { "C" }.to_owned(),
                 };
                 self.extra_devices_view = Some(ExtraDevicesView::new(self.prefs.extra_devices.clone(), labels));
@@ -450,7 +450,10 @@ impl ArtisanApp {
     /// Ends the events editor. Apply makes the edited buttons and sliders the palette in use, for
     /// the run in progress too (its sliders return to their minimum), and remembers the editor's
     /// file. Back leaves the palette as it was.
-    fn finish_events(&mut self, state: EventsEditorState, path: String) {
+    /// The Config tab's values are kept in the preferences; the next ON uses the auto CHARGE and
+    /// DROP switches and the event type names.
+    fn finish_events(&mut self, state: EventsEditorState, path: String, config: EventsConfig) {
+        self.prefs.events_config = config;
         self.close_tools();
         if let Some(live) = self.live.as_mut() {
             live.set_palette(state.palette.clone());
@@ -502,6 +505,11 @@ impl ArtisanApp {
         settings.delta_et_function = MathFormula::new(self.prefs.delta_et_function.clone());
         settings.delta_bt_function = MathFormula::new(self.prefs.delta_bt_function.clone());
         artisan_ui_devices::recorder::apply_to(&self.prefs.extra_devices, &mut settings);
+        let events = &self.prefs.events_config;
+        settings.auto_charge = events.auto_charge;
+        settings.auto_drop = events.auto_drop;
+        settings.auto_charge_mode = sensitivity(events.auto_charge_mode);
+        settings.auto_drop_mode = sensitivity(events.auto_drop_mode);
         let mut recorder = Recorder::new(built.device, Box::new(clock.clone()), settings);
         recorder.restore_channel_tare(&self.prefs.channel_tare);
         let mut session = LiveSession::new(recorder, Box::new(clock), built.period);
@@ -512,6 +520,7 @@ impl ArtisanApp {
         session.set_allow_programs(self.prefs.allow_programs);
         session.set_extra_devices(self.prefs.extra_devices.clone());
         session.set_device_id(self.prefs.serial_id);
+        session.set_etype_names(self.prefs.events_config.etype_names.clone());
         session.set_alarm_sets(self.prefs.alarm_sets.clone());
         if let Some(set) = self.alarms.clone() {
             session.set_alarms(set);
@@ -1005,7 +1014,7 @@ impl ArtisanApp {
             Some(Finished::Designed(profile)) => self.adopt_designed(profile),
             Some(Finished::Transposed(outcome)) => self.finish_transpose(outcome),
             Some(Finished::Alarms(state)) => self.finish_alarms(state),
-            Some(Finished::Events(state, path)) => self.finish_events(state, path),
+            Some(Finished::Events(state, path, config)) => self.finish_events(state, path, config),
             Some(Finished::ExtraDevices(devices)) => self.finish_extra_devices(devices),
             None if back => self.open_screen(Screen::Roast),
             None => {}
@@ -1058,7 +1067,9 @@ impl ArtisanApp {
                     .inner_margin(Margin::symmetric(16, 8))
                     .show(ui, |ui| outcome = view.ui(ui, dark));
                 match outcome? {
-                    EventsEditorOutcome::Apply(state) => Some(Finished::Events(state, view.path().trim().to_owned())),
+                    EventsEditorOutcome::Apply(state) => {
+                        Some(Finished::Events(state, view.path().trim().to_owned(), view.config().clone()))
+                    }
                     // Load and Save only change the editor's palette and its file; Apply uses them.
                     EventsEditorOutcome::Loaded(_) | EventsEditorOutcome::Saved(_) | EventsEditorOutcome::Failed(_) => None,
                 }
@@ -1642,6 +1653,15 @@ fn projection_points(curve: Option<&Curve>, origin: f64) -> Vec<[f64; 2]> {
     })
 }
 
+/// Python's auto CHARGE/DROP mode: 1 is sensitive, anything else standard.
+fn sensitivity(mode: i64) -> artisan_recorder::Sensitivity {
+    if mode == 1 {
+        artisan_recorder::Sensitivity::Sensitive
+    } else {
+        artisan_recorder::Sensitivity::Standard
+    }
+}
+
 /// What a tool screen finished in a frame: its Apply or Cancel, or the profile the designer made.
 enum Finished {
     Properties(DialogResult),
@@ -1649,7 +1669,7 @@ enum Finished {
     Transposed(Outcome),
     Alarms(AlarmDialogState),
     /// The events editor's Apply, with the path in its file field.
-    Events(EventsEditorState, String),
+    Events(EventsEditorState, String, EventsConfig),
     ExtraDevices(ExtraDevices),
 }
 
@@ -2287,7 +2307,11 @@ mod tests {
         view.add();
         view.add();
         let state = view.state();
-        app.finish_events(state, "/tmp/edited.apal".into());
+        let mut config = EventsConfig::default();
+        config.etype_names[0] = "Fan".into();
+        config.auto_charge = false;
+        app.finish_events(state, "/tmp/edited.apal".into(), config);
+        assert_eq!(app.prefs.events_config.etype_names[0], "Fan");
         assert_eq!(app.screen, Screen::Roast);
         assert!(app.events_editor.is_none());
         assert_eq!(app.palette.as_ref().map(|p| p.buttons.len()), Some(2));
@@ -2323,6 +2347,23 @@ mod tests {
         // they survive a restart
         let saved = app.prefs.apply(&artisan_settings::Settings::default());
         assert_eq!(Prefs::from_settings(&saved).extra_devices, app.prefs.extra_devices);
+    }
+
+    #[test]
+    fn a_new_run_uses_the_events_config() {
+        let mut app = ArtisanApp::empty();
+        app.prefs.sim_profile = format!("{}/../../../src/test/data/profile1.alog", env!("CARGO_MANIFEST_DIR"));
+        app.prefs.events_config.auto_charge = false;
+        app.prefs.events_config.auto_drop_mode = 1;
+        app.prefs.events_config.etype_names[2] = "Gas".into();
+        let session = app.new_session().unwrap();
+        let settings = session.recorder().settings();
+        assert!(!settings.auto_charge);
+        assert!(settings.auto_drop);
+        assert_eq!(settings.auto_drop_mode, artisan_recorder::Sensitivity::Sensitive);
+        let etypes = session.profile().get("etypes").and_then(artisan_pyliteral::Value::as_seq).map(|v| v.to_vec());
+        assert_eq!(etypes.as_ref().and_then(|v| v[2].as_str()), Some("Gas"));
+        assert_eq!(etypes.as_ref().and_then(|v| v[4].as_str()), Some("--"));
     }
 
     #[test]

@@ -150,6 +150,8 @@ pub struct LiveSession {
     device_id: i64,
     /// The stored alarm sets, for `alarmset(...)`.
     alarm_sets: AlarmSets,
+    /// The event type names (`etypes`) the saved profile carries, with the fifth, `--`.
+    etype_names: [String; 5],
     /// Alarms an `alarmset(...)` command activated, until the app takes them.
     activated_alarms: Option<AlarmSet>,
     /// Where the PID's output goes for this session's device.
@@ -210,6 +212,7 @@ impl LiveSession {
             pid,
             device_id: 0,
             alarm_sets: AlarmSets::default(),
+            etype_names: DEFAULT_EVENT_TYPE_NAMES.map(str::to_owned),
             activated_alarms: None,
             pid_output: Output::Unsupported,
             pid_sent_sv: None,
@@ -380,6 +383,12 @@ impl LiveSession {
     pub fn set_alarms(&mut self, set: AlarmSet) {
         self.alarms = Some(AlarmEngine::new(set));
         self.messages.clear();
+    }
+
+    /// Sets the four custom event type names the saved profile carries (`etypes`).
+    pub fn set_etype_names(&mut self, names: [String; 4]) {
+        let [a, b, c, d] = names;
+        self.etype_names = [a, b, c, d, DEFAULT_EVENT_TYPE_NAMES[4].to_owned()];
     }
 
     /// Sets the stored alarm sets the `alarmset(...)` command picks from.
@@ -1345,7 +1354,7 @@ impl LiveSession {
         let mut fixed: Vec<String> = profile.data.keys().cloned().collect();
         let fields = EventProfile {
             events: self.specials.clone(),
-            etype_names: DEFAULT_EVENT_TYPE_NAMES.map(str::to_owned),
+            etype_names: self.etype_names.clone(),
             slider_units: self.palette.sliders.iter().map(|s| s.units.clone()).collect(),
         }
         .to_profile_fields();

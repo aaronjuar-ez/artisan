@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use artisan_alarms::AlarmSets;
 use artisan_settings::{AppSettings, ExtraDevices, Mode, Settings};
+use artisan_ui_events::EventsConfig;
 use artisan_ui_pid::PidSettings;
 
 use crate::device::{Source, SPEEDS};
@@ -72,6 +73,9 @@ pub struct Prefs {
     pub alarm_sets: AlarmSets,
     /// The label of the alarms in use (`Alarms/alarmsetlabel`).
     pub alarm_label: String,
+    /// The Events dialog's Config tab: event type names, auto CHARGE/DROP and the event display
+    /// switches, under Artisan's `events/` keys.
+    pub events_config: EventsConfig,
 }
 
 impl Default for Prefs {
@@ -106,6 +110,7 @@ impl Default for Prefs {
             channel_tare: vec![0.0; artisan_recorder::TARE_CHANNELS],
             alarm_sets: AlarmSets::default(),
             alarm_label: String::new(),
+            events_config: EventsConfig::default(),
         }
     }
 }
@@ -151,6 +156,7 @@ impl Prefs {
             // Python keeps the sets it has when the stored value has the wrong shape
             alarm_sets: AlarmSets::from_settings(s).unwrap_or_default(),
             alarm_label: artisan_alarms::label_from_settings(s),
+            events_config: EventsConfig::from_settings(s),
         }
     }
 
@@ -192,6 +198,8 @@ impl Prefs {
         out.set_i64("RoC/statisticsmode", self.statistics_mode);
         out.set_f64_list("ChannelTares", &self.channel_tare);
         self.alarm_sets.write_settings(&self.alarm_label, &mut out);
+        // after AppSettings, which writes five of the same `events/` keys unchanged
+        self.events_config.write_settings(&mut out);
         out
     }
 
@@ -300,6 +308,13 @@ mod tests {
                 sets
             },
             alarm_label: "Light".into(),
+            events_config: {
+                let mut config = EventsConfig::default();
+                config.etype_names[1] = "Fan".into();
+                config.auto_drop = false;
+                config.clamp_events = true;
+                config
+            },
         };
         prefs.save(&path).unwrap();
         assert_eq!(Prefs::load(&path), prefs);

@@ -17,10 +17,15 @@ use artisan_events::Palette as EventPalette;
 use artisan_ui::theme::{palette, Palette, BODY_SIZE};
 use egui::color_picker::{color_edit_button_srgba, Alpha};
 use egui::{
-    vec2, Align, Button, Color32, ComboBox, CornerRadius, DragValue, FontId, Layout, RichText,
-    ScrollArea, Sense, Stroke, TextEdit, Ui,
+    vec2, Align, Button, Checkbox, Color32, ComboBox, CornerRadius, DragValue, FontId, Layout,
+    RichText, ScrollArea, Sense, Stroke, TextEdit, Ui,
 };
 
+use crate::config::{
+    bar_style_index, clamp_enabled, etype_names_are_storable, AUTO_MODE_LABELS, BAR_STYLE_LABELS,
+    CHARGE_TIMER_MAX, EVENT_LABEL_CHARS_MAX, EVENT_LABEL_CHARS_MIN, EventsConfig, ETYPE_COUNT,
+    ETYPE_NAME_COUNT,
+};
 use crate::file::{load_palette, save_palette};
 use crate::labels::{
     label_from_text, label_text, set_type_from_combo, step_combo_index, step_from_combo_index,
@@ -45,6 +50,13 @@ const BUTTON_HEADERS: [&str; 10] = [
     "Nr", "Label", "Description", "Type", "Value", "Action", "Documentation", "Visibility", "Color",
     "Text Color",
 ];
+
+/// Config tab column widths: the type number, the Show box and the name.
+const CONFIG_NUMBER_WIDTH: f32 = 40.0;
+const CONFIG_SHOW_WIDTH: f32 = 72.0;
+const CONFIG_NAME_WIDTH: f32 = 160.0;
+/// Width of the sensitivity combo boxes of CHARGE and DROP.
+const CONFIG_MODE_WIDTH: f32 = 96.0;
 
 /// Slider table column widths. Order: Visibility, Action, Command, Min, Max, Factor, Offset,
 /// Bernoulli, Step, Temp, Unit.
@@ -72,9 +84,13 @@ pub enum EventsEditorOutcome {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
+    Config,
     Buttons,
     Sliders,
 }
+
+/// Shown on Apply when a type name is blank (see [`EventsEditorView::apply_config`]).
+const BLANK_NAME_MESSAGE: &str = "Event type names must not be blank. The names in use are kept.";
 
 /// The Events editor panel. Holds display state and the edited copy of the palette.
 pub struct EventsEditorView {
@@ -82,7 +98,10 @@ pub struct EventsEditorView {
     sliders: Vec<EventSlider>,
     label: String,
     buttons_per_row: i64,
-    etype_names: [String; 4],
+    /// The Config tab as applied, what [`EventsEditorView::config`] returns.
+    config: EventsConfig,
+    /// The Config tab as edited. Its names may be blank until Apply.
+    draft: EventsConfig,
     tab: Tab,
     selected: Option<usize>,
     palette_index: usize,
@@ -94,17 +113,20 @@ pub struct EventsEditorView {
 
 impl EventsEditorView {
     /// Opens the panel on `state`. `etype_names` are the four custom event type names, which
-    /// the Type combo and the slider visibility boxes show (`etype0` to `etype3`).
-    pub fn new(state: EventsEditorState, etype_names: [String; 4]) -> Self {
+    /// the Type combo and the slider visibility boxes show (`etype0` to `etype3`). The other
+    /// Config values are Python's defaults; use [`Self::with_config`] to give them.
+    pub fn new(state: EventsEditorState, etype_names: [String; ETYPE_NAME_COUNT]) -> Self {
         let EventsEditorState { palette, buttons_per_row } = state;
         let mut sliders = palette.sliders;
         sliders.resize(EVENT_SLIDERS, EventSlider::default());
+        let config = EventsConfig { etype_names, ..EventsConfig::default() };
         Self {
             buttons: palette.buttons,
             sliders,
             label: palette.label,
             buttons_per_row: buttons_per_row.clamp(BUTTONS_PER_ROW_MIN, BUTTONS_PER_ROW_MAX),
-            etype_names,
+            draft: config.clone(),
+            config,
             tab: Tab::Buttons,
             selected: None,
             palette_index: 0,
@@ -118,6 +140,25 @@ impl EventsEditorView {
     pub fn with_path(mut self, path: impl Into<String>) -> Self {
         self.path = path.into();
         self
+    }
+
+    /// Starts the Config tab on `config`, as it was applied (`settingsLoad` values).
+    pub fn with_config(mut self, config: EventsConfig) -> Self {
+        self.draft = config.clone();
+        self.config = config;
+        self
+    }
+
+    /// The Config tab as applied: the values the application should use. Read it when Apply
+    /// returns [`EventsEditorOutcome::Apply`]. Before Apply it is the config the panel was
+    /// opened with, and the edits are not in it.
+    pub fn config(&self) -> &EventsConfig {
+        &self.config
+    }
+
+    /// The Config tab as it is being edited. Its names may be blank until Apply.
+    pub fn config_draft(&self) -> &EventsConfig {
+        &self.draft
     }
 
     /// The text in the panel's file field.
@@ -139,10 +180,37 @@ impl EventsEditorView {
         }
     }
 
-    /// Changes the custom event type names (`etype0` to `etype3`), for example after the Events
-    /// dialog's Config tab renamed them.
-    pub fn set_event_type_names(&mut self, names: [String; 4]) {
-        self.etype_names = names;
+    /// Changes the custom event type names (`etype0` to `etype3`) as applied, for example after
+    /// the application renamed them. The edited copy takes them too.
+    pub fn set_event_type_names(&mut self, names: [String; ETYPE_NAME_COUNT]) {
+        self.draft.etype_names = names.clone();
+        self.config.etype_names = names;
+    }
+
+    /// The names the Type combo and the slider boxes show: the edited name, or the applied one
+    /// where the edited name is blank. Python shows the typed text, which may be blank.
+    fn shown_names(&self) -> [String; ETYPE_NAME_COUNT] {
+        std::array::from_fn(|i| {
+            let typed = &self.draft.etype_names[i];
+            if typed.is_empty() { self.config.etype_names[i].clone() } else { typed.clone() }
+        })
+    }
+
+    /// Applies the Config tab (`updatetypes`, `events.py:3757-3769`): the draft is kept in range,
+    /// and its names are applied only if none is blank. Otherwise the applied names stay and the
+    /// message is returned. The draft keeps its typed text.
+    fn apply_config(&mut self) -> Option<&'static str> {
+        let typed = self.draft.etype_names.clone();
+        let storable = etype_names_are_storable(&typed);
+        let mut next = self.draft.clone().normalised();
+        if !storable {
+            next.etype_names = self.config.etype_names.clone();
+        }
+        let mut draft = next.clone();
+        draft.etype_names = typed;
+        self.draft = draft;
+        self.config = next;
+        (!storable).then_some(BLANK_NAME_MESSAGE)
     }
 
     /// The button rows being edited.
@@ -227,6 +295,9 @@ impl EventsEditorView {
         let mut outcome = None;
         ui.add_space(8.0);
         ui.horizontal(|ui| {
+            if ui.add(Button::new("Config").selected(self.tab == Tab::Config)).clicked() {
+                self.tab = Tab::Config;
+            }
             if ui.add(Button::new("Buttons").selected(self.tab == Tab::Buttons)).clicked() {
                 self.tab = Tab::Buttons;
             }
@@ -238,6 +309,7 @@ impl EventsEditorView {
         rule(ui, &p);
         ui.add_space(8.0);
         match self.tab {
+            Tab::Config => self.config_tab(ui, &p),
             Tab::Buttons => self.buttons_tab(ui, &p, &mut outcome),
             Tab::Sliders => self.sliders_tab(ui, &p),
         }
@@ -248,6 +320,9 @@ impl EventsEditorView {
             ui.label(RichText::new(&self.status).color(p.secondary));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.add(Button::new("Apply")).clicked() {
+                    if let Some(message) = self.apply_config() {
+                        self.status = message.to_owned();
+                    }
                     outcome = Some(EventsEditorOutcome::Apply(self.state()));
                 }
             });
@@ -372,7 +447,7 @@ impl EventsEditorView {
             }
         });
         // Type.
-        let labels = type_labels(&self.etype_names);
+        let labels = type_labels(&self.shown_names());
         let type_now = type_combo_index(b.event_type);
         let mut type_choice = type_now;
         cell(ui, w[3], |ui| {
@@ -444,6 +519,107 @@ impl EventsEditorView {
         }
     }
 
+    /// The Config tab, in the order of the Python grid (`tab1layout`, `events.py:1559`): the event
+    /// types with their Show boxes, the Markers style and its flags, and the automatic marks.
+    /// Every edit goes to the draft; Apply applies it.
+    fn config_tab(&mut self, ui: &mut Ui, p: &Palette) {
+        let height = (ui.available_height() - 160.0).clamp(160.0, 480.0);
+        ScrollArea::vertical()
+            .max_height(height)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                section(ui, p, "Event types");
+                for i in 0..ETYPE_COUNT {
+                    ui.horizontal(|ui| {
+                        cell(ui, CONFIG_NUMBER_WIDTH, |ui| {
+                            ui.label(RichText::new((i + 1).to_string()).color(p.secondary));
+                        });
+                        cell(ui, CONFIG_SHOW_WIDTH, |ui| {
+                            ui.add(Checkbox::new(&mut self.draft.show_etypes[i], "Show"));
+                        });
+                        cell(ui, CONFIG_NAME_WIDTH, |ui| {
+                            if i < ETYPE_NAME_COUNT {
+                                ui.add(
+                                    TextEdit::singleline(&mut self.draft.etype_names[i])
+                                        .desired_width(CONFIG_NAME_WIDTH - 16.0),
+                                );
+                            } else {
+                                ui.label(RichText::new("--").color(p.secondary));
+                            }
+                        });
+                    });
+                }
+                rule(ui, p);
+
+                section(ui, p, "Markers");
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new("Markers").color(p.secondary));
+                    let before = bar_style_index(self.draft.show_events, self.draft.graph_style);
+                    let mut position = before;
+                    ComboBox::from_id_salt("artisan-events-config-markers")
+                        .width(CONFIG_NAME_WIDTH)
+                        .selected_text(BAR_STYLE_LABELS[position])
+                        .show_ui(ui, |ui| {
+                            for (k, label) in BAR_STYLE_LABELS.iter().enumerate() {
+                                ui.selectable_value(&mut position, k, *label);
+                            }
+                        });
+                    if position != before {
+                        self.draft.set_bar_style_index(position);
+                    }
+                    let snap = clamp_enabled(self.draft.graph_style);
+                    ui.add_enabled(snap, Checkbox::new(&mut self.draft.clamp_events, "Snap"));
+                    ui.add(Checkbox::new(&mut self.draft.render_events_descr, "Descr."));
+                    let descr = self.draft.render_events_descr;
+                    ui.add_enabled(
+                        descr,
+                        DragValue::new(&mut self.draft.events_label_chars)
+                            .range(EVENT_LABEL_CHARS_MIN..=EVENT_LABEL_CHARS_MAX),
+                    );
+                });
+                ui.add_space(8.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.add(Checkbox::new(&mut self.draft.event_button, "Event Button"));
+                    ui.add(Checkbox::new(&mut self.draft.annotations_flag, "Annotations"));
+                    ui.add(Checkbox::new(&mut self.draft.show_events_on_bt, "Show on BT"));
+                    ui.add(Checkbox::new(&mut self.draft.show_time_guide, "Time Guide"));
+                });
+                rule(ui, p);
+
+                section(ui, p, "Automatic marking");
+                ui.horizontal_wrapped(|ui| {
+                    ui.add(Checkbox::new(&mut self.draft.charge_timer, "CHARGE Timer"));
+                    let timer = self.draft.charge_timer;
+                    ui.add_enabled(
+                        timer,
+                        DragValue::new(&mut self.draft.charge_timer_period)
+                            .range(0..=CHARGE_TIMER_MAX)
+                            .suffix("s"),
+                    );
+                });
+                ui.add_space(8.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.add(Checkbox::new(&mut self.draft.auto_charge, "CHARGE"));
+                    let on = self.draft.auto_charge;
+                    mode_combo(ui, "artisan-events-config-charge-mode", on, &mut self.draft.auto_charge_mode);
+                    ui.add_space(8.0);
+                    ui.add(Checkbox::new(&mut self.draft.auto_drop, "DROP"));
+                    let on = self.draft.auto_drop;
+                    mode_combo(ui, "artisan-events-config-drop-mode", on, &mut self.draft.auto_drop_mode);
+                });
+                ui.add_space(8.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.add(Checkbox::new(&mut self.draft.mark_tp, "TP"));
+                    ui.add(Checkbox::new(&mut self.draft.show_met, "MET"));
+                });
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new("Names are saved on Apply. A blank name keeps the names in use.")
+                        .color(p.secondary),
+                );
+            });
+    }
+
     fn sliders_tab(&mut self, ui: &mut Ui, p: &Palette) {
         let height = (ui.available_height() - 160.0).clamp(160.0, 320.0);
         ScrollArea::both()
@@ -478,7 +654,7 @@ impl EventsEditorView {
         let mut s = original.clone();
         let w = SLIDER_WIDTHS;
         let visible = s.visibility != 0;
-        let name = self.etype_names[i].clone();
+        let name = self.shown_names()[i].clone();
 
         cell(ui, w[0], |ui| {
             let mut on = s.visibility != 0;
@@ -646,6 +822,33 @@ fn rule(ui: &mut Ui, p: &Palette) {
     ui.painter().rect_filled(rect, CornerRadius::ZERO, p.hairline);
 }
 
+/// A section title, with space above and below.
+fn section(ui: &mut Ui, p: &Palette, title: &str) {
+    ui.add_space(8.0);
+    ui.label(RichText::new(title).color(p.secondary));
+    ui.add_space(8.0);
+}
+
+/// The sensitivity combo of CHARGE or DROP, disabled with its checkbox. A stored mode other than
+/// 1 shows as Standard, as the combo's first position does.
+fn mode_combo(ui: &mut Ui, id: &str, enabled: bool, mode: &mut i64) {
+    let before = usize::from(*mode == 1);
+    let mut index = before;
+    ui.add_enabled_ui(enabled, |ui| {
+        ComboBox::from_id_salt(id)
+            .width(CONFIG_MODE_WIDTH)
+            .selected_text(AUTO_MODE_LABELS[index])
+            .show_ui(ui, |ui| {
+                for (k, label) in AUTO_MODE_LABELS.iter().enumerate() {
+                    ui.selectable_value(&mut index, k, *label);
+                }
+            });
+    });
+    if index != before {
+        *mode = i64::try_from(index).unwrap_or(0);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -703,13 +906,13 @@ mod tests {
     }
 
     #[test]
-    fn panel_draws_both_tabs_in_light_and_dark_mode() {
+    fn panel_draws_all_tabs_in_light_and_dark_mode() {
         let ctx = egui::Context::default();
         artisan_ui::theme::apply(&ctx, false);
         let mut view = EventsEditorView::new(sample(), names());
         view.select(Some(1));
         for dark in [false, true] {
-            for tab in [Tab::Buttons, Tab::Sliders] {
+            for tab in [Tab::Config, Tab::Buttons, Tab::Sliders] {
                 view.tab = tab;
                 for _ in 0..2 {
                     assert_eq!(draw(&ctx, &mut view, dark), None);
@@ -821,8 +1024,88 @@ mod tests {
     fn set_event_type_names_is_used_by_the_type_labels() {
         let mut view = EventsEditorView::new(sample(), names());
         view.set_event_type_names(["Heat".into(), "Fan".into(), "Mix".into(), "Cool".into()]);
-        assert_eq!(view.etype_names[0], "Heat");
+        assert_eq!(view.config().etype_names[0], "Heat");
+        assert_eq!(view.shown_names()[0], "Heat");
+        let labels = type_labels(&view.shown_names());
+        assert!(labels.contains(&"Heat".to_owned()) && labels.contains(&"\u{00B1}Heat%".to_owned()));
         assert_eq!(type_combo_index(5), Some(6));
         assert_eq!(step_combo_index(1), 2, "steps are unaffected by the names");
+    }
+
+    fn with_names(view: &mut EventsEditorView, names: [&str; 4]) {
+        view.draft.etype_names = names.map(str::to_owned);
+    }
+
+    #[test]
+    fn config_edits_stay_on_the_draft_until_apply() {
+        let mut view = EventsEditorView::new(sample(), names());
+        view.draft.show_etypes[2] = false;
+        view.draft.graph_style = 4;
+        assert!(view.config().show_etypes[2], "the applied config is not changed by an edit");
+        assert_eq!(view.config().graph_style, 2);
+        assert_eq!(view.config_draft().graph_style, 4);
+        assert_eq!(draw(&egui::Context::default(), &mut view, false), None);
+        assert_eq!(view.config().graph_style, 2, "drawing does not apply");
+    }
+
+    #[test]
+    fn apply_moves_the_draft_to_the_applied_config_and_keeps_it_in_range() {
+        let mut view = EventsEditorView::new(sample(), names());
+        view.draft.events_label_chars = 40;
+        view.draft.charge_timer_period = 75;
+        view.draft.auto_drop_mode = 7;
+        assert_eq!(view.apply_config(), None);
+        assert_eq!(view.config().events_label_chars, 20);
+        assert_eq!(view.config().charge_timer_period, 60);
+        assert_eq!(view.config().auto_drop_mode, 0);
+        assert_eq!(view.config_draft(), view.config(), "the draft shows what was applied");
+    }
+
+    #[test]
+    fn a_blank_name_keeps_the_applied_names_and_says_so() {
+        let mut view = EventsEditorView::new(sample(), names());
+        view.draft.graph_style = 3;
+        with_names(&mut view, ["Heat", "", "Mix", "Cool"]);
+        assert_eq!(view.apply_config(), Some(BLANK_NAME_MESSAGE));
+        assert_eq!(view.config().etype_names, names(), "the names in use are kept");
+        assert_eq!(view.config().graph_style, 3, "the other values are applied");
+        assert_eq!(view.config_draft().etype_names[1], "", "the typed text stays for editing");
+        assert_eq!(
+            view.shown_names(),
+            ["Heat", "Drum", "Mix", "Cool"],
+            "typed names show, and a blank one shows the name in use"
+        );
+    }
+
+    #[test]
+    fn a_name_of_spaces_is_saved_as_python_saves_it() {
+        let mut view = EventsEditorView::new(sample(), names());
+        with_names(&mut view, [" ", "Drum", "Damper", "Burner"]);
+        assert_eq!(view.apply_config(), None, "Python tests len(), so spaces are a name");
+        assert_eq!(view.config().etype_names[0], " ");
+    }
+
+    #[test]
+    fn typed_names_show_on_the_buttons_and_sliders_before_apply() {
+        let mut view = EventsEditorView::new(sample(), names());
+        with_names(&mut view, ["Heat", "Fan", "Mix", "Cool"]);
+        assert_eq!(view.shown_names(), ["Heat", "Fan", "Mix", "Cool"]);
+        assert_eq!(view.config().etype_names, names(), "not applied yet");
+    }
+
+    #[test]
+    fn with_config_starts_both_copies_on_the_config() {
+        let config = EventsConfig { graph_style: 0, events_label_chars: 3, ..EventsConfig::default() };
+        let view = EventsEditorView::new(sample(), names()).with_config(config.clone());
+        assert_eq!(view.config(), &config);
+        assert_eq!(view.config_draft(), &config);
+    }
+
+    #[test]
+    fn set_event_type_names_changes_the_applied_and_the_draft_names() {
+        let mut view = EventsEditorView::new(sample(), names());
+        view.set_event_type_names(["A".into(), "B".into(), "C".into(), "D".into()]);
+        assert_eq!(view.config().etype_names, ["A", "B", "C", "D"]);
+        assert_eq!(view.config_draft().etype_names, ["A", "B", "C", "D"]);
     }
 }

@@ -1697,8 +1697,8 @@ in the fixture (`keys`).
 | `ExtrasMoreInfo/showtimeguide` | `show_time_guide` | `qmc.showtimeguide` | True | `main.py:19494` | `main.py:21166` |
 
 The legacy key `events/autoChargeDrop` (`main.py:18245-18246`) is read when present: it sets both
-auto marks, and `autoCharge` and `autoDrop` override it when they are stored (`main.py:18251`,
-`18253`). The port does the same.
+auto marks, and `autoCharge` and `autoDrop` override it when they are stored (`main.py:18250-18251`).
+The port does the same.
 
 `AppSettings` in `artisan-settings` already has `events/eventsbuttonflag`, `eventsshowflag`,
 `clampEvents`, `eventslabelschars` and `showeventsonbt` with the same defaults. The app should read
@@ -1732,7 +1732,7 @@ those through `EventsConfig` or keep the two in step, not write them from two pl
 2. A blank name reaches the session when the Buttons tab is entered. `tabSwitched` on index 1 calls
    `saveEventTypes` (`events.py:2138-2139`, `2125-2129`), which writes the four line edits with no
    check, so the blank goes into `qmc.etypes`. It stays there until Cancel (`restoreState` puts back
-   `etypes`, `events.py:3594-3600`) or until a save, where `''` is written and reads back as the
+   `etypes`, `events.py:3602`) or until a save, where `''` is written and reads back as the
    default. The port has no tab-entry save: a blank name never reaches the applied names.
 3. Cancel does not undo everything. `restoreState` (`events.py:3594-3620`) does not restore
    `clampEvents` (`events.py:3332-3338`), `renderEventsDescr` (`events.py:3348-3355`), `showmet`
@@ -1747,7 +1747,7 @@ those through `EventsConfig` or keep the two in step, not write them from two pl
    can store. The port uses one rule, `clamp_enabled`.
 7. The auto-mark modes are saved from a combo that is only shown in expert mode
    (`events.py:1230-1238`, `updatetypes` saves them in any mode at `events.py:3768-3769`). A mode
-   outside the combo is saved as 0 (`events.py:600`, `607`). The port keeps the same rule and shows
+   outside the combo is saved as 0 (`events.py:600`, `606`). The port keeps the same rule and shows
    the combos in every mode.
 8. Spin box ranges: label length 1 to 20 (`events.py:320`), timer 0 to 60 (`events.py:584`). Python
    shows a stored value outside the range clamped and saves it clamped (`events.py:3757`, `3763`).
@@ -1779,8 +1779,8 @@ those through `EventsConfig` or keep the two in step, not write them from two pl
 ### Left out (not ported)
 
 - The Default Buttons group (CHARGE, DRY, FCs, FCe, SCs, SCe, DROP, COOL: the visibility and the action
-  of each), UNDO (`main_event_buttons_undo_enabled`) and the Sampling group (`events.py:1567-1568`,
-  `1550` region). They are main-button settings, expert mode only, and not display settings.
+  of each), UNDO (`main_event_buttons_undo_enabled`) and the Sampling group (hidden outside expert
+  mode at `events.py:1558` and `1564`). They are main-button settings, expert mode only, and not display settings.
 - The viewer mode restrictions (item 17).
 - Translations of the default names (item 10).
 - The panel has not been looked at on screen. The headless egui tests draw all three tabs in light
@@ -1795,3 +1795,17 @@ those through `EventsConfig` or keep the two in step, not write them from two pl
   `write_settings`. Apply the items in the list of quirks 14 to 16 for anything that changed.
 - Do not change `EventsEditorState` or `EventsEditorOutcome` to carry the config; see above.
 - The Buttons and Sliders tabs need nothing more: they use the names as they are typed.
+
+## Events Config in the app (artisan-gui)
+
+The Buttons screen opens on the Config tab's values from the preferences (Artisan's `events/`
+keys, written after `AppSettings` so the five keys both own end with the edited values):
+![](docs/events_config.png). Apply keeps them with the palette. What uses them:
+- the event type names: the Buttons and Sliders tabs, the Extras label placeholders `{0}`..`{3}`,
+  and the `etypes` of a run's saved profile (with the fifth, `--`);
+- auto CHARGE and auto DROP and their modes (1 sensitive, else standard): the recorder settings of
+  the next run. The `autoCharge(...)`/`autoDrop(...)` commands still switch them during a run.
+
+Kept and edited but not used yet: the event marker style, clamping, descriptions and label
+length, annotations, Show on BT, the event button, the CHARGE timer, mark TP, MET and the time
+guide. The chart draws its own event lines and annotations (DESIGN.md).
