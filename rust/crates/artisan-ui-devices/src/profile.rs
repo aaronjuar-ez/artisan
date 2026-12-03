@@ -234,7 +234,7 @@ mod tests {
         assert_eq!(d.devices[5].color1, "black");
         assert!(d.devices[1].delta2);
         assert!(d.devices[0].lcd1 && d.devices[0].lcd2 && d.devices[0].curve1);
-        assert!(d.devices[5].curve2 && d.devices[5].lcd1 && !d.devices[5].lcd2);
+        assert!(d.devices[5].lcd1 && d.devices[5].lcd2 && d.devices[5].curve2 && !d.devices[5].curve1);
         assert_eq!(d.len(), 6);
     }
 

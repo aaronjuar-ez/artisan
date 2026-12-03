@@ -1204,3 +1204,83 @@ Mirrored unless marked otherwise.
   but not yet used by the app.
 - Table cells now keep their column width, so headers and cells line up
   (`docs/alarm_editor.png`).
+
+## Event buttons and sliders editor (artisan-ui-events)
+
+What is ported: the Buttons and Sliders tabs of `EventsDlg` (`src/artisanlib/events.py`), as the
+egui panel `EventsEditorView`, the model behind it (`EventsEditorState`, the button row
+operations, the slider coercions and the combo mappings), and Load and Save of one palette of an
+`.apal` file. The `artisan-events` model and `.apal` writer are reused unchanged.
+
+- Buttons tab: Label, Description, Type, Value, Action, Documentation (the command template),
+  Visibility, Color and Text Color. Add, Insert, Delete, and Buttons per row (2 to 50, the global
+  `buttonlistmaxlen`). The table takes at most `buttons per row * 10` rows (`events.py:3268`).
+- Sliders tab: Visibility (a checkbox named after the event type), Action, Command, Min, Max,
+  Factor, Offset, Bernoulli, Step (1, 5, 10), Temp and Unit, in the Python grid order. The cells
+  other than Visibility are disabled while the slider is off (`slider_visiblity_changed`,
+  `events.py:1864`).
+- Apply returns `EventsEditorState` with the sliders coerced as `saveSliderSettings` stores them
+  (see the quirks below). Nothing reaches the application before Apply.
+- New rows (`insertextraeventbutton`, `events.py:3282-3290`): type 4 (no event), value 0, action 0,
+  empty command, visibility ON, colour `#808080`, text colour `white`, label `E`, description empty.
+
+Python quirks and bugs found, which the port keeps unless noted:
+
+1. Add copies the selected row (`events.py:3292-3305`). Add with a row selected appends a copy of
+   that row's fields, not a default row. Insert does the same before the selected row.
+2. Slider factor: the zero rule tests `== 0` for slider 1 (`events.py:3430`) but `== 1` for sliders
+   2 to 4 (`events.py:3433`, `3436`, `3439`), which set them to 1.0 when they already are. A zero
+   factor on sliders 2 to 4 is kept. Confirmed by running `saveSliderSettings` on stub widgets
+   (`tests/gen_events_reference.py`, case "zero factors"). Replicated, so the port stores 0 there.
+3. A blank Value stores -1.0, not 0.0 (`canvas.py:2808-2809`, `str2eventsvalue`), and the cell
+   then shows `0`. Replicated.
+4. Button action codes skip 7, `CallProgramWithArgument`: positions above 6 are stored +1
+   (`events.py:3147`), and shown back with -1 above 7 (`events.py:2867`). A stored code 7 on a
+   button therefore shows as "Hottop Heater" but presses as code 7. Not fixed: only a hand-edited
+   palette can hold code 7.
+5. A slider action index outside the combo box is silently stored as 0 on the next tab switch:
+   `updateSliderTab` leaves the combo on "" (try/except, `events.py:2302-2318`) and
+   `saveSliderSettings` stores index 0 (`events.py:3414-3417`). The port does the same in Apply.
+6. The Visibility combo shows raw values other than 0 and 1 as OFF, because `setCurrentIndex`
+   ignores positions past the list (`events.py:2883`). The raw value stays until the row is edited.
+7. Slider Min and Max use a spin box with range 0 to 999 (`events.py:878`, `main.py:1880`). A
+   stored value outside it is clamped on save, and Min above Max is stored swapped
+   (`events.py:3423-3426` region, `int(min(...))` and `int(max(...))`). Replicated.
+8. Step: stored 1 means steps of 10 and 2 means steps of 5 (`events.py:945`). The combo position
+   swaps 1 and 2 (`slidercoarse2stepSizePos`, `events.py:1965-1971`), so it is its own inverse.
+   Any stored step other than 1 or 2 is saved as 0.
+9. The button table is saved only on OK, through `updatetypes` (`events.py:3752`), while the slider
+   settings are saved on every tab switch (`tabSwitched`, `events.py:2132-2166`). Apply here is OK.
+10. The label cell turns a typed `\n` (two characters) into a newline on save
+    (`setlabeleventbutton`, `events.py:3071-3085`). Replicated, and shown back as `\n`.
+11. Empty palette bytes: `makePalette(empty=True)` writes the offset column as integers
+    (`main.py:27001-27015`, `[0, 0, 0, 0]`). The Rust writer writes floats (`0.0`). The two read
+    back equal, but the file text differs for empty palettes. Tests check byte equality for a
+    book of ten filled palettes and value equality for the others.
+12. The app takes palette 0 of an `.apal` file and drops `maxlen` (`live::palette_from_apal`),
+    while Python's `loadPalettes` loads all ten palettes and their buttons-per-row. The editor's
+    Load takes the palette at the palette index you choose.
+13. Buttons per row is a single global (`buttonlistmaxlen`, `main.py:3161`), not one per palette,
+    although the `.apal` file stores `maxlen` per palette. The editor keeps the value of the
+    palette it loaded and writes the same value into every `maxlen` entry it saves.
+
+Left out (not ported):
+
+- The Config, Style, Annotations, Quantifiers and Palettes tabs. The quantifier fields of each
+  slider are kept as loaded and written back unchanged.
+- The slider calculator (`openSliderCalculator`, `events.py:3863-3930`).
+- Transfer of buttons between palettes (`transferbuttonsto`, `events.py:2470`) and the backup and
+  restore of all palettes (`events.py:2004-2016`). The editor works on one palette.
+- Copy table to the clipboard (`copyEventButtonTabletoClipboard`, `events.py:2937`, prettytable).
+- The colour-contrast warnings (`checkColors`) and the label substitution shown on the colour
+  buttons (`substButtonLabel`, `main.py:26682`). The colour cell shows the hex code only.
+- File dialogs. The editor takes a path as text, and the app decides where Load and Save look.
+- The Python column widths, alternating row colours and tool tips.
+- The panel has not been looked at on screen. The headless egui tests draw both tabs in light and
+  dark mode, as the alarms panel does.
+
+Files: `artisan-ui-events/` (new): `Cargo.toml`, `src/lib.rs`, `src/model.rs` (state, row
+operations, coercions, colour parsing, `.apal` text), `src/labels.rs` (combo labels and mappings),
+`src/file.rs` (one-palette `.apal` Load and Save), `src/view.rs` (the panel and its tests),
+`tests/python_events.rs` and `tests/gen_events_reference.py` with `tests/fixtures/python_events.json`.
+Regenerate the fixture with `python3 -I tests/gen_events_reference.py <repo root> tests/fixtures/python_events.json`.

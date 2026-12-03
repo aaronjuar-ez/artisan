@@ -111,10 +111,10 @@ pub fn type_labels(etype_names: &[String; 4]) -> Vec<String> {
     out
 }
 
-/// The type combo position for a stored event type (`createEventbuttonTable`). Type 4 is
-/// position 0, type 9 is position 5 and types 0 to 8 are one more than their value (type 9 is
-/// the exception). Types 10 to 13 keep their value. `None` for other values, which Python
-/// leaves on the combo's default item.
+/// The type combo position for a stored event type (`createEventbuttonTable`, `events.py:2839-2850`).
+/// Type 4 is position 0 and type 9 is position 5. Types 0 to 3 and 5 to 8 are one more than their
+/// value, and types 10 to 13 keep their value. `None` for other values, which Python leaves on
+/// the combo's default item.
 pub fn type_combo_index(event_type: i64) -> Option<usize> {
     match event_type {
         4 => Some(0),

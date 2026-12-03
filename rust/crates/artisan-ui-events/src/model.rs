@@ -97,7 +97,7 @@ pub fn clamp_buttons_per_row(n: i64) -> i64 {
     n.clamp(BUTTONS_PER_ROW_MIN, BUTTONS_PER_ROW_MAX)
 }
 
-/// The defaults of a new button row (`insertextraeventbutton`, `events.py:3282-3291`): type 4
+/// The defaults of a new button row (`insertextraeventbutton`, `events.py:3282-3290`): type 4
 /// (no event), value 0, action 0, empty command, visibility ON, colour `#808080`, text colour
 /// `white` and label `E`.
 pub fn new_button() -> EventButton {
@@ -114,7 +114,7 @@ pub fn new_button() -> EventButton {
     }
 }
 
-/// Add: appends a row to the table (`addextraeventbuttonSlot`). When a row is selected, the new
+/// Add: appends a row to the table (`addextraeventbuttonSlot`, `events.py:3292-3305`). When a row is selected, the new
 /// row is a copy of it, as Python copies the selected row's fields. Otherwise it is a new row.
 /// Returns the index of the new row, or `None` if the table is full.
 pub fn add_button(buttons: &mut Vec<EventButton>, selected: Option<usize>, capacity: usize) -> Option<usize> {
