@@ -297,6 +297,8 @@ dependencies = [
  "artisan-ui-alarms",
  "artisan-ui-comparator",
  "artisan-ui-designer",
+ "artisan-ui-devices",
+ "artisan-ui-events",
  "artisan-ui-pid",
  "artisan-ui-properties",
  "artisan-ui-transposer",

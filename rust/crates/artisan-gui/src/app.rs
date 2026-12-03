@@ -36,6 +36,8 @@ use artisan_ui_designer::DesignerView;
 use artisan_ui_pid::{PidController, PidPanel, PidSettings};
 use artisan_ui_transposer::{Outcome, TransposerView};
 use artisan_ui_alarms::{AlarmDialogState, AlarmTableOutcome, AlarmTableView, SourceNames};
+use artisan_ui_devices::{ExtraDevices, ExtraDevicesOutcome, ExtraDevicesView, LabelContext};
+use artisan_ui_events::{EventsEditorOutcome, EventsEditorState, EventsEditorView, BUTTONS_PER_ROW_DEFAULT};
 use artisan_ui_properties::{DialogContext, DialogResult, RoastPropertiesView};
 use eframe::egui::{self, Align, Align2, Color32, Frame, FontFamily, FontId, Layout, Margin, RichText, Ui};
 use egui_plot::{AxisHints, HPlacement, Line, LineStyle, PlotBounds, PlotPoint, PlotPoints, Points, Text, VLine};
@@ -85,6 +87,12 @@ pub struct ArtisanApp {
     transposer: Option<TransposerView>,
     /// The alarm table editor while its screen is open.
     alarm_table: Option<AlarmTableView>,
+    /// The event buttons and sliders editor while its screen is open.
+    events_editor: Option<EventsEditorView>,
+    /// The extra devices table while its screen is open.
+    extra_devices_view: Option<ExtraDevicesView>,
+    /// Buttons per row of the palette (Python `buttonlistmaxlen`), as the events editor last applied it.
+    buttons_per_row: i64,
     /// The WebLCDs server, while it runs.
     weblcds: Option<WebLcdHost>,
     /// The PID screen's panel. Its settings are in the active controller (the live session's, else
@@ -176,6 +184,9 @@ impl ArtisanApp {
             designer: None,
             transposer: None,
             alarm_table: None,
+            events_editor: None,
+            extra_devices_view: None,
+            buttons_per_row: BUTTONS_PER_ROW_DEFAULT,
             weblcds: None,
             pid_panel: PidPanel::default(),
             idle_pid: PidController::new(PidSettings::for_mode('C')),
@@ -338,6 +349,23 @@ impl ArtisanApp {
                 self.alarm_table = Some(AlarmTableView::new(state, SourceNames::default()));
                 self.screen = Screen::Alarms;
             }
+            Screen::Events => {
+                let state = EventsEditorState::new(self.palette.clone().unwrap_or_default(), self.buttons_per_row);
+                let [a, b, c, d, _] = artisan_events::event::DEFAULT_EVENT_TYPE_NAMES;
+                let names = [a, b, c, d].map(str::to_owned);
+                let view = EventsEditorView::new(state, names).with_path(self.prefs.palette_path.trim());
+                self.events_editor = Some(view);
+                self.screen = Screen::Events;
+            }
+            Screen::ExtraDevices => {
+                let [a, b, c, d, _] = artisan_events::event::DEFAULT_EVENT_TYPE_NAMES;
+                let labels = LabelContext {
+                    etypes: [a, b, c, d].map(str::to_owned),
+                    mode: if self.prefs.fahrenheit { "F" } else { "C" }.to_owned(),
+                };
+                self.extra_devices_view = Some(ExtraDevicesView::new(self.prefs.extra_devices.clone(), labels));
+                self.screen = Screen::ExtraDevices;
+            }
         }
     }
 
@@ -362,6 +390,8 @@ impl ArtisanApp {
         self.designer = None;
         self.transposer = None;
         self.alarm_table = None;
+        self.events_editor = None;
+        self.extra_devices_view = None;
     }
 
     /// Ends Roast Properties. Cancel changes nothing; Apply replaces the loaded profile, or on a
@@ -414,6 +444,28 @@ impl ArtisanApp {
         self.error = None;
     }
 
+    /// Ends the events editor. Apply makes the edited buttons and sliders the palette in use, for
+    /// the run in progress too (its sliders return to their minimum), and remembers the editor's
+    /// file. Back leaves the palette as it was.
+    fn finish_events(&mut self, state: EventsEditorState, path: String) {
+        self.close_tools();
+        if let Some(live) = self.live.as_mut() {
+            live.set_palette(state.palette.clone());
+        }
+        self.palette = Some(state.palette);
+        self.buttons_per_row = state.buttons_per_row;
+        self.prefs.palette_path = path;
+        self.error = None;
+    }
+
+    /// Ends the extra devices table. Apply stores the devices in the preferences; the next ON
+    /// records them. A run in progress keeps the devices it started with.
+    fn finish_extra_devices(&mut self, devices: ExtraDevices) {
+        self.close_tools();
+        self.prefs.extra_devices = devices;
+        self.error = None;
+    }
+
     /// Starts the WebLCDs server on the port in the preferences. A failure is reported and leaves
     /// it off.
     fn start_weblcds(&mut self) {
@@ -446,6 +498,7 @@ impl ArtisanApp {
         settings.bt_function = MathFormula::new(self.prefs.bt_function.clone());
         settings.delta_et_function = MathFormula::new(self.prefs.delta_et_function.clone());
         settings.delta_bt_function = MathFormula::new(self.prefs.delta_bt_function.clone());
+        artisan_ui_devices::recorder::apply_to(&self.prefs.extra_devices, &mut settings);
         let recorder = Recorder::new(built.device, Box::new(clock.clone()), settings);
         let mut session = LiveSession::new(recorder, Box::new(clock), built.period);
         session.set_keep_on(self.prefs.keep_on);
@@ -453,6 +506,7 @@ impl ArtisanApp {
         session.set_pid_output(built.output);
         session.set_palette(self.palette.clone().unwrap_or_default());
         session.set_allow_programs(self.prefs.allow_programs);
+        session.set_extra_devices(self.prefs.extra_devices.clone());
         if let Some(set) = self.alarms.clone() {
             session.set_alarms(set);
         }
@@ -844,7 +898,7 @@ impl ArtisanApp {
                     self.show_path = !self.show_path;
                 }
                 // Right to left: added last sits leftmost, so the bar reads Properties, Compare, Designer.
-                for screen in [Screen::Designer, Screen::Transpose, Screen::Compare, Screen::Properties, Screen::Pid, Screen::Alarms] {
+                for screen in [Screen::Designer, Screen::Transpose, Screen::Compare, Screen::Properties, Screen::Pid, Screen::Alarms, Screen::Events, Screen::ExtraDevices] {
                     if ui.add(egui::Button::new(screen.label()).frame(false)).clicked() {
                         self.open_screen(screen);
                     }
@@ -933,6 +987,8 @@ impl ArtisanApp {
             Some(Finished::Designed(profile)) => self.adopt_designed(profile),
             Some(Finished::Transposed(outcome)) => self.finish_transpose(outcome),
             Some(Finished::Alarms(state)) => self.finish_alarms(state),
+            Some(Finished::Events(state, path)) => self.finish_events(state, path),
+            Some(Finished::ExtraDevices(devices)) => self.finish_extra_devices(devices),
             None if back => self.open_screen(Screen::Roast),
             None => {}
         }
@@ -974,6 +1030,30 @@ impl ArtisanApp {
                     AlarmTableOutcome::Apply(state) => Some(Finished::Alarms(state)),
                     // Load and Save only change the editor's table and its file; Apply uses them.
                     AlarmTableOutcome::Loaded(_) | AlarmTableOutcome::Saved(_) | AlarmTableOutcome::Failed(_) => None,
+                }
+            }
+            Screen::Events => {
+                let dark = self.prefs.dark;
+                let view = self.events_editor.as_mut()?;
+                let mut outcome = None;
+                Frame::NONE
+                    .inner_margin(Margin::symmetric(16, 8))
+                    .show(ui, |ui| outcome = view.ui(ui, dark));
+                match outcome? {
+                    EventsEditorOutcome::Apply(state) => Some(Finished::Events(state, view.path().trim().to_owned())),
+                    // Load and Save only change the editor's palette and its file; Apply uses them.
+                    EventsEditorOutcome::Loaded(_) | EventsEditorOutcome::Saved(_) | EventsEditorOutcome::Failed(_) => None,
+                }
+            }
+            Screen::ExtraDevices => {
+                let dark = self.prefs.dark;
+                let view = self.extra_devices_view.as_mut()?;
+                let mut outcome = None;
+                Frame::NONE
+                    .inner_margin(Margin::symmetric(16, 8))
+                    .show(ui, |ui| outcome = view.ui(ui, dark));
+                match outcome? {
+                    ExtraDevicesOutcome::Apply(devices) => Some(Finished::ExtraDevices(devices)),
                 }
             }
             Screen::Pid => {
@@ -1550,6 +1630,9 @@ enum Finished {
     Designed(Profile),
     Transposed(Outcome),
     Alarms(AlarmDialogState),
+    /// The events editor's Apply, with the path in its file field.
+    Events(EventsEditorState, String),
+    ExtraDevices(ExtraDevices),
 }
 
 /// Sliders and custom buttons of the palette, in a slim bottom strip. Buttons and sliders
@@ -2154,6 +2237,56 @@ mod tests {
         // Back leaves them alone
         app.open_screen(Screen::Roast);
         assert_eq!(app.alarms.as_ref().map(AlarmSet::len), Some(1));
+    }
+
+    #[test]
+    fn events_editor_apply_makes_its_buttons_the_palette_in_use() {
+        let mut app = ArtisanApp::empty();
+        app.prefs.palette_path = "/tmp/in-use.apal".into();
+        app.open_screen(Screen::Events);
+        assert_eq!(app.screen, Screen::Events);
+        let view = app.events_editor.as_mut().expect("editor open");
+        assert_eq!(view.path(), "/tmp/in-use.apal");
+        assert!(view.buttons().is_empty());
+        view.add();
+        view.add();
+        let state = view.state();
+        app.finish_events(state, "/tmp/edited.apal".into());
+        assert_eq!(app.screen, Screen::Roast);
+        assert!(app.events_editor.is_none());
+        assert_eq!(app.palette.as_ref().map(|p| p.buttons.len()), Some(2));
+        assert_eq!(app.prefs.palette_path, "/tmp/edited.apal");
+    }
+
+    #[test]
+    fn events_editor_starts_from_the_palette_in_use_and_back_keeps_it() {
+        let mut app = ArtisanApp::empty();
+        let mut palette = Palette::default();
+        palette.buttons.push(Default::default());
+        app.palette = Some(palette);
+        app.open_screen(Screen::Events);
+        let view = app.events_editor.as_mut().expect("editor open");
+        assert_eq!(view.buttons().len(), 1);
+        view.add();
+        app.open_screen(Screen::Roast);
+        assert_eq!(app.palette.as_ref().map(|p| p.buttons.len()), Some(1));
+    }
+
+    #[test]
+    fn extra_devices_apply_goes_to_the_prefs_and_the_next_run_records_them() {
+        let mut app = ArtisanApp::empty();
+        app.open_screen(Screen::ExtraDevices);
+        let view = app.extra_devices_view.as_mut().expect("table open");
+        assert_eq!(view.add(), Some(0));
+        let mut devices = view.devices().clone();
+        devices.devices[0].expr1 = "Y2+10".into();
+        app.finish_extra_devices(devices);
+        assert_eq!(app.screen, Screen::Roast);
+        assert!(app.extra_devices_view.is_none());
+        assert_eq!(app.prefs.extra_devices.devices[0].expr1, "Y2+10");
+        // they survive a restart
+        let saved = app.prefs.apply(&artisan_settings::Settings::default());
+        assert_eq!(Prefs::from_settings(&saved).extra_devices, app.prefs.extra_devices);
     }
 
     #[test]

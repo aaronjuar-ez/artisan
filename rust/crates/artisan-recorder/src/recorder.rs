@@ -611,8 +611,11 @@ impl Recorder {
             &mut self.mon
         };
         if s.timex.is_empty() {
-            // a fresh series fixes the number of extra devices
-            s.extra = (0..extra.len()).map(|_| Extra::default()).collect();
+            // a fresh series fixes the number of extra devices: the configured ones (a virtual
+            // device reads nothing and gets its values from its formulas), or as many as the
+            // device delivers when that is more
+            let n = extra.len().max(settings.extra_math.len());
+            s.extra = (0..n).map(|_| Extra::default()).collect();
         }
 
         // realtime values the formulas see (Python RTtemp1/2, RTextratemp1/2, rateofchange1/2)
@@ -1316,6 +1319,27 @@ mod tests {
         };
         let out = r.push_sample(0.0, Some(100.0), Some(120.0), &[pair]);
         assert_eq!(out.extra, vec![(Some(50.0), None)]);
+    }
+
+    #[test]
+    fn virtual_devices_are_computed_without_device_channels() {
+        let mut s = settings();
+        s.extra_math = vec![crate::settings::ExtraDeviceMath {
+            virtual_device: true,
+            expression1: MathFormula::new("Y2+1".to_string()),
+            expression2: MathFormula::new(String::new()),
+        }];
+        let mut r = Recorder::new(
+            Box::new(Scripted {
+                samples: Vec::new().into_iter(),
+            }),
+            Box::new(ManualClock::new()),
+            s,
+        );
+        r.start_recording().unwrap();
+        let out = r.push_sample(0.0, Some(100.0), Some(120.0), &[]);
+        assert_eq!(out.extra, vec![(Some(121.0), None)]);
+        assert_eq!(r.extra_readings(0).map(|(a, _)| a.to_vec()), Some(vec![121.0]));
     }
 
     #[test]

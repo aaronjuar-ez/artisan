@@ -1284,3 +1284,109 @@ operations, coercions, colour parsing, `.apal` text), `src/labels.rs` (combo lab
 `src/file.rs` (one-palette `.apal` Load and Save), `src/view.rs` (the panel and its tests),
 `tests/python_events.rs` and `tests/gen_events_reference.py` with `tests/fixtures/python_events.json`.
 Regenerate the fixture with `python3 -I tests/gen_events_reference.py <repo root> tests/fixtures/python_events.json`.
+
+## Extra devices settings (artisan-ui-devices)
+
+Ports the "Extra Devices" tab of the Devices dialog (`src/artisanlib/devices.py`,
+`DeviceAssignmentDlg`) and the `ExtraDev` settings group. Crates: `artisan-settings`
+(`src/extra_devices.rs`, model and `.aset` I/O), `artisan-ui-devices` (`profile.rs`, `recorder.rs`,
+`labels.rs`, `colour.rs`, `view.rs`).
+
+### Public API
+
+- `artisan_settings::ExtraDevices`: `devices: Vec<ExtraDevice>` plus the column widths. Not a tuple
+  newtype: the flags past the last device (`nLCDS` = 10 lists) must be kept, see the first quirk below.
+  - `from_settings(&Settings)`, `write_settings(&mut Settings)`: the `ExtraDev/` keys.
+  - `from_lists(&ExtraDeviceLists)`, `to_lists()`: the list form that the settings and profiles share.
+  - `add()`, `delete(x)`, `delete_target(selected)`, `reset()`, `copy_text()`.
+- `artisan_settings::{device_choices, DeviceChoice, device_display_name, registry_name}`: the combo.
+- `artisan_ui_devices::profile::{from_profile(&Profile), write_profile(&ExtraDevices, &mut Profile)}`,
+  plus `encode_name` and `decode_name` (`encodeLocalStrict` and `decodeLocalStrict`).
+- `artisan_ui_devices::recorder::{extra_math(&ExtraDevices), apply_to(&ExtraDevices, &mut RecorderSettings)}`.
+- `artisan_ui_devices::ExtraDevicesView::new(ExtraDevices, LabelContext)`, then
+  `ui(&mut self, &mut egui::Ui, dark: bool) -> Option<ExtraDevicesOutcome>`, where
+  `ExtraDevicesOutcome::Apply(ExtraDevices)`.
+- `artisan_ui_devices::LabelContext { etypes: [String; 4], mode: String }`: the `{0}`..`{4}` placeholders.
+
+### Storage
+
+- Group `ExtraDev` in the `.aset` (`main.py` `setExtraDeviceSettings`). Keys: `extradevices`,
+  `extraname1/2`, `extramathexpression1/2`, `extradevicecolor1/2`, `extraLCDvisibility1/2`,
+  `extraCurveVisibility1/2`, `extraDelta1/2`, `extraFill1/2`, `devicetablecolumnwidths`.
+- Lists of two or more elements are plain comma text; one element is `@Variant`; empty is `@Invalid()`.
+  The shared `artisan-settings` value layer already does this.
+- Profile (`.alog`) keys have the same names. They are written with `unicode_escape` text for labels,
+  formulas and colours.
+- The shipped `.aset` files that have an `ExtraDev` group (138 of the 265) are checked in `artisan-settings/tests/extra_devices.rs`. Keys present in a file come back
+  unchanged, with one padding case (see below). Keys absent from a file come back as their defaults.
+
+### Python quirks (as ported or left as they are)
+
+1. The flag lists are always `nLCDS` (10) long, but there is one device row per entry in the other
+   lists. A flag past the device count is live: `delextradevice` (`devices.py:3290-3305`) pops at `x`
+   and pads at the end, so a spare flag moves into a row after a delete. `profile1.alog` has
+   `extraLCDvisibility1[9] = True` with six devices. The model keeps those spare slots for this reason.
+2. Default flags differ by path. `addDevice` (`main.py:14425`) sets the new LCD flags to True.
+   `delextradevice` (`devices.py:3291`), `ensureCorrectExtraDeviceListLength` and `resetExtraDevices`
+   pad with LCD False. The model uses `Slot::ADDED` and `Slot::PADDING` accordingly.
+3. `addDevice` always appends device 25 (`+Virtual`) (`main.py:14406-14408`). The Add button is
+   disabled at `nLCDS` devices (`enableDisableAddDeleteButtons`), but `addDevice` itself does not check.
+4. Load clamps device ids: out of range, or `NONE` (18), becomes 25 (`main.py:15341`). A profile
+   does not clamp (`setProfile`), so the profile path keeps the raw id. The panel shows `Virtual` for
+   a `NONE` or out-of-range id, and Apply stores 25, as `savedevicetable` writes back from the combo.
+5. A hidden registry device (`-` prefix, for example id 19 `-ARDUINOTC4`) is not in the combo. The
+   row is built with `setCurrentIndex(devices.index(dev_name))` (`devices.py:2889`), which raises. The
+   row-loop handler logs it and skips the row (`devices.py:2999-3000`). The next `savedevicetable` then
+   reads a missing cell and aborts. The Rust panel lists the stored name instead, so the row shows what is saved.
+6. The combo offers 201 entries: every registry device except `-` and `NONE`, with `+` dropped and
+   sorted by name (`devices.py:2865-2870`). No name appears both plain and with `+`, so the id lookup
+   is unambiguous.
+7. `setProfile` truncates label and formula lists to `nLCDS` (`main.py:15651-15657`). Labels for
+   devices 11 and above are then padded with `Extra 1` and `Extra 2`. The Rust `profile::from_profile`
+   keeps every label. This is a deliberate difference, not ported.
+8. Profile labels, formulas and colours are `unicode_escape` text (`main.py:16990`, `decodeLocalStrict`
+   at `main.py:15651`). `encode_name` and `decode_name` mirror that. A malformed escape gives the
+   default, as Python's exception does.
+9. "Copy Table" (`devices.py:3029-3110`) writes `color1Button.palette().button().color()`, which is the
+   Qt button palette colour, not the stored `extradevicecolor1`. The stored colour is what the Rust
+   copy writes, so the two differ. Python's alt-click copy uses prettytable; this port does not.
+10. Python applies every edit at once (`savedevicetable`, `updateLCDvisibility*`). The panel keeps its
+    edits until Apply, as the Alarms panel does.
+11. Python does not check formulas or colours in this tab (`devices.py:3355-3358`). A formula that does
+    not parse is marked "Does not parse" in the panel, using `artisan_mathexpr::Expr::parse`. The
+    recorder evaluates such a formula to -1.
+12. `resetExtraDevices` keeps `devicetablecolumnwidths` (`main.py:14804-14839`). The model does the same.
+
+### Left out
+
+- The Phidget, Yocto, Modbus and S7 per-device tabs (out of scope).
+- "Help" for the extra-device table (opens Python's help page).
+- Python's per-row colour dialog and the contrast check (`checkColors`, `devices.py:3507`). The colour is typed text.
+- The Python colour dialog's alpha handling. Colours are stored as typed, with `#rrggbbaa` accepted.
+- Writing the `NONE` device. An extra device cannot be `NONE`, as in Python.
+
+## Events and extra devices in the app (artisan-gui)
+
+The two editors above are tool screens of the app: **Events** (`ARTISAN_GUI_SCREEN=events`,
+![](docs/events_editor.png), ![](docs/events_sliders.png)) and **Extras**
+(`ARTISAN_GUI_SCREEN=extras`, ![](docs/extra_devices_editor.png)).
+
+- Events opens on the palette in use (the one loaded from the preferences' palette file), with
+  that file in its path field. Apply makes the edited buttons and sliders the palette in use, for
+  a run in progress too (its sliders return to their minimum), and stores the path field as the
+  palette file. Load and Save only change the editor and its file. Back leaves the palette alone.
+  Buttons per row is kept for the session only; the palette strip does not wrap by it yet.
+- Extras opens on the extra devices in the preferences, which are read and written under
+  Artisan's own `ExtraDev/` keys, so an Artisan `.aset` file's devices show up. Apply stores them
+  in the preferences; the next ON records them. A run in progress keeps the devices it started
+  with (Python changes them at once).
+- A run sets the recorder's `extra_math` from the devices, draws their curves with the device
+  labels, colours, curve visibility and delta-axis flags (as a loaded profile's are drawn), and
+  saves the device keys (`extradevices`, `extraname1`, ... `extraFill2`) with the recorded
+  `extratimex`/`extratemp1`/`extratemp2`.
+- Recorder change: a fresh series has as many extra devices as are configured, or as the device
+  delivers when that is more. Before, it only had the device's channels, so a `+Virtual` device
+  (which reads nothing and is computed from its formulas) was never computed. Python samples one
+  entry per configured extra device, with `-1` from a virtual one before its formula runs.
+- Only virtual devices produce values: the other device types in the combo have no driver for
+  their extra channels in the app yet, so their curves stay empty (`-1`).

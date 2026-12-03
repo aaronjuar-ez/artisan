@@ -114,6 +114,17 @@ impl EventsEditorView {
         }
     }
 
+    /// Starts the panel's file field on `path`, for example the palette file in use.
+    pub fn with_path(mut self, path: impl Into<String>) -> Self {
+        self.path = path.into();
+        self
+    }
+
+    /// The text in the panel's file field.
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
     /// The state Apply returns: the palette as it would be saved, with the sliders coerced.
     pub fn state(&self) -> EventsEditorState {
         let mut sliders = self.sliders.clone();

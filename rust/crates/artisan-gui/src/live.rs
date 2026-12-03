@@ -29,6 +29,7 @@ use artisan_pyliteral::Value;
 use artisan_recorder::{Readout as RecorderReadout, Recorder, RecorderSettings, TickOutput};
 
 use artisan_pid::Gains;
+use artisan_ui_devices::ExtraDevices;
 use artisan_ui_pid::{PidController, PidEvent, PidOutput, PidSettings, SvMode};
 use artisan_units::{convert_temp, TempUnit};
 
@@ -112,6 +113,8 @@ pub struct LiveSession {
     clock: Box<dyn Clock>,
     scheduler: TickScheduler,
     log: Log,
+    /// The extra devices this run records, for their labels, colours and curve flags.
+    extra_devices: ExtraDevices,
     palette: Palette,
     slider_values: Vec<f64>,
     specials: EventList,
@@ -181,6 +184,7 @@ impl LiveSession {
             clock,
             scheduler: TickScheduler::new(period),
             log: Log::default(),
+            extra_devices: ExtraDevices::default(),
             palette: Palette::default(),
             slider_values: Vec::new(),
             specials: EventList::new(),
@@ -316,6 +320,12 @@ impl LiveSession {
     #[cfg(test)]
     pub fn silent_alarms(&self) -> bool {
         self.silent_alarms
+    }
+
+    /// Sets the extra devices whose curves the view draws and the saved profile lists. Their
+    /// formulas go to the recorder through its settings, before the session starts.
+    pub fn set_extra_devices(&mut self, devices: ExtraDevices) {
+        self.extra_devices = devices;
     }
 
     /// Allows or forbids actions that start external programs.
@@ -1273,6 +1283,9 @@ impl LiveSession {
     /// Mark events and the special events for `.alog` output, as one profile.
     pub fn profile(&self) -> Profile {
         let mut profile = self.recorder.to_profile();
+        if !self.extra_devices.devices.is_empty() {
+            artisan_ui_devices::profile::write_profile(&self.extra_devices, &mut profile);
+        }
         self.pid.save_profile(&mut profile);
         let mut fixed: Vec<String> = profile.data.keys().cloned().collect();
         let fields = EventProfile {
@@ -1291,6 +1304,25 @@ impl LiveSession {
             }
         }
         profile
+    }
+
+    /// The extra-device curves of the log, drawn as a loaded profile's are: the devices' labels,
+    /// colours and curve flags with the logged channels, times shifted by `origin`.
+    fn extra_view(&self, origin: f64) -> Vec<crate::extras::ExtraCurve> {
+        let n = self.extra_devices.devices.len().min(self.log.extra1.len());
+        if n == 0 {
+            return Vec::new();
+        }
+        fn floats(v: &[f64]) -> Value {
+            Value::List(v.iter().map(|&x| Value::Float(x)).collect())
+        }
+        let mut p = Profile::default();
+        artisan_ui_devices::profile::write_profile(&self.extra_devices, &mut p);
+        p.set("mode", Value::Str(self.mode_char().to_string()));
+        p.set("extratimex", Value::List(vec![floats(&self.log.t); n]));
+        p.set("extratemp1", Value::List(self.log.extra1[..n].iter().map(|v| floats(v)).collect()));
+        p.set("extratemp2", Value::List(self.log.extra2[..n].iter().map(|v| floats(v)).collect()));
+        crate::extras::extra_curves(&p, origin)
     }
 
     /// Writes the run as `.alog`. Errors if nothing has been sampled.
@@ -1317,7 +1349,8 @@ impl LiveSession {
             Log::nan(&self.log.delta_bt),
             self.recorder.timeindex(),
         );
-        Some(view.with_special_events(self.specials.as_slice()))
+        let extras = self.extra_view(view.origin);
+        Some(RoastView { extras, ..view }.with_special_events(self.specials.as_slice()))
     }
 
     /// Latest values for the readout strip. `unit` is the degree label for the mode.
@@ -1452,6 +1485,38 @@ pub(crate) mod tests {
             RecorderSettings::new(TempMode::C, 1.0),
         );
         (LiveSession::new(recorder, Box::new(clock.clone()), Duration::from_secs(1)), clock)
+    }
+
+    #[test]
+    fn virtual_extra_devices_are_recorded_drawn_and_saved() {
+        let mut devices = artisan_ui_devices::ExtraDevices::default();
+        devices.add();
+        devices.devices[0].expr1 = "Y2+10".into();
+        devices.devices[0].name1 = "BT+10".into();
+        devices.devices[0].curve2 = false;
+        let clock = ManualClock::new();
+        let device = SimulatorDevice::new(&profile(), Box::new(clock.clone()), 1.0).unwrap();
+        let mut settings = RecorderSettings::new(TempMode::C, 1.0);
+        artisan_ui_devices::recorder::apply_to(&devices, &mut settings);
+        let recorder = Recorder::new(Box::new(device), Box::new(clock.clone()), settings);
+        let mut s = LiveSession::new(recorder, Box::new(clock.clone()), Duration::from_secs(1));
+        s.set_extra_devices(devices);
+        s.apply(Effect::StartRecording).unwrap();
+        for _ in 0..3 {
+            step(&mut s, &clock);
+        }
+        let view = s.view("run").unwrap();
+        assert_eq!(view.extras.len(), 1, "the hidden second channel is left out");
+        assert_eq!(view.extras[0].label, "BT+10");
+        assert_eq!(view.extras[0].t, view.t);
+        for (extra, bt) in view.extras[0].values.iter().zip(&view.bt) {
+            assert!((extra - (bt + 10.0)).abs() < 1e-9, "{extra} vs {bt}");
+        }
+        let saved = s.profile();
+        let listed = |key: &str| saved.get(key).and_then(Value::as_seq).map(<[_]>::len);
+        assert_eq!(listed("extradevices"), Some(1));
+        assert_eq!(listed("extratemp1"), Some(1));
+        assert_eq!(saved.get("extraname1").and_then(Value::as_seq).and_then(|v| v[0].as_str()), Some("BT+10"));
     }
 
     /// Advances the clock one second and polls once.

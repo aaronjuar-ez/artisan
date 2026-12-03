@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use artisan_settings::{AppSettings, Mode, Settings};
+use artisan_settings::{AppSettings, ExtraDevices, Mode, Settings};
 use artisan_ui_pid::PidSettings;
 
 use crate::device::{Source, SPEEDS};
@@ -58,6 +58,8 @@ pub struct Prefs {
     pub delta_bt_function: String,
     /// Keep ON (`KeepON`): switch ON again after OFF.
     pub keep_on: bool,
+    /// The extra devices, under Artisan's own `ExtraDev/` keys.
+    pub extra_devices: ExtraDevices,
 }
 
 impl Default for Prefs {
@@ -86,6 +88,7 @@ impl Default for Prefs {
             delta_et_function: String::new(),
             delta_bt_function: String::new(),
             keep_on: false,
+            extra_devices: ExtraDevices::default(),
         }
     }
 }
@@ -124,6 +127,7 @@ impl Prefs {
             delta_et_function: app.delta_et_function.clone(),
             delta_bt_function: app.delta_bt_function.clone(),
             keep_on: app.keep_on,
+            extra_devices: ExtraDevices::from_settings(s),
         }
     }
 
@@ -160,6 +164,7 @@ impl Prefs {
         out.set_bool("Gui/weblcds_on", self.weblcds_on);
         out.set_i64("Gui/weblcds_port", i64::from(self.weblcds_port));
         out.set_bool("Gui/weblcds_alerts", self.weblcds_alerts);
+        self.extra_devices.write_settings(&mut out);
         out
     }
 
@@ -246,6 +251,13 @@ mod tests {
             delta_et_function: String::new(),
             delta_bt_function: "x * 1.1".into(),
             keep_on: true,
+            extra_devices: {
+                let mut devices = ExtraDevices::default();
+                devices.add();
+                devices.devices[0].name1 = "Inlet".into();
+                devices.devices[0].expr2 = "Y1-Y2".into();
+                devices
+            },
         };
         prefs.save(&path).unwrap();
         assert_eq!(Prefs::load(&path), prefs);
