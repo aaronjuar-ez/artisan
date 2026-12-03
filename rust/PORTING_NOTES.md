@@ -872,9 +872,11 @@ GUI integration (artisan-gui `web_lcd.rs`):
   - The `popup(<m>[,<t>])` command (main.py:10068 and :10076) also goes through
     `showAlarmPopup`, so it also reaches the WebLCD clients when the setting is
     on. Ported: `Op::Popup` queues it with its timeout.
+- Ported later: OFF sends dashes for BT and ET (`updateWebLCDs(bt=resLCD,
+  et=resLCD)`, canvas.py:13213; one decimal, so `-.-`), and a new run's ON sends
+  the timer `00:00` first, as `reset()` does (canvas.py:7713, run by OnMonitor
+  at 12945).
 - Not ported yet (same function, outside this change):
-  - The reset to dashes when monitoring stops (`updateWebLCDs(bt=resLCD,
-    et=resLCD)`, canvas.py:13213) and the `00:00` reset (canvas.py:7713).
   - The desktop alarm popup is a modal `ArtisanMessageBox` (canvas.py:4177-4180).
     The GUI shows popup alarms only on the message line, as before.
 

@@ -543,6 +543,9 @@ impl ArtisanApp {
             match self.new_session() {
                 Ok(mut session) => {
                     session.carry_pid(pid_on);
+                    if let Some(host) = self.weblcds.as_ref() {
+                        host.push(&web_lcd::reset_values());
+                    }
                     self.live.insert(session).apply(effect)
                 }
                 Err(e) => Err(e),
@@ -571,6 +574,9 @@ impl ArtisanApp {
             self.prefs.keep_on = live.keep_on();
         }
         if self.was_monitoring && !monitoring {
+            if let Some(host) = self.weblcds.as_ref() {
+                host.push(&web_lcd::off_values());
+            }
             self.autosave_roast();
             // OffMonitorCloseDown: with Keep ON and more than 10 samples, ON again after 300 ms.
             if self.prefs.keep_on && self.live.as_ref().is_some_and(|l| l.sample_count() > 10) {

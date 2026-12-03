@@ -68,6 +68,17 @@ pub fn sample_values(readout: &Readout) -> LcdValues {
     )
 }
 
+/// The readings reset to dashes when monitoring stops (OffMonitor, canvas.py:13210-13213). The
+/// timer is left as it is.
+pub fn off_values() -> LcdValues {
+    update_web_lcds(Some(dashes()), Some(dashes()), None, false, None)
+}
+
+/// The timer reset to `00:00` by `reset()` (canvas.py:7713), which ON runs before monitoring.
+pub fn reset_values() -> LcdValues {
+    update_web_lcds(None, None, Some("00:00".to_owned()), false, None)
+}
+
 /// A popup for the clients, as `showAlarmPopup` sends it: the text with no title, and the
 /// timeout in seconds (an alarm's is [`ALARM_POPUP_TIMEOUT`]). For an alarm `text` is the whole alarm
 /// string, `#` parts included, as Python sends it.
@@ -162,6 +173,12 @@ mod tests {
         assert_eq!(monitoring.time, None);
         assert_eq!(monitoring.bt.as_deref(), Some("150.0"));
         assert_eq!(monitoring.to_json(), r#"{"data":{"bt":"150.0","et":"160.0"}}"#);
+    }
+
+    #[test]
+    fn off_resets_the_readings_and_reset_the_timer() {
+        assert_eq!(off_values().to_json(), r#"{"data":{"bt":"-.-","et":"-.-"}}"#);
+        assert_eq!(reset_values().to_json(), r#"{"data":{"time":"00:00"}}"#);
     }
 
     #[test]
