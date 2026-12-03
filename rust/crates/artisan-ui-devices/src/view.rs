@@ -328,7 +328,6 @@ mod tests {
             delta2: vec![false, true, false, false],
             fill1: vec![0, 0, 40, 0],
             fill2: vec![0, 0, 0, 100],
-            ..ExtraDeviceLists::default()
         })
     }
 
