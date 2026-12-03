@@ -1811,17 +1811,24 @@ keys, written after `AppSettings` so the five keys both own end with the edited 
 ![](docs/events_config.png). Apply keeps them with the palette. What uses them:
 - the event type names: the Buttons and Sliders tabs, the Extras label placeholders `{0}`..`{3}`,
   and the `etypes` of a run's saved profile (with the fifth, `--`);
-- auto CHARGE and auto DROP and their modes (1 sensitive, else standard): the recorder settings of
-  the next run. The `autoCharge(...)`/`autoDrop(...)` commands still switch them during a run.
+- auto CHARGE and auto DROP and their modes (1 sensitive, else standard), the CHARGE timer and its
+  period, and mark TP: the recorder settings. A new run starts with them, and Apply changes them
+  in a run in progress too, as Python's dialog sets the flags at once; the CHARGE timer is read
+  at START, so it takes effect at the next START. The `autoCharge(...)`/`autoDrop(...)` commands
+  still switch auto CHARGE and DROP during a run.
+- the CHARGE timer: the session polls it before each sample (Python fires it from the event
+  loop), and while it counts down the readout's Time cell is "CHARGE in" with the seconds left,
+  `00:00` in the second it fires (`updateLCDtime`). Python colours the LCD red; the chrome here
+  stays monochrome. The CHARGE button's action is not run on a timer CHARGE, as for auto CHARGE.
+- mark TP only gates the recorder's TurningPoint event; the chart draws no TP marker.
 
 Kept and edited but not used yet: the event marker style, clamping, descriptions and label
-length, annotations, Show on BT, the event button, the CHARGE timer, mark TP, MET and the time
-guide. The chart draws its own event lines and annotations (DESIGN.md).
+length, annotations, Show on BT, the event button, MET and the time guide. The chart draws its own event lines and annotations (DESIGN.md).
 
 ## Statistics line modes 2 and 3 (energy)
 `artisan-roast-properties::energy_line` ports the statistics line for `statisticsmode` 2
 (total energy and CO2 of the batch) and 3 (energy and CO2 of the roast only). Modes 0 and 1 are
-in `artisan-profile`'s `stats`; that module's docs still say modes 2 and 3 are not ported.
+in `artisan-profile`'s `stats`. The app shows both (see "Palette rows and the statistics mode").
 
 ### Public API
 - `energy_statistics_line(profile: &IndexMap<String, Value>, settings: &EnergySettings,

@@ -488,6 +488,8 @@ impl LiveSession {
         if !self.recorder.is_monitoring() {
             return Ok(false);
         }
+        // Python fires the CHARGE timer from the event loop, between readings
+        let _ = self.recorder.poll_charge_timer();
         if !self.scheduler.due(self.clock.now()) {
             return Ok(false);
         }
@@ -1439,6 +1441,19 @@ impl LiveSession {
         (readout, temp_unit(self.mode_char()))
     }
 
+    /// Seconds left on the CHARGE timer while it counts down, `Some(0.0)` in the second it fires;
+    /// `None` when the time since CHARGE is shown.
+    pub fn charge_timer_remaining(&self) -> Option<f64> {
+        self.recorder.charge_timer_remaining()
+    }
+
+    /// Changes the recorder settings in place.
+    pub fn update_recorder_settings(&mut self, change: impl FnOnce(&mut RecorderSettings)) {
+        let mut settings = self.recorder.settings().clone();
+        change(&mut settings);
+        self.recorder.set_settings(settings);
+    }
+
     /// The extra-device LCDs the devices show (`extraLCDvisibility1/2`): each channel's label,
     /// with Python's `{0}`..`{4}` placeholders filled, and its latest logged value (`None` for a
     /// dropout or before the first sample).
@@ -1579,6 +1594,26 @@ pub(crate) mod tests {
             RecorderSettings::new(TempMode::C, 1.0),
         );
         (LiveSession::new(recorder, Box::new(clock.clone()), Duration::from_secs(1)), clock)
+    }
+
+    #[test]
+    fn the_charge_timer_counts_down_and_marks_charge() {
+        let (mut s, clock) = session();
+        s.update_recorder_settings(|r| {
+            r.auto_charge = false;
+            r.charge_timer = true;
+            r.charge_timer_period = 3;
+        });
+        assert_eq!(s.charge_timer_remaining(), None);
+        s.apply(Effect::StartRecording).unwrap();
+        step(&mut s, &clock);
+        assert_eq!(s.charge_timer_remaining(), Some(2.0));
+        assert_eq!(s.recorder().timeindex()[0], -1);
+        step(&mut s, &clock);
+        step(&mut s, &clock);
+        step(&mut s, &clock);
+        assert!(s.recorder().timeindex()[0] > -1, "the timer set CHARGE");
+        assert_eq!(s.charge_timer_remaining(), None);
     }
 
     #[test]

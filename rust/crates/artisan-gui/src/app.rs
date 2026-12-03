@@ -453,11 +453,13 @@ impl ArtisanApp {
     /// The Config tab's values are kept in the preferences; the next ON uses the auto CHARGE and
     /// DROP switches and the event type names.
     fn finish_events(&mut self, state: EventsEditorState, path: String, config: EventsConfig) {
-        self.prefs.events_config = config;
         self.close_tools();
         if let Some(live) = self.live.as_mut() {
             live.set_palette(state.palette.clone());
+            // Python's Events dialog sets these flags at once; the CHARGE timer is read at START
+            live.update_recorder_settings(|s| apply_events_config(&config, s));
         }
+        self.prefs.events_config = config;
         self.palette = Some(state.palette);
         self.prefs.buttons_per_row = state.buttons_per_row;
         self.prefs.palette_path = path;
@@ -505,11 +507,7 @@ impl ArtisanApp {
         settings.delta_et_function = MathFormula::new(self.prefs.delta_et_function.clone());
         settings.delta_bt_function = MathFormula::new(self.prefs.delta_bt_function.clone());
         artisan_ui_devices::recorder::apply_to(&self.prefs.extra_devices, &mut settings);
-        let events = &self.prefs.events_config;
-        settings.auto_charge = events.auto_charge;
-        settings.auto_drop = events.auto_drop;
-        settings.auto_charge_mode = sensitivity(events.auto_charge_mode);
-        settings.auto_drop_mode = sensitivity(events.auto_drop_mode);
+        apply_events_config(&self.prefs.events_config, &mut settings);
         let mut recorder = Recorder::new(built.device, Box::new(clock.clone()), settings);
         recorder.restore_channel_tare(&self.prefs.channel_tare);
         let mut session = LiveSession::new(recorder, Box::new(clock), built.period);
@@ -1278,17 +1276,22 @@ impl ArtisanApp {
         replay: Option<&str>,
     ) {
         let extras = self.live.as_ref().map(LiveSession::extra_lcds).unwrap_or_default();
+        // Before CHARGE the CHARGE timer counts down in place of the time (updateLCDtime)
+        let countdown = self.live.as_ref().and_then(LiveSession::charge_timer_remaining);
         let p = theme::palette(self.prefs.dark);
         let bg_text = |v: Option<f64>| format!("BG {}", reading(v, 1));
         let cells = [
             (format!("ET {unit}"), reading(r.et, 1), background.map(|b| bg_text(b.et))),
             (format!("BT {unit}"), reading(r.bt, 1), background.map(|b| bg_text(b.bt))),
             ("\u{0394}BT \u{00b0}/min".to_owned(), reading(r.ror, 1), None),
-            (
-                "Time".to_owned(),
-                r.elapsed.map_or(format::EMPTY.to_owned(), format::format_mmss),
-                None,
-            ),
+            match countdown {
+                Some(left) => ("CHARGE in".to_owned(), format::format_mmss(left), None),
+                None => (
+                    "Time".to_owned(),
+                    r.elapsed.map_or(format::EMPTY.to_owned(), format::format_mmss),
+                    None,
+                ),
+            },
         ];
         let extra_cells = extras.iter().map(|(label, v)| (label.clone(), reading(*v, 1), None));
         ui.vertical(|ui| {
@@ -1656,6 +1659,18 @@ fn projection_points(curve: Option<&Curve>, origin: f64) -> Vec<[f64; 2]> {
 }
 
 /// Python's auto CHARGE/DROP mode: 1 is sensitive, anything else standard.
+/// The Events Config settings the recorder reads: autoCHARGE/DROP with their sensitivity, the
+/// CHARGE timer (read at START) and mark TP.
+fn apply_events_config(events: &EventsConfig, settings: &mut RecorderSettings) {
+    settings.auto_charge = events.auto_charge;
+    settings.auto_drop = events.auto_drop;
+    settings.auto_charge_mode = sensitivity(events.auto_charge_mode);
+    settings.auto_drop_mode = sensitivity(events.auto_drop_mode);
+    settings.charge_timer = events.charge_timer;
+    settings.charge_timer_period = events.charge_timer_period;
+    settings.mark_tp = events.mark_tp;
+}
+
 fn sensitivity(mode: i64) -> artisan_recorder::Sensitivity {
     if mode == 1 {
         artisan_recorder::Sensitivity::Sensitive
@@ -2362,8 +2377,13 @@ mod tests {
         app.prefs.events_config.auto_charge = false;
         app.prefs.events_config.auto_drop_mode = 1;
         app.prefs.events_config.etype_names[2] = "Gas".into();
+        app.prefs.events_config.charge_timer = true;
+        app.prefs.events_config.charge_timer_period = 90;
+        app.prefs.events_config.mark_tp = false;
         let session = app.new_session().unwrap();
         let settings = session.recorder().settings();
+        assert!(settings.charge_timer && !settings.mark_tp);
+        assert_eq!(settings.charge_timer_period, 90);
         assert!(!settings.auto_charge);
         assert!(settings.auto_drop);
         assert_eq!(settings.auto_drop_mode, artisan_recorder::Sensitivity::Sensitive);
