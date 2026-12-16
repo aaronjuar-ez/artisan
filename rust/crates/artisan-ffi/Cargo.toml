@@ -1,0 +1,31 @@
+[package]
+name = "artisan-ffi"
+description = "UniFFI bindings of the Artisan core for the iOS app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["lib", "staticlib", "cdylib"]
+name = "artisan_ffi"
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+artisan-profile = { path = "../artisan-profile" }
+artisan-pyliteral = { path = "../artisan-pyliteral" }
+artisan-signal = { path = "../artisan-signal" }
+artisan-units = { path = "../artisan-units" }
+artisan-devices = { path = "../artisan-devices" }
+artisan-ble = { path = "../artisan-ble" }
+artisan-recorder = { path = "../artisan-recorder" }
+serde_json.workspace = true
+thiserror.workspace = true
+uniffi = "0.29"

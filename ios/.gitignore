@@ -1,0 +1,6 @@
+ArtisanKit/Frameworks/
+ArtisanKit/.build/
+ArtisanKit/.swiftpm/
+build/
+*.xcodeproj
+DerivedData/
