@@ -1,0 +1,15 @@
+[package]
+name = "artisan-ui-devices"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+artisan-mathexpr = { path = "../artisan-mathexpr" }
+artisan-profile = { path = "../artisan-profile" }
+artisan-pyliteral = { path = "../artisan-pyliteral" }
+artisan-recorder = { path = "../artisan-recorder" }
+artisan-settings = { path = "../artisan-settings" }
+artisan-ui = { path = "../artisan-ui" }
+egui = { version = "0.37.0", default-features = false, features = ["default_fonts"] }

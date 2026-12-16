@@ -1,0 +1,181 @@
+{
+ "drop": 1451,
+ "cases": [
+  {
+   "name": "same",
+   "expect": {
+    "et": 0.0,
+    "bt": 0.0
+   }
+  },
+  {
+   "name": "offset",
+   "offset": 3.0,
+   "expect": {
+    "et": 3.0,
+    "bt": 3.0
+   }
+  },
+  {
+   "name": "wave",
+   "offset": 1.5,
+   "amp": 4.0,
+   "expect": {
+    "et": 3.086194517310256,
+    "bt": 2.128402522698366
+   }
+  },
+  {
+   "name": "shift_late",
+   "shift": 37.5,
+   "offset": 2.0,
+   "amp": 1.0,
+   "expect": {
+    "et": 2.070755474126823,
+    "bt": 2.055680692145504
+   }
+  },
+  {
+   "name": "shift_early",
+   "shift": -61.25,
+   "amp": 2.0,
+   "expect": {
+    "et": 1.4044448010948078,
+    "bt": 0.7022224005474049
+   }
+  },
+  {
+   "name": "other_drop_b",
+   "drop_b": 1411,
+   "amp": 3.0,
+   "expect": {
+    "et": 4.635976449509195,
+    "bt": 6.783906797705423
+   }
+  },
+  {
+   "name": "bt_limit_low",
+   "bt_limit": 100.0,
+   "amp": 2.5,
+   "expect": {
+    "et": 1.767914838441201,
+    "bt": 0.8839574192206002
+   }
+  },
+  {
+   "name": "bt_limit_high",
+   "bt_limit": 300.0,
+   "amp": 2.5,
+   "expect": {
+    "et": 1.3841187124246517,
+    "bt": 0.6920593562123258
+   }
+  },
+  {
+   "name": "bt_limit_exact",
+   "bt_limit": 189.74350823,
+   "amp": 1.0,
+   "expect": {
+    "et": 0.7048891339078832,
+    "bt": 0.3524445669539409
+   }
+  },
+  {
+   "name": "fg_dropouts",
+   "fg_dropouts": [
+    1448,
+    1401,
+    1400,
+    1251
+   ],
+   "amp": 2.0,
+   "expect": {
+    "et": 1.1072949699397157,
+    "bt": 0.553647484969872
+   }
+  },
+  {
+   "name": "bg_dropouts",
+   "bg_dropouts": [
+    1449,
+    1381,
+    1151,
+    0,
+    1
+   ],
+   "offset": 1.0,
+   "expect": {
+    "et": 1.0003329999227377,
+    "bt": 1.0001074427978747
+   }
+  },
+  {
+   "name": "bg_cut",
+   "cut": [
+    1201,
+    1456
+   ],
+   "drop_b": 250,
+   "amp": 2.0,
+   "expect": {
+    "et": 1.414455104330458,
+    "bt": 0.7072275521652298
+   }
+  },
+  {
+   "name": "bg_cut_short",
+   "cut": [
+    1421,
+    1452
+   ],
+   "drop_b": 25,
+   "offset": -2.0,
+   "expect": {
+    "et": 2.169010011472095,
+    "bt": 1.5909709147820503
+   }
+  },
+  {
+   "name": "early_drop",
+   "drop": 900,
+   "drop_b": 950,
+   "amp": 1.0,
+   "expect": {
+    "et": 5.5772617147361245,
+    "bt": 23.210121177368052
+   }
+  },
+  {
+   "name": "drop_one",
+   "drop": 1,
+   "expect": {
+    "et": null,
+    "bt": null
+   }
+  },
+  {
+   "name": "drop_at_min",
+   "drop": 836,
+   "expect": {
+    "et": 53.44971251461262,
+    "bt": 44.568507013994626
+   }
+  },
+  {
+   "name": "drop_b_out_of_range",
+   "drop_b": 1738,
+   "expect": {
+    "et": null,
+    "bt": null
+   }
+  },
+  {
+   "name": "drop_unset",
+   "drop": 0,
+   "expect": {
+    "et": null,
+    "bt": null
+   }
+  }
+ ]
+}

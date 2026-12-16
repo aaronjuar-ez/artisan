@@ -1,0 +1,1016 @@
+{
+ "profile": "src/test/data/profile1.alog",
+ "cases": [
+  {
+   "name": "m0_default",
+   "statisticsmode": 0,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {},
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": "MET=213.6C   RoR=12.6C/min   AUC=541C*min   FC=1:39min",
+   "errors": 0
+  },
+  {
+   "name": "m0_lcd_off",
+   "statisticsmode": 0,
+   "flags3": true,
+   "lcd": false,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {},
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": "MET=214C   RoR=12.6C/min   AUC=541C*min   FC=1:39min",
+   "errors": 0
+  },
+  {
+   "name": "m0_auc_charge",
+   "statisticsmode": 0,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 0,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {},
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": "MET=213.6C   RoR=12.6C/min   AUC=556C*min   FC=1:39min",
+   "errors": 0
+  },
+  {
+   "name": "m0_auc_dry_end",
+   "statisticsmode": 0,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 2,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {},
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": "MET=213.6C   RoR=12.6C/min   AUC=479C*min   FC=1:39min",
+   "errors": 0
+  },
+  {
+   "name": "m0_auc_fcs",
+   "statisticsmode": 0,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 3,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {},
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": "MET=213.6C   RoR=12.6C/min   AUC=163C*min   FC=1:39min",
+   "errors": 0
+  },
+  {
+   "name": "m0_auc_base_from_bt",
+   "statisticsmode": 0,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": true,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {},
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": "MET=213.6C   RoR=12.6C/min   AUC=776C*min   FC=1:39min",
+   "errors": 0
+  },
+  {
+   "name": "m0_auc_base_from_bt_charge",
+   "statisticsmode": 0,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 0,
+    "base_from_bt": true,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {},
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": "MET=213.6C   RoR=12.6C/min   AUC=25C*min   FC=1:39min",
+   "errors": 0
+  },
+  {
+   "name": "m0_auc_const_150",
+   "statisticsmode": 0,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 150
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {},
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": "MET=213.6C   RoR=12.6C/min   AUC=180C*min   FC=1:39min",
+   "errors": 0
+  },
+  {
+   "name": "m0_fahrenheit",
+   "statisticsmode": 0,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 212
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {
+    "mode": "F"
+   },
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": "MET=213.6F   RoR=12.6F/min   AUC=0C*min   FC=1:39min",
+   "errors": 0
+  },
+  {
+   "name": "m0_no_fcs",
+   "statisticsmode": 0,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {},
+   "profile_remove": [],
+   "timeindex": {
+    "2": 0
+   },
+   "bt_zero": false,
+   "line": "MET=213.6C   RoR=12.6C/min   AUC=541C*min",
+   "errors": 0
+  },
+  {
+   "name": "m0_fce_set",
+   "statisticsmode": 0,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {},
+   "profile_remove": [],
+   "timeindex": {
+    "3": 1400
+   },
+   "bt_zero": false,
+   "line": "MET=213.6C   RoR=12.6C/min   AUC=541C*min   FC=0:48min",
+   "errors": 0
+  },
+  {
+   "name": "m0_fc_over_ten_minutes",
+   "statisticsmode": 0,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {},
+   "profile_remove": [],
+   "timeindex": {
+    "2": 834,
+    "3": 0
+   },
+   "bt_zero": false,
+   "line": "MET=257.6C   RoR=8.0C/min   AUC=1531C*min   FC=0:17min",
+   "errors": 0
+  },
+  {
+   "name": "m0_no_drop",
+   "statisticsmode": 0,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {},
+   "profile_remove": [],
+   "timeindex": {
+    "6": 0
+   },
+   "bt_zero": false,
+   "line": "MET=214.9C   RoR=-3.4C/min   AUC=0C*min",
+   "errors": 0
+  },
+  {
+   "name": "m0_no_charge",
+   "statisticsmode": 0,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {},
+   "profile_remove": [],
+   "timeindex": {
+    "0": -1
+   },
+   "bt_zero": false,
+   "line": null,
+   "errors": 0
+  },
+  {
+   "name": "m0_flags_off",
+   "statisticsmode": 0,
+   "flags3": false,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {},
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": null,
+   "errors": 0
+  },
+  {
+   "name": "m0_tp_not_found",
+   "statisticsmode": 0,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {},
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": true,
+   "line": "MET=257.6C   RoR=0.0C/min   AUC=0C*min   FC=1:39min",
+   "errors": 0
+  },
+  {
+   "name": "m0_tp_not_found_auc_charge",
+   "statisticsmode": 0,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 0,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {},
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": true,
+   "line": "MET=257.6C   RoR=0.0C/min   AUC=0C*min   FC=1:39min",
+   "errors": 0
+  },
+  {
+   "name": "m0_bg_shifted",
+   "statisticsmode": 0,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": {
+    "shift": 15.0,
+    "et_offset": 4.0,
+    "bt_offset": -2.0
+   },
+   "profile": {},
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": "MET=213.6C   RoR=12.6C/min   AUC=541C*min   CM=4.0/2.0C   FC=1:39min",
+   "errors": 0
+  },
+  {
+   "name": "m0_bg_drop_zero",
+   "statisticsmode": 0,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": {
+    "shift": 0.0,
+    "et_offset": 1.0,
+    "bt_offset": 1.0,
+    "drop": 0
+   },
+   "profile": {},
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": "MET=213.6C   RoR=12.6C/min   AUC=541C*min   FC=1:39min",
+   "errors": 0
+  },
+  {
+   "name": "m0_bg_fahrenheit",
+   "statisticsmode": 0,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 212
+   },
+   "utc_offset": 0,
+   "background": {
+    "shift": -10.0,
+    "et_offset": 2.0,
+    "bt_offset": 3.0
+   },
+   "profile": {
+    "mode": "F"
+   },
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": "MET=213.6F   RoR=12.6F/min   AUC=0C*min   CM=2.0/3.0F   FC=1:39min",
+   "errors": 0
+  },
+  {
+   "name": "m0_bg_no_roast_drop",
+   "statisticsmode": 0,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": {
+    "shift": 15.0,
+    "et_offset": 4.0,
+    "bt_offset": -2.0
+   },
+   "profile": {},
+   "profile_remove": [],
+   "timeindex": {
+    "6": 0
+   },
+   "bt_zero": false,
+   "line": "MET=214.9C   RoR=-3.4C/min   AUC=0C*min",
+   "errors": 0
+  },
+  {
+   "name": "m0_bg_lcd_off",
+   "statisticsmode": 0,
+   "flags3": true,
+   "lcd": false,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": {
+    "shift": 15.0,
+    "et_offset": 4.0,
+    "bt_offset": -2.0
+   },
+   "profile": {},
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": "MET=214C   RoR=12.6C/min   AUC=541C*min   CM=4.0/2.0C   FC=1:39min",
+   "errors": 0
+  },
+  {
+   "name": "m1_default",
+   "statisticsmode": 1,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {
+    "weight": [
+     2000.0,
+     1718.9999999999998,
+     "g"
+    ],
+    "volume": [
+     2721.1,
+     0.0,
+     "ml"
+    ]
+   },
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": "5/30/25, 15:32   Ethiopia Guji Shakiso, f…   |   10:17   2kg   -14.1%",
+   "errors": 0
+  },
+  {
+   "name": "m1_midnight",
+   "statisticsmode": 1,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {
+    "roastepoch": 1748649600
+   },
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": "5/31/25   Ethiopia Guji Shakiso, f…   |   10:17   2kg   -14.1%",
+   "errors": 0
+  },
+  {
+   "name": "m1_utc_offset",
+   "statisticsmode": 1,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 7200,
+   "background": null,
+   "profile": {},
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": "5/30/25, 17:32   Ethiopia Guji Shakiso, f…   |   10:17   2kg   -14.1%",
+   "errors": 0
+  },
+  {
+   "name": "m1_pd_zero",
+   "statisticsmode": 1,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 0,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {},
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": "5/30/25, 15:32   Ethiopia Guji Shakiso, f…   |   10:17   2kg   -14%",
+   "errors": 0
+  },
+  {
+   "name": "m1_loss_negative_pd1",
+   "statisticsmode": 1,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {
+    "weight": [
+     1000.0,
+     1100.0,
+     "g"
+    ]
+   },
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": "5/30/25, 15:32   Ethiopia Guji Shakiso, f…   |   10:17   1kg   -0.0%",
+   "errors": 0
+  },
+  {
+   "name": "m1_loss_negative_pd0",
+   "statisticsmode": 1,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 0,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {
+    "weight": [
+     1000.0,
+     1100.0,
+     "g"
+    ]
+   },
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": "5/30/25, 15:32   Ethiopia Guji Shakiso, f…   |   10:17   1kg   0%",
+   "errors": 0
+  },
+  {
+   "name": "m1_kg_weight",
+   "statisticsmode": 1,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {
+    "weight": [
+     2.0,
+     1.72,
+     "Kg"
+    ]
+   },
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": "5/30/25, 15:32   Ethiopia Guji Shakiso, f…   |   10:17   2kg   -14.0%",
+   "errors": 0
+  },
+  {
+   "name": "m1_green_only_weight",
+   "statisticsmode": 1,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {
+    "weight": [
+     250.0,
+     0.0,
+     "g"
+    ]
+   },
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": "5/30/25, 15:32   Ethiopia Guji Shakiso, f…   |   10:17   250g",
+   "errors": 0
+  },
+  {
+   "name": "m1_roasted_only_weight",
+   "statisticsmode": 1,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {
+    "weight": [
+     0.0,
+     500.0,
+     "g"
+    ]
+   },
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": "5/30/25, 15:32   Ethiopia Guji Shakiso, f…   |   10:17",
+   "errors": 0
+  },
+  {
+   "name": "m1_volume_increase",
+   "statisticsmode": 1,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {
+    "weight": [
+     2000.0,
+     1719.0,
+     "g"
+    ],
+    "volume": [
+     2721.1,
+     3000.0,
+     "ml"
+    ]
+   },
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": "5/30/25, 15:32   Ethiopia Guji Shakiso, f…   |   10:17   2kg   -14.1%   10.2%",
+   "errors": 0
+  },
+  {
+   "name": "m1_volume_reversed",
+   "statisticsmode": 1,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {
+    "volume": [
+     3000.0,
+     2000.0,
+     "ml"
+    ]
+   },
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": "5/30/25, 15:32   Ethiopia Guji Shakiso, f…   |   10:17   2kg   -14.1%   0.0%",
+   "errors": 0
+  },
+  {
+   "name": "m1_ground_color_only",
+   "statisticsmode": 1,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {
+    "whole_color": 0,
+    "ground_color": 45
+   },
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": "5/30/25, 15:32   Ethiopia Guji Shakiso, f…   |   10:17   2kg   -14.1%   #45",
+   "errors": 0
+  },
+  {
+   "name": "m1_colours_both_int",
+   "statisticsmode": 1,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {
+    "whole_color": 55,
+    "ground_color": 40
+   },
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": "5/30/25, 15:32   Ethiopia Guji Shakiso, f…   |   10:17   2kg   -14.1%   #55/4",
+   "errors": 0
+  },
+  {
+   "name": "m1_colours_both_float",
+   "statisticsmode": 1,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {
+    "whole_color": 55.5,
+    "ground_color": 40.0
+   },
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": "5/30/25, 15:32   Ethiopia Guji Shakiso, f…   |   10:17   2kg   -14.1%   #55.5/40",
+   "errors": 0
+  },
+  {
+   "name": "m1_beans_newline",
+   "statisticsmode": 1,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {
+    "beans": "Brazil\nNatural"
+   },
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": "5/30/25, 15:32   Brazil Natural   |   10:17   2kg   -14.1%",
+   "errors": 0
+  },
+  {
+   "name": "m1_beans_empty_no_weight",
+   "statisticsmode": 1,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {
+    "beans": "",
+    "weight": [
+     0,
+     0,
+     "g"
+    ],
+    "volume": [
+     0,
+     0,
+     "ml"
+    ]
+   },
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": "5/30/25, 15:32   |   10:17",
+   "errors": 0
+  },
+  {
+   "name": "m1_no_drop",
+   "statisticsmode": 1,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {},
+   "profile_remove": [],
+   "timeindex": {
+    "6": 0
+   },
+   "bt_zero": false,
+   "line": "5/30/25, 15:32   Ethiopia Guji Shakiso, f…   |   15:00   2kg   -14.1%",
+   "errors": 0
+  },
+  {
+   "name": "m1_drop_before_charge",
+   "statisticsmode": 1,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {},
+   "profile_remove": [],
+   "timeindex": {
+    "6": 800
+   },
+   "bt_zero": false,
+   "line": "5/30/25, 15:32   Ethiopia Guji Shakiso, f…   2kg   -14.1%",
+   "errors": 0
+  },
+  {
+   "name": "m1_no_roastepoch",
+   "statisticsmode": 1,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {},
+   "profile_remove": [
+    "roastepoch"
+   ],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": null,
+   "errors": 1
+  },
+  {
+   "name": "m1_flags_off",
+   "statisticsmode": 1,
+   "flags3": false,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {},
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": null,
+   "errors": 0
+  },
+  {
+   "name": "m1_no_charge",
+   "statisticsmode": 1,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {},
+   "profile_remove": [],
+   "timeindex": {
+    "0": -1
+   },
+   "bt_zero": false,
+   "line": null,
+   "errors": 0
+  },
+  {
+   "name": "m1_fahrenheit",
+   "statisticsmode": 1,
+   "flags3": true,
+   "lcd": true,
+   "percent_decimals": 1,
+   "auc": {
+    "begin": 1,
+    "base_from_bt": false,
+    "base": 100
+   },
+   "utc_offset": 0,
+   "background": null,
+   "profile": {
+    "mode": "F"
+   },
+   "profile_remove": [],
+   "timeindex": {},
+   "bt_zero": false,
+   "line": "5/30/25, 15:32   Ethiopia Guji Shakiso, f…   |   10:17   2kg   -14.1%",
+   "errors": 0
+  }
+ ]
+}

@@ -1,0 +1,232 @@
+{
+ "samplinginterval": 1.0,
+ "roastbatchprefix": "AB",
+ "roastbatchnr": 12,
+ "whole_color": 44.0,
+ "ground_color": 39.0,
+ "beans": "Lot",
+ "title": "Profile X",
+ "roastertype": "Machine",
+ "operator": "Tech",
+ "cuppingnotes": "notes c",
+ "roastingnotes": "notes r",
+ "roastdate": "Thu Jun 6 2019",
+ "roastisodate": "2019-06-06",
+ "roasttime": "23:11:00",
+ "roastepoch": 1559862660,
+ "roasttzoffset": 0,
+ "ambientTemp": 20.0,
+ "flavorlabels": [
+  "Acidity",
+  "Aftertaste",
+  "Clean Cup",
+  "Head",
+  "Fragrance",
+  "Sweetness",
+  "Aroma",
+  "Balance",
+  "Body"
+ ],
+ "flavors_total_correction": -10.0,
+ "flavors": [
+  10.0,
+  10.0,
+  10.0,
+  10.0,
+  10.0,
+  10.0,
+  10.0,
+  10.0,
+  10.0
+ ],
+ "weight": [
+  100.0,
+  100.0,
+  "g"
+ ],
+ "timex": [
+  0.0,
+  30.0,
+  60.0,
+  90.0,
+  120.0,
+  150.0,
+  180.0,
+  210.0
+ ],
+ "temp1": [
+  100.0,
+  110.0,
+  120.0,
+  130.0,
+  140.0,
+  150.0,
+  160.0,
+  165.0
+ ],
+ "temp2": [
+  100.0,
+  110.0,
+  120.0,
+  130.0,
+  140.0,
+  150.0,
+  160.0,
+  165.0
+ ],
+ "mode": "C",
+ "timeindex": [
+  0,
+  0,
+  2,
+  0,
+  0,
+  0,
+  7,
+  0
+ ],
+ "specialevents": [
+  3,
+  4,
+  5,
+  0,
+  2,
+  4,
+  6
+ ],
+ "specialeventstype": [
+  3,
+  0,
+  4,
+  0,
+  0,
+  0,
+  0
+ ],
+ "specialeventsvalue": [
+  3.0,
+  2.0,
+  0,
+  1.0,
+  5.0,
+  8.0,
+  10.0
+ ],
+ "specialeventsStrings": [
+  "30.0",
+  "20.0",
+  "ok",
+  "10",
+  "50",
+  "80",
+  "100"
+ ],
+ "etypes": [
+  "Air",
+  "Drum",
+  "Damper",
+  "Burner"
+ ],
+ "extradevices": [
+  25,
+  25
+ ],
+ "extraname1": [
+  "\\u7210\\u6eab",
+  "Controllo del flusso d"
+ ],
+ "extraname2": [
+  "\\u30ac\\u30b9",
+  "Extra 2"
+ ],
+ "extratimex": [
+  [
+   0.0,
+   30.0,
+   60.0,
+   90.0,
+   120.0,
+   150.0,
+   180.0,
+   210.0
+  ],
+  [
+   0.0,
+   30.0,
+   60.0,
+   90.0,
+   120.0,
+   150.0,
+   180.0,
+   210.0
+  ]
+ ],
+ "extratemp1": [
+  [
+   100.0,
+   110.0,
+   120.0,
+   130.0,
+   140.0,
+   150.0,
+   160.0,
+   165.0
+  ],
+  [
+   10.0,
+   10.0,
+   50.0,
+   50.0,
+   80.0,
+   80.0,
+   100.0,
+   100.0
+  ]
+ ],
+ "extratemp2": [
+  [
+   5.0,
+   5.0,
+   5.0,
+   5.0,
+   5.0,
+   5.0,
+   5.0,
+   5.0
+  ],
+  [
+   -1.0,
+   -1.0,
+   -1.0,
+   -1.0,
+   -1.0,
+   -1.0,
+   -1.0,
+   -1.0
+  ]
+ ],
+ "extraCurveVisibility1": [
+  true,
+  false
+ ],
+ "extraCurveVisibility2": [
+  true,
+  false
+ ],
+ "extramathexpression1": [
+  "",
+  ""
+ ],
+ "extramathexpression2": [
+  "",
+  ""
+ ],
+ "extraNoneTempHint1": [
+  false,
+  true
+ ],
+ "extraNoneTempHint2": [
+  true,
+  true
+ ]
+}

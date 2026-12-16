@@ -1,0 +1,303 @@
+{
+ "samplinginterval": 1.0,
+ "title": "rubasse_sample.csv",
+ "roastertype": "Rubase",
+ "roasterheating": 3,
+ "mode": "C",
+ "timex": [
+  0,
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  7,
+  8,
+  9,
+  10
+ ],
+ "temp1": [
+  180.0,
+  184.0,
+  188.5,
+  192.0,
+  196.0,
+  199.5,
+  203.0,
+  206.5,
+  209.0,
+  211.0,
+  -1.0
+ ],
+ "temp2": [
+  96.0,
+  101.5,
+  108.0,
+  114.0,
+  119.5,
+  124.0,
+  128.0,
+  131.5,
+  134.0,
+  136.0,
+  137.5
+ ],
+ "timeindex": [
+  0,
+  0,
+  5,
+  0,
+  8,
+  0,
+  10,
+  0
+ ],
+ "extradevices": [
+  25,
+  25,
+  25
+ ],
+ "extratimex": [
+  [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10
+  ],
+  [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10
+  ],
+  [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10
+  ]
+ ],
+ "extraname1": [
+  "{3}",
+  "Moisture",
+  "{1}"
+ ],
+ "extratemp1": [
+  [
+   60.0,
+   60.0,
+   60.0,
+   70.0,
+   70.0,
+   70.0,
+   70.0,
+   70.0,
+   70.0,
+   70.0,
+   60.0
+  ],
+  [
+   55.0,
+   55.0,
+   55.0,
+   56.0,
+   56.0,
+   56.0,
+   57.0,
+   57.0,
+   57.0,
+   58.0,
+   -1.0
+  ],
+  [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   -1.0
+  ]
+ ],
+ "extramathexpression1": [
+  "",
+  "",
+  ""
+ ],
+ "extraname2": [
+  "{0}",
+  "Pressure",
+  "DT"
+ ],
+ "extratemp2": [
+  [
+   50.0,
+   50.0,
+   55.0,
+   55.0,
+   55.0,
+   55.0,
+   -1.0,
+   60.0,
+   60.0,
+   50.0,
+   50.0
+  ],
+  [
+   1013.0,
+   1012.0,
+   1012.0,
+   1011.0,
+   1011.0,
+   1010.0,
+   1010.0,
+   1010.0,
+   1009.0,
+   1009.0,
+   -1.0
+  ],
+  [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   -1.0
+  ]
+ ],
+ "extramathexpression2": [
+  "",
+  "",
+  ""
+ ],
+ "extraCurveVisibility1": [
+  false,
+  false,
+  false,
+  false,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true
+ ],
+ "extraCurveVisibility2": [
+  false,
+  true,
+  true,
+  false,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true
+ ],
+ "extraDelta1": [
+  false,
+  false,
+  false,
+  false,
+  false,
+  false,
+  false,
+  false,
+  false,
+  false
+ ],
+ "extraDelta2": [
+  false,
+  false,
+  false,
+  false,
+  false,
+  false,
+  false,
+  false,
+  false,
+  false
+ ],
+ "extraNoneTempHint1": [
+  true,
+  true,
+  true
+ ],
+ "extraNoneTempHint2": [
+  true,
+  true,
+  true
+ ],
+ "specialevents": [
+  0,
+  0,
+  2,
+  3,
+  7,
+  9,
+  10
+ ],
+ "specialeventstype": [
+  0,
+  3,
+  0,
+  3,
+  0,
+  0,
+  3
+ ],
+ "specialeventsvalue": [
+  5.0,
+  6.0,
+  5.5,
+  7.0,
+  6.0,
+  5.0,
+  6.0
+ ],
+ "specialeventsStrings": [
+  "50.0%",
+  "60%",
+  "55.0%",
+  "70%",
+  "60.0%",
+  "50.0%",
+  "60%"
+ ],
+ "etypes": [
+  "Fan",
+  "Heater",
+  "Other"
+ ]
+}

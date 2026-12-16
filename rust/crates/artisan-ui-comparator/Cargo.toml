@@ -1,0 +1,17 @@
+[package]
+name = "artisan-ui-comparator"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+artisan-comparator = { path = "../artisan-comparator" }
+artisan-profile = { path = "../artisan-profile" }
+artisan-ui = { path = "../artisan-ui" }
+egui = { version = "0.37.0", default-features = false, features = ["default_fonts"] }
+egui_plot = "0.38.0"
+
+[dev-dependencies]
+artisan-pyliteral = { path = "../artisan-pyliteral" }
+eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "wayland", "x11"] }

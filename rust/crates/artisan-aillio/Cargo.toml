@@ -1,0 +1,17 @@
+[package]
+name = "artisan-aillio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = []
+# Real USB transport over libusb (needs the libusb-1.0 development library at build time).
+usb = ["dep:rusb"]
+
+[dependencies]
+artisan-devices = { path = "../artisan-devices" }
+rusb = { version = "0.9", optional = true }
+serde_json = "1"
+thiserror = "1"

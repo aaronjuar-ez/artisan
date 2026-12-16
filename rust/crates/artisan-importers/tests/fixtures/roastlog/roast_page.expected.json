@@ -1,0 +1,175 @@
+{
+ "roastdate": "Thu Jun 6 2019",
+ "roastisodate": "2019-06-06",
+ "roasttime": "23:11:00",
+ "roastepoch": 1559862660,
+ "roasttzoffset": 0,
+ "weight": [
+  140.0,
+  116.8,
+  "lb"
+ ],
+ "operator": "roaster@example.com",
+ "roastertype": "Diedrich CR-70",
+ "ground_color": 62,
+ "roastingnotes": "Even roast, slight haze",
+ "title": "Diablo FTO Bulk",
+ "timex": [
+  0.0,
+  30.0,
+  60.0,
+  90.0,
+  120.0,
+  150.0,
+  180.0
+ ],
+ "temp2": [
+  95.0,
+  101.2,
+  108.0,
+  114.3,
+  120.1,
+  125.7,
+  130.2
+ ],
+ "temp1": [
+  180.5,
+  190.0,
+  200.5,
+  210.0,
+  220.5,
+  230.0,
+  240.5
+ ],
+ "extradevices": [
+  25
+ ],
+ "extratimex": [
+  [
+   0.0,
+   30.0,
+   60.0,
+   90.0,
+   120.0,
+   150.0,
+   180.0
+  ]
+ ],
+ "extratemp1": [
+  [
+   150.0,
+   160.0,
+   170.0,
+   180.0,
+   190.0,
+   200.0,
+   210.0
+  ]
+ ],
+ "extratemp2": [
+  [
+   -1.0,
+   -1.0,
+   -1.0,
+   -1.0,
+   -1.0,
+   -1.0,
+   -1.0
+  ]
+ ],
+ "extraname1": [
+  "Exhaust"
+ ],
+ "extraname2": [
+  "Inlet"
+ ],
+ "extramathexpression1": [
+  ""
+ ],
+ "extramathexpression2": [
+  ""
+ ],
+ "extraLCDvisibility1": [
+  true
+ ],
+ "extraLCDvisibility2": [
+  false
+ ],
+ "extraCurveVisibility1": [
+  true
+ ],
+ "extraCurveVisibility2": [
+  false
+ ],
+ "extraDelta1": [
+  false
+ ],
+ "extraDelta2": [
+  false
+ ],
+ "extraFill1": [
+  false
+ ],
+ "extraFill2": [
+  false
+ ],
+ "extradevicecolor1": [
+  "black"
+ ],
+ "extradevicecolor2": [
+  "black"
+ ],
+ "extramarkersizes1": [
+  6.0
+ ],
+ "extramarkersizes2": [
+  6.0
+ ],
+ "extramarkers1": [
+  "None"
+ ],
+ "extramarkers2": [
+  "None"
+ ],
+ "extralinewidths1": [
+  1.0
+ ],
+ "extralinewidths2": [
+  1.0
+ ],
+ "extralinestyles1": [
+  "-"
+ ],
+ "extralinestyles2": [
+  "-"
+ ],
+ "extradrawstyles1": [
+  "default"
+ ],
+ "extradrawstyles2": [
+  "default"
+ ],
+ "timeindex": [
+  -1,
+  3,
+  5,
+  0,
+  0,
+  0,
+  6,
+  0
+ ],
+ "mode": "C",
+ "specialevents": [
+  1
+ ],
+ "specialeventstype": [
+  4
+ ],
+ "specialeventsvalue": [
+  0
+ ],
+ "specialeventsStrings": [
+  "Chaff"
+ ]
+}

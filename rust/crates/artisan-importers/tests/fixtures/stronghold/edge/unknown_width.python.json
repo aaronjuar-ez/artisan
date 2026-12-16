@@ -1,0 +1,10 @@
+{
+ "keys": [
+  "roastertype",
+  "roasterheating"
+ ],
+ "values": {
+  "roastertype": "Stronghold",
+  "roasterheating": 3
+ }
+}

@@ -1,0 +1,185 @@
+{
+ "roastdate": "Thu Jun 6 2019",
+ "roastisodate": "2019-06-06",
+ "roasttime": "23:11:00",
+ "roastepoch": 1559862660,
+ "roasttzoffset": 0,
+ "operator": "Marko",
+ "title": "Yirgacheffe Guji",
+ "weight": [
+  1.5,
+  0,
+  "Kg"
+ ],
+ "roastingnotes": "Floral, bright",
+ "organization": "Example Roastery",
+ "beans": "Guji, Ethiopia, Shakiso, Hunde, Heirloom, Washed",
+ "mode": "C",
+ "timex": [
+  0.0,
+  30.0,
+  60.0,
+  90.0,
+  120.0,
+  150.0,
+  180.0
+ ],
+ "temp2": [
+  95.0,
+  101.2,
+  108.0,
+  -1,
+  120.1,
+  125.7,
+  130.2
+ ],
+ "temp1": [
+  180.5,
+  190.0,
+  200.5,
+  -1.0,
+  -1.0,
+  -1.0,
+  -1.0
+ ],
+ "timeindex": [
+  0,
+  1,
+  4,
+  0,
+  0,
+  0,
+  6,
+  0
+ ],
+ "extradevices": [
+  25,
+  25
+ ],
+ "extratimex": [
+  [
+   0.0,
+   60.0
+  ],
+  [
+   30.0,
+   90.0
+  ]
+ ],
+ "extratemp1": [
+  [
+   1013,
+   1012
+  ],
+  [
+   11.5,
+   9.0
+  ]
+ ],
+ "extratemp2": [
+  [
+   -1.0,
+   -1.0
+  ],
+  [
+   -1.0,
+   -1.0
+  ]
+ ],
+ "extraname1": [
+  "AT",
+  "RoR"
+ ],
+ "extraname2": [
+  "",
+  ""
+ ],
+ "extramathexpression1": [
+  "",
+  ""
+ ],
+ "extramathexpression2": [
+  "",
+  ""
+ ],
+ "extraLCDvisibility1": [
+  true,
+  true
+ ],
+ "extraLCDvisibility2": [
+  false,
+  false
+ ],
+ "extraCurveVisibility1": [
+  true,
+  false
+ ],
+ "extraCurveVisibility2": [
+  false,
+  false
+ ],
+ "extraDelta1": [
+  false,
+  true
+ ],
+ "extraDelta2": [
+  false,
+  false
+ ],
+ "extraFill1": [
+  false,
+  false
+ ],
+ "extraFill2": [
+  false,
+  false
+ ],
+ "extradevicecolor1": [
+  "black",
+  "black"
+ ],
+ "extradevicecolor2": [
+  "black",
+  "black"
+ ],
+ "extramarkersizes1": [
+  6.0,
+  6.0
+ ],
+ "extramarkersizes2": [
+  6.0,
+  6.0
+ ],
+ "extramarkers1": [
+  "None",
+  "None"
+ ],
+ "extramarkers2": [
+  "None",
+  "None"
+ ],
+ "extralinewidths1": [
+  1.0,
+  1.0
+ ],
+ "extralinewidths2": [
+  1.0,
+  1.0
+ ],
+ "extralinestyles1": [
+  "-",
+  "-"
+ ],
+ "extralinestyles2": [
+  "-",
+  "-"
+ ],
+ "extradrawstyles1": [
+  "default",
+  "default"
+ ],
+ "extradrawstyles2": [
+  "default",
+  "default"
+ ]
+}

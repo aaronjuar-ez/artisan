@@ -1,0 +1,16 @@
+[package]
+name = "artisan-ui-transposer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+artisan-profile = { path = "../artisan-profile" }
+artisan-transposer = { path = "../artisan-transposer" }
+artisan-ui = { path = "../artisan-ui" }
+egui = { version = "0.37.0", default-features = false, features = ["default_fonts"] }
+egui_plot = "0.38.0"
+
+[dev-dependencies]
+artisan-pyliteral = { path = "../artisan-pyliteral" }

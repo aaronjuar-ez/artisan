@@ -1,0 +1,201 @@
+{
+ "keys": [
+  "roastertype",
+  "roasterheating",
+  "title",
+  "roastersize",
+  "timex",
+  "mode",
+  "timeindex",
+  "temp1",
+  "temp2",
+  "extradevices",
+  "extraname1",
+  "extraname2",
+  "extratimex",
+  "extratemp1",
+  "extratemp2",
+  "extramathexpression1",
+  "extramathexpression2",
+  "extraNoneTempHint1",
+  "extraNoneTempHint2",
+  "extraLCDvisibility1",
+  "extraLCDvisibility2",
+  "extraCurveVisibility1",
+  "extraCurveVisibility2",
+  "extraDelta1",
+  "extraDelta2",
+  "specialevents",
+  "specialeventstype",
+  "specialeventsvalue",
+  "specialeventsStrings",
+  "etypes"
+ ],
+ "values": {
+  "roastertype": "S2",
+  "roasterheating": 3,
+  "title": "s2_time_variants",
+  "roastersize": 0.25,
+  "timex": [
+   0,
+   1800,
+   -5,
+   10,
+   20,
+   30,
+   40
+  ],
+  "mode": "C",
+  "timeindex": [
+   0,
+   0,
+   3,
+   0,
+   0,
+   0,
+   6,
+   0
+  ],
+  "temp1": [
+   150,
+   151,
+   152,
+   160.5,
+   null,
+   170,
+   171
+  ],
+  "temp2": [
+   60,
+   61,
+   62,
+   70,
+   80,
+   90,
+   91
+  ],
+  "extradevices": [
+   25
+  ],
+  "extraname1": [
+   "IT"
+  ],
+  "extraname2": [
+   "DT"
+  ],
+  "extratimex": [
+   [
+    0,
+    1800,
+    -5,
+    10,
+    20,
+    30,
+    40
+   ]
+  ],
+  "extratemp1": [
+   [
+    200.0,
+    201.0,
+    202.0,
+    210.0,
+    215.0,
+    220.0,
+    221.0
+   ]
+  ],
+  "extratemp2": [
+   [
+    -1.0,
+    -1.0,
+    -1.0,
+    -1.0,
+    -1.0,
+    -1.0,
+    -1.0
+   ]
+  ],
+  "extramathexpression1": [
+   ""
+  ],
+  "extramathexpression2": [
+   ""
+  ],
+  "extraNoneTempHint1": [
+   false
+  ],
+  "extraNoneTempHint2": [
+   false
+  ],
+  "extraLCDvisibility1": [
+   true
+  ],
+  "extraLCDvisibility2": [
+   true
+  ],
+  "extraCurveVisibility1": [
+   true
+  ],
+  "extraCurveVisibility2": [
+   true
+  ],
+  "extraDelta1": [
+   false
+  ],
+  "extraDelta2": [
+   false
+  ],
+  "specialevents": [
+   0,
+   0,
+   1,
+   3,
+   3,
+   4,
+   4,
+   6,
+   6
+  ],
+  "specialeventstype": [
+   1,
+   2,
+   3,
+   2,
+   3,
+   1,
+   2,
+   1,
+   2
+  ],
+  "specialeventsvalue": [
+   8.0,
+   6.0,
+   3.0,
+   2.0,
+   4.0,
+   9.0,
+   6.0,
+   10.0,
+   0.0
+  ],
+  "specialeventsStrings": [
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   ""
+  ],
+  "etypes": [
+   "DrumHS",
+   "Drum",
+   "Cooling",
+   "Heater",
+   "--"
+  ]
+ }
+}

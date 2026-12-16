@@ -1,0 +1,111 @@
+{
+ "samplinginterval": 1.0,
+ "whole_color": 45.5,
+ "ground_color": 40.2,
+ "beans": "",
+ "title": "",
+ "roastertype": "",
+ "operator": "",
+ "cuppingnotes": "Floral, citrus",
+ "roastingnotes": "Even development",
+ "roastdate": "Thu Jun 6 2019",
+ "roastisodate": "2019-06-06",
+ "roasttime": "23:11:00",
+ "roastepoch": 1559862660,
+ "roasttzoffset": 0,
+ "flavorlabels": [
+  "Acidity",
+  "Aftertaste",
+  "Clean Cup",
+  "Head",
+  "Fragrance",
+  "Sweetness",
+  "Aroma",
+  "Balance",
+  "Body"
+ ],
+ "flavors_total_correction": 0,
+ "flavors": [
+  -0.3,
+  -0.3,
+  -0.3,
+  -0.3,
+  -0.3,
+  -0.3,
+  -0.3,
+  -0.3,
+  -0.3
+ ],
+ "weight": [
+  250.0,
+  212.0,
+  "g"
+ ],
+ "timex": [
+  0.0,
+  30.0,
+  60.0,
+  90.0,
+  120.0,
+  150.0,
+  180.0,
+  210.0
+ ],
+ "temp1": [
+  -1.0,
+  -1.0,
+  -1.0,
+  -1.0,
+  -1.0,
+  -1.0,
+  -1.0,
+  -1.0
+ ],
+ "temp2": [
+  100.0,
+  110.0,
+  120.0,
+  130.0,
+  140.0,
+  150.0,
+  160.0,
+  165.0
+ ],
+ "mode": "F",
+ "timeindex": [
+  0,
+  0,
+  2,
+  0,
+  5,
+  0,
+  6,
+  0
+ ],
+ "specialevents": [
+  1,
+  3,
+  4
+ ],
+ "specialeventstype": [
+  0,
+  3,
+  4
+ ],
+ "specialeventsvalue": [
+  6.0,
+  4.0,
+  0
+ ],
+ "specialeventsStrings": [
+  "60.0",
+  "40.0",
+  "looks even"
+ ],
+ "etypes": [
+  "Air",
+  "Drum",
+  "Damper",
+  "Burner"
+ ]
+}

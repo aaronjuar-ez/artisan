@@ -1,0 +1,788 @@
+{
+  "generator": "rust/crates/artisan-serial-devices/tests/gen_fuji_rs_reference.py",
+  "source": "src/artisanlib/pid_control.py",
+  "python": "3.13.18",
+  "cases": [
+    {
+      "name": "pxg4_single_segment",
+      "model": "pxg4",
+      "station": 1,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS::270.0::3::0",
+          "status": "ok",
+          "frames": [
+            "0106062c0a8c4f8e",
+            "0106062d0003594a",
+            "0106062e0000e94b",
+            "0106043900019937"
+          ],
+          "messages": [],
+          "raised": null
+        }
+      ]
+    },
+    {
+      "name": "pxg4_defaults_write_nothing_but_ramp_soak_on",
+      "model": "pxg4",
+      "station": 1,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS::270.0::180::0::SETRS::300.0::180::0",
+          "status": "ok",
+          "frames": [
+            "0106043900019937"
+          ],
+          "messages": [],
+          "raised": null
+        }
+      ]
+    },
+    {
+      "name": "pxg4_five_segments",
+      "model": "pxg4",
+      "station": 1,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS::270::1::0::SETRS::300::2::1::SETRS::350::3::0::SETRS::400::4::0::SETRS::450::5::2",
+          "status": "ok",
+          "frames": [
+            "0106062c0a8c4f8e",
+            "0106062d0001d88b",
+            "0106062e0000e94b",
+            "0106062f0bb8bfc9",
+            "010606300002088c",
+            "010606310001194d",
+            "010606320dac2c60",
+            "010606330003394c",
+            "010606340000c88c",
+            "010606350fa09cc4",
+            "010606360004688f",
+            "010606370000388c",
+            "0106063811940570",
+            "010606390005994c",
+            "0106063a0002288e",
+            "0106043900019937"
+          ],
+          "messages": [],
+          "raised": null
+        }
+      ]
+    },
+    {
+      "name": "pxg4_remembered_values_between_commands",
+      "model": "pxg4",
+      "station": 1,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS::270.0::3::0::SETRS::300.0::3::0::SETRS::350.0::3::0",
+          "status": "ok",
+          "frames": [
+            "0106062c0a8c4f8e",
+            "0106062d0003594a",
+            "0106062e0000e94b",
+            "0106062f0bb8bfc9",
+            "010606300003c94c",
+            "010606310000d88d",
+            "010606320dac2c60",
+            "010606330003394c",
+            "010606340000c88c",
+            "0106043900019937"
+          ],
+          "messages": [],
+          "raised": null
+        },
+        {
+          "command": "SETRS::270.0::3::0::SETRS::300.0::3::0::SETRS::350.0::3::0",
+          "status": "ok",
+          "frames": [
+            "0106043900019937"
+          ],
+          "messages": [],
+          "raised": null
+        },
+        {
+          "command": "SETRS::275.5::3::0::SETRS::300.0::3::0::SETRS::350.0::3::0",
+          "status": "ok",
+          "frames": [
+            "0106062c0ac30e7a",
+            "0106062d0003594a",
+            "0106062e0000e94b",
+            "0106043900019937"
+          ],
+          "messages": [],
+          "raised": null
+        },
+        {
+          "command": "SETRS::275.5::3::0::SETRS::300.0::4::0::SETRS::350.0::3::0",
+          "status": "ok",
+          "frames": [
+            "0106062f0bb8bfc9",
+            "010606300004888e",
+            "010606310000d88d",
+            "0106043900019937"
+          ],
+          "messages": [],
+          "raised": null
+        }
+      ]
+    },
+    {
+      "name": "pxg4_trailing_separator",
+      "model": "pxg4",
+      "station": 1,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS::270.0::3::0::",
+          "status": "ok",
+          "frames": [
+            "0106062c0a8c4f8e",
+            "0106062d0003594a",
+            "0106062e0000e94b",
+            "0106043900019937"
+          ],
+          "messages": [],
+          "raised": null
+        }
+      ]
+    },
+    {
+      "name": "pxg4_spaces_and_plus_sign",
+      "model": "pxg4",
+      "station": 1,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS:: 280.0 ::+3::0",
+          "status": "ok",
+          "frames": [
+            "0106062c0af04e6f",
+            "0106062d0003594a",
+            "0106062e0000e94b",
+            "0106043900019937"
+          ],
+          "messages": [],
+          "raised": null
+        }
+      ]
+    },
+    {
+      "name": "pxg4_four_segments_rejected",
+      "model": "pxg4",
+      "station": 1,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS::270.0::3::0::SETRS::300.0::3::0::SETRS::350.0::3::0::SETRS::400.0::3::0",
+          "status": "error",
+          "frames": [],
+          "messages": [
+            "Exception: PXG4 replaysetrs(): 4"
+          ],
+          "raised": null
+        }
+      ]
+    },
+    {
+      "name": "pxg4_fifteen_segments",
+      "model": "pxg4",
+      "station": 1,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS::200::0::0SETRS::201::1::0SETRS::202::2::0SETRS::203::3::0SETRS::204::4::0SETRS::205::0::0SETRS::206::1::0SETRS::207::2::0SETRS::208::3::0SETRS::209::4::0SETRS::210::0::0SETRS::211::1::0SETRS::212::2::0SETRS::213::3::0SETRS::214::4::0",
+          "status": "ok",
+          "frames": [
+            "0106062c07d04b27",
+            "0106062d0000194b",
+            "0106062e0000e94b",
+            "0106062f07da3b20",
+            "010606300001488d",
+            "010606310000d88d",
+            "0106063207e42af6",
+            "010606330002f88c",
+            "010606340000c88c",
+            "0106063507ee1b30",
+            "010606360003294d",
+            "010606370000388c",
+            "0106063807f80b3d",
+            "010606390004588c",
+            "0106063a0000a94f",
+            "0106063b08027e8e",
+            "0106063c0000494e",
+            "0106063d0000188e",
+            "0106063e080cef4b",
+            "0106063f0001788e",
+            "0106064000008896",
+            "0106064108165f58",
+            "010606420002a897",
+            "0106064300007896",
+            "010606440820cf4f",
+            "010606450003d896",
+            "0106064600006897",
+            "01060647082abf48",
+            "0106064800040897",
+            "0106064900005894",
+            "0106064a0834ae83",
+            "0106064b0000f954",
+            "0106064c00004895",
+            "0106064d083e9f45",
+            "0106064e00012895",
+            "0106064f0000b895",
+            "0106065008488ea5",
+            "0106065100025952",
+            "0106065200002893",
+            "010606530852ff6e",
+            "0106065400038893",
+            "0106065500009952",
+            "01060656085c6eab",
+            "0106065700043951",
+            "0106065800000891",
+            "0106043900019937"
+          ],
+          "messages": [],
+          "raised": null
+        }
+      ]
+    },
+    {
+      "name": "pxg4_sixteen_segments_rejected",
+      "model": "pxg4",
+      "station": 1,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS::200::0::0SETRS::201::1::0SETRS::202::2::0SETRS::203::3::0SETRS::204::4::0SETRS::205::0::0SETRS::206::1::0SETRS::207::2::0SETRS::208::3::0SETRS::209::4::0SETRS::210::0::0SETRS::211::1::0SETRS::212::2::0SETRS::213::3::0SETRS::214::4::0SETRS::215::0::0",
+          "status": "error",
+          "frames": [],
+          "messages": [
+            "Exception: PXG4 replaysetrs(): 16"
+          ],
+          "raised": null
+        }
+      ]
+    },
+    {
+      "name": "pxg4_seventeen_segments_rejected",
+      "model": "pxg4",
+      "station": 1,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS::200::0::0SETRS::201::1::0SETRS::202::2::0SETRS::203::3::0SETRS::204::4::0SETRS::205::0::0SETRS::206::1::0SETRS::207::2::0SETRS::208::3::0SETRS::209::4::0SETRS::210::0::0SETRS::211::1::0SETRS::212::2::0SETRS::213::3::0SETRS::214::4::0SETRS::215::0::0SETRS::216::1::0",
+          "status": "error",
+          "frames": [],
+          "messages": [
+            "Exception: PXG4 replaysetrs(): 17"
+          ],
+          "raised": null
+        }
+      ]
+    },
+    {
+      "name": "pxg4_two_field_row_rejected",
+      "model": "pxg4",
+      "station": 1,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS::300::3::SETRS::300::3::0::5",
+          "status": "error",
+          "frames": [],
+          "messages": [
+            "Exception: replaysetrs()"
+          ],
+          "raised": null
+        }
+      ]
+    },
+    {
+      "name": "pxg4_empty_command_rejected",
+      "model": "pxg4",
+      "station": 1,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS",
+          "status": "error",
+          "frames": [],
+          "messages": [],
+          "raised": "IndexError"
+        }
+      ]
+    },
+    {
+      "name": "pxg4_empty_middle_segment_rejected",
+      "model": "pxg4",
+      "station": 1,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRSSETRS::300::3::0",
+          "status": "error",
+          "frames": [],
+          "messages": [],
+          "raised": "IndexError"
+        }
+      ]
+    },
+    {
+      "name": "pxg4_non_integer_ramp_rejected",
+      "model": "pxg4",
+      "station": 1,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS::300::3.0::0",
+          "status": "error",
+          "frames": [],
+          "messages": [],
+          "raised": "ValueError"
+        }
+      ]
+    },
+    {
+      "name": "pxg4_malformed_ramp_rejected",
+      "model": "pxg4",
+      "station": 1,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS::300::abc::0::SETRS::310::3::0",
+          "status": "error",
+          "frames": [],
+          "messages": [],
+          "raised": "ValueError"
+        }
+      ]
+    },
+    {
+      "name": "pxg4_nan_sv_rejected",
+      "model": "pxg4",
+      "station": 1,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS::nan::3::0",
+          "status": "error",
+          "frames": [],
+          "messages": [],
+          "raised": "ValueError"
+        }
+      ]
+    },
+    {
+      "name": "pxg4_infinite_sv_rejected",
+      "model": "pxg4",
+      "station": 1,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS::inf::3::0",
+          "status": "error",
+          "frames": [],
+          "messages": [],
+          "raised": "OverflowError"
+        }
+      ]
+    },
+    {
+      "name": "pxg4_segment_without_separator_rejected",
+      "model": "pxg4",
+      "station": 1,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS300",
+          "status": "error",
+          "frames": [],
+          "messages": [],
+          "raised": "IndexError"
+        }
+      ]
+    },
+    {
+      "name": "pxg4_short_segment_rejected",
+      "model": "pxg4",
+      "station": 1,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS::300",
+          "status": "error",
+          "frames": [],
+          "messages": [
+            "Exception: replaysetrs()"
+          ],
+          "raised": null
+        }
+      ]
+    },
+    {
+      "name": "pxg4_error_after_earlier_segments_keeps_their_frames",
+      "model": "pxg4",
+      "station": 1,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS::280.0::3::0::SETRS::300.0::3::0::SETRS::310::3",
+          "status": "error",
+          "frames": [
+            "0106062c0af04e6f",
+            "0106062d0003594a",
+            "0106062e0000e94b",
+            "0106062f0bb8bfc9",
+            "010606300003c94c",
+            "010606310000d88d"
+          ],
+          "messages": [
+            "Exception: replaysetrs()"
+          ],
+          "raised": null
+        }
+      ]
+    },
+    {
+      "name": "pxg4_bad_ramp_after_a_written_row",
+      "model": "pxg4",
+      "station": 1,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS::280.0::3::0::SETRS::300::abc::0",
+          "status": "error",
+          "frames": [
+            "0106062c0af04e6f",
+            "0106062d0003594a",
+            "0106062e0000e94b"
+          ],
+          "messages": [],
+          "raised": "ValueError"
+        }
+      ]
+    },
+    {
+      "name": "pxg4_cache_after_failed_row",
+      "model": "pxg4",
+      "station": 1,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS::280.0::3::0::SETRS::300::abc::0",
+          "status": "error",
+          "frames": [
+            "0106062c0af04e6f",
+            "0106062d0003594a",
+            "0106062e0000e94b"
+          ],
+          "messages": [],
+          "raised": "ValueError"
+        },
+        {
+          "command": "SETRS::280.0::3::0::SETRS::300.0::3::0",
+          "status": "ok",
+          "frames": [
+            "0106062f0bb8bfc9",
+            "010606300003c94c",
+            "010606310000d88d",
+            "0106043900019937"
+          ],
+          "messages": [],
+          "raised": null
+        }
+      ]
+    },
+    {
+      "name": "pxg4_text_before_first_setrs",
+      "model": "pxg4",
+      "station": 1,
+      "silent": false,
+      "commands": [
+        {
+          "command": "300::3::0SETRS::310::3::0",
+          "status": "ok",
+          "frames": [
+            "0106062c0bb84fc9",
+            "0106062d0003594a",
+            "0106062e0000e94b",
+            "0106062f0c1cbc42",
+            "010606300003c94c",
+            "010606310000d88d",
+            "0106043900019937"
+          ],
+          "messages": [],
+          "raised": null
+        }
+      ]
+    },
+    {
+      "name": "pxg4_zero_ramp",
+      "model": "pxg4",
+      "station": 1,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS::270.0::0::0",
+          "status": "ok",
+          "frames": [
+            "0106062c0a8c4f8e",
+            "0106062d0000194b",
+            "0106062e0000e94b",
+            "0106043900019937"
+          ],
+          "messages": [],
+          "raised": null
+        }
+      ]
+    },
+    {
+      "name": "pxg4_large_values_no_pad",
+      "model": "pxg4",
+      "station": 1,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS::1000.0::300::0",
+          "status": "ok",
+          "frames": [
+            "0106062c271052b7",
+            "0106062d012c1906",
+            "0106062e0000e94b",
+            "0106043900019937"
+          ],
+          "messages": [],
+          "raised": null
+        }
+      ]
+    },
+    {
+      "name": "pxg4_station_five",
+      "model": "pxg4",
+      "station": 5,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS::250::3::0",
+          "status": "ok",
+          "frames": [
+            "0506062c09c44ecc",
+            "0506062d000358ce",
+            "0506062e0000e8cf",
+            "05060439000198b3"
+          ],
+          "messages": [],
+          "raised": null
+        }
+      ]
+    },
+    {
+      "name": "pxg4_silent_controller",
+      "model": "pxg4",
+      "station": 1,
+      "silent": true,
+      "commands": [
+        {
+          "command": "SETRS::270.0::3::0::SETRS::300.0::3::0",
+          "status": "ok",
+          "frames": [
+            "0106062c0a8c4f8e",
+            "0106062d0003594a",
+            "0106062e0000e94b",
+            "0106062f0bb8bfc9",
+            "010606300003c94c",
+            "010606310000d88d",
+            "0106043900019937"
+          ],
+          "messages": [
+            "Segment values could not be written into PID",
+            "Segment values could not be written into PID",
+            "RampSoak could not be changed"
+          ],
+          "raised": null
+        }
+      ]
+    },
+    {
+      "name": "pxr_three_segments",
+      "model": "pxr",
+      "station": 2,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS::120.0::4::1::SETRS::130.0::5::2::SETRS::140.0::6::0",
+          "status": "ok",
+          "frames": [
+            "0206042004b08a77",
+            "0206042800040902",
+            "02060429000198c1",
+            "020604210514db9c",
+            "0206042a00056902",
+            "0206042b00027900",
+            "0206042205782bb1",
+            "0206042c0006c902",
+            "0206042d000018c0",
+            "0206043900019904"
+          ],
+          "messages": [],
+          "raised": null
+        }
+      ]
+    },
+    {
+      "name": "pxr_defaults_write_nothing",
+      "model": "pxr",
+      "station": 2,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS::100.0::3::0",
+          "status": "ok",
+          "frames": [
+            "0206043900019904"
+          ],
+          "messages": [],
+          "raised": null
+        }
+      ]
+    },
+    {
+      "name": "pxr_six_segments",
+      "model": "pxr",
+      "station": 2,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS::100::3::0SETRS::101::3::0SETRS::102::3::0SETRS::103::3::0SETRS::104::3::0SETRS::105::3::0",
+          "status": "ok",
+          "frames": [
+            "0206042103f259b6",
+            "0206042a0003e900",
+            "0206042b0000f8c1",
+            "0206042203fc2872",
+            "0206042c00030901",
+            "0206042d000018c0",
+            "020604230406fbc1",
+            "0206042e0003a8c1",
+            "0206042f0000b900",
+            "020604240410cbce",
+            "020604300003c8c7",
+            "020604310000d906",
+            "02060425041a1a09",
+            "0206043200036907",
+            "02060433000078c6",
+            "0206043900019904"
+          ],
+          "messages": [],
+          "raised": null
+        }
+      ]
+    },
+    {
+      "name": "pxr_four_segments_rejected",
+      "model": "pxr",
+      "station": 2,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS::100::3::0SETRS::101::3::0SETRS::102::3::0SETRS::103::3::0",
+          "status": "error",
+          "frames": [],
+          "messages": [
+            "Exception: PXR replaysetrs(): 4"
+          ],
+          "raised": null
+        }
+      ]
+    },
+    {
+      "name": "pxr_eight_segments_rejected",
+      "model": "pxr",
+      "station": 2,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS::100::3::0SETRS::101::3::0SETRS::102::3::0SETRS::103::3::0SETRS::104::3::0SETRS::105::3::0SETRS::106::3::0SETRS::107::3::0",
+          "status": "error",
+          "frames": [],
+          "messages": [
+            "Exception: PXR replaysetrs(): 8"
+          ],
+          "raised": null
+        }
+      ]
+    },
+    {
+      "name": "pxr_nine_segments_rejected",
+      "model": "pxr",
+      "station": 2,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS::100::3::0SETRS::101::3::0SETRS::102::3::0SETRS::103::3::0SETRS::104::3::0SETRS::105::3::0SETRS::106::3::0SETRS::107::3::0SETRS::108::3::0",
+          "status": "error",
+          "frames": [],
+          "messages": [
+            "Exception: PXR replaysetrs(): 9"
+          ],
+          "raised": null
+        }
+      ]
+    },
+    {
+      "name": "pxf_three_field_rows_ignored",
+      "model": "pxf",
+      "station": 3,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS::300::3::0",
+          "status": "ok",
+          "frames": [
+            "0306082100011b82"
+          ],
+          "messages": [],
+          "raised": null
+        }
+      ]
+    },
+    {
+      "name": "pxf_four_field_row_rejected",
+      "model": "pxf",
+      "station": 3,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS::300::3::0::5",
+          "status": "error",
+          "frames": [],
+          "messages": [
+            "Exception: replaysetrs()"
+          ],
+          "raised": null
+        }
+      ]
+    },
+    {
+      "name": "pxf_rows_ignored_and_ramp_soak_on",
+      "model": "pxf",
+      "station": 3,
+      "silent": false,
+      "commands": [
+        {
+          "command": "SETRS::300::3::0::SETRS::abc::x::y",
+          "status": "ok",
+          "frames": [
+            "0306082100011b82"
+          ],
+          "messages": [],
+          "raised": null
+        }
+      ]
+    }
+  ]
+}
